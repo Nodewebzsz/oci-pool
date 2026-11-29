@@ -61,32 +61,41 @@ OCI-Pool delivers comprehensive Oracle Cloud (OCI) resource lifecycle management
 
 ### 1. ⚡ Dedicated Boot Workbench & Auto-Grabbing Engine
 - **Dedicated Boot Workbench** (`/tenants/:id/boot-create`): Multi-region linking, real-time image availability probing with semantic descending version sort, read-only OCID with one-click copy.
+- **Shape-Compatible Official Images**: Filter OCI images by the selected instance shape, keep the latest available build for each OS version, include Oracle Autonomous Linux, and prefer full releases over Minimal variants when versions match.
 - **Always-Free Guardrails**: Built-in ARM 1:6 golden ratio validation (1 OCPU : 6GB RAM), free-tier usage warning, and risk confirmation dialog to prevent accidental charges.
 - **Scenario Schedule Selector**: Quick-choice schedule pills (24/7, daytime only, night stealth, etc.) with interlocking dropdowns and real-time human-readable feedback.
 - **Automated Snatching Engine**: Multi-tenant, multi-region, and multi-shape asynchronous concurrent polling with smart capacity backoff.
+- **Task and Capacity Guardrails**: Check regional capacity before launch; completed tasks cannot be restarted, and Web list actions check the current task state.
 
 ### 2. 🖥️ Full Lifecycle Instance Operations
 - **Lifecycle Control**: Instant launch, start, stop, restart, terminate, and batch asynchronous status synchronization.
 - **Native VNC / CloudShell**: Integrated WebSocket dynamic port relay (`websockify`) to connect directly to the remote terminal without requiring a public IP.
 - **Disaster Recovery**: One-click system Rescue Mode with network boot support and offline disk inspection.
 - **Elastic Networking**: One-click secondary VNIC attachment, IPv4 / IPv6 dual-stack switching, and built-in IP quality detection (fraud score, streaming unlock, purity) with auto-replacement.
+- **VPS Network Probes**: Configure ICMP, TCP, and HTTP probe tasks for instances, collect ongoing samples, and view seven-day trends in the Web and Mac clients.
+- **Live Resource Monitoring**: The Web monitor receives instance telemetry through `/ws/monitor`; the Mac client also provides a resource monitoring view.
 - **Storage & Object Storage**: Online boot volume expansion and elastic VPU performance tuning, plus OCI Object Storage file management.
 
 ### 3. 🏢 Multi-Tenant Hub & Resource Analytics
 - **Unified Multi-Tenant Hub**: Centralized API credential management with custom aliases, health detection, and grouping tags.
+- **Tenant Portrait**: Summarize a primary account's instance and region distribution, including legacy primary-account records.
 - **Quota & Cost Insights**: Real-time tenant quota probing, visual ARM/AMD free-tier breakdown, and historical cost/billing forecast (Cost & Usage).
 - **Region Management & Speed Test**: One-click subscription to new regions, live availability inspection, latency comparison, and optimal routing.
 - **Security & Permissions**: One-click switch to Restricted API mode, API key rotation and certificate re-binding, visual security lists, and admin user delegation.
+- **Custom OCI Account Permissions**: Choose permissions for dedicated accounts in the Web and Mac clients, with optional scopes for password-reset users and managed user groups.
+- **Password Policies**: View all policies, strength, priority, and editability in one dialog, and manage password expiry policies.
 
 ### 4. 🛡️ Enterprise Security & Privacy
 - **100% Localized Storage**: Tenant private keys and credentials are encrypted in the local H2 database — **never uploaded to external servers**.
 - **Adaptive Multi-Factor Authentication (MFA)**: Supports Google Authenticator (TOTP 6-digit codes) and adaptive 2FA message verification (Telegram, DingTalk, Bark).
-- **Proxy Pool Protection**: Configurable HTTP / SOCKS5 proxy pool with health checking to isolate OCI API requests and avoid rate limits.
+- **Proxy Pool Protection**: Dedicated Web and Mac workbenches for HTTP / SOCKS5 nodes, latency and health checks, and tenant bindings. Bound OCI SDK requests use the proxy and do not silently fall back to direct access when it fails.
+- **Login and IP Ban Controls**: Resolve real client IPs, guard against repeated login failures, review ban records, and manually ban or unban IPs. Sensitive exports use eight-character alphanumeric verification codes with limits on repeated failures.
+- **Persistent Session Fallback**: When Redis is unavailable, the server tries database-backed login sessions; the Mac client can opt to remember a login for 30 days.
 
 ### 5. 📢 Omnichannel Notifications & Integrations
 - **Instant Alerts**: Telegram Bot, DingTalk, Bark (iOS), WeChat Work, SMTP Email, and custom Webhooks for snatch results, node events, and quota alarms.
 - **Automated DNS Binding**: Seamless integration with Cloudflare and Tencent Cloud EdgeOne to automatically update A / AAAA DNS records upon instance creation.
-- **OpenAPI**: Standardized APIs for external automation and CI/CD integration.
+- **OpenAPI**: Standardized APIs and an API documentation page available after login for external automation and CI/CD integration.
 
 ### 6. 🤖 Built-in AI Assistant
 - **AI Chat Hub**: Integrated LLM chat center supporting OpenAI, Claude, DeepSeek, and more.
@@ -94,7 +103,7 @@ OCI-Pool delivers comprehensive Oracle Cloud (OCI) resource lifecycle management
 
 ### 7. 💻 Modern Multi-Platform Architecture
 - **Modern Web SPA**: React 18 frontend with dark/light themes and full keyboard shortcuts.
-- **Native Desktop Clients (macOS / Windows)**: Dedicated client applications aligned 100% with the web workbench, featuring background system tray execution.
+- **Native Desktop Clients (macOS / Windows)**: Desktop applications with shared Claude / Classic and light / dark visual styles across Web and Mac; the Mac client supports instant Chinese / English switching.
 
 ---
 
