@@ -8,8 +8,11 @@ enum NavID: String, CaseIterable, Hashable {
     case regions
     case tenants
     case instances
+    case network
     case email
     case storage
+    case blockStorage
+    case registry
     case boot
     case tenantGrab
     case tenantResources
@@ -55,8 +58,11 @@ extension NavID {
         case .regions: return "globe"
         case .tenants: return "users"
         case .instances: return "server"
+        case .network: return "network"
         case .email: return "mail"
         case .storage: return "hard-drive"
+        case .blockStorage: return "hard-drive"
+        case .registry: return "box"
         case .boot: return "zap"
         case .tenantGrab, .tenantResources: return "users"
         case .ai: return "sparkles"

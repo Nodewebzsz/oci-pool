@@ -314,6 +314,21 @@ struct TenantDetailView: View {
                 if let target = activeRow { model.openMysql(target) }
             }
 
+            // 8. 网络管理
+            AppButton(title: "网络管理", systemImage: "network", kind: .secondary) {
+                if let target = activeRow { NavigationState.shared.openNetwork(tenantId: target.id) }
+            }
+
+            // 9. 块存储与快照
+            AppButton(title: "块存储与快照", systemImage: "internaldrive", kind: .secondary) {
+                if let target = activeRow { NavigationState.shared.openBlockStorage(tenantId: target.id) }
+            }
+
+            // 10. 镜像仓库
+            AppButton(title: "镜像仓库", systemImage: "shippingbox", kind: .secondary) {
+                if let target = activeRow { NavigationState.shared.openRegistry(tenantId: target.id) }
+            }
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)

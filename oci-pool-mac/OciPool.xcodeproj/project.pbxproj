@@ -195,6 +195,22 @@
 		FA7B5313357887E7480B22EA /* MigrationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02427C37B7278AE1313A9DF1 /* MigrationModels.swift */; };
 		FAD6DDCF496E93DD778BD048 /* MfaBackupViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0129EA0DCE5DF80AAFAA2754 /* MfaBackupViewModel.swift */; };
 		FB083A58EEF205FF8C8BF771 /* StorageViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F34F578956918E87473D11 /* StorageViewModel.swift */; };
+		E40100010000000000000001 /* RegistryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40200010000000000000001 /* RegistryModels.swift */; };
+		E40100010000000000000002 /* RegistryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40200010000000000000002 /* RegistryService.swift */; };
+		E40100010000000000000003 /* RegistryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40200010000000000000003 /* RegistryViewModel.swift */; };
+		E40100010000000000000004 /* RegistryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40200010000000000000004 /* RegistryView.swift */; };
+		E40100010000000000000005 /* RegistrySheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40200010000000000000005 /* RegistrySheets.swift */; };
+		E50100010000000000000001 /* BlockStorageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000001 /* BlockStorageModels.swift */; };
+		E50100010000000000000002 /* BlockStorageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000002 /* BlockStorageService.swift */; };
+		E50100010000000000000003 /* BlockStorageViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000003 /* BlockStorageViewModel.swift */; };
+		E50100010000000000000004 /* BlockStorageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000004 /* BlockStorageView.swift */; };
+		E50100010000000000000005 /* BlockStorageSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000005 /* BlockStorageSheets.swift */; };
+		E50100010000000000000006 /* InstanceRunCommandView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200010000000000000006 /* InstanceRunCommandView.swift */; };
+		E60100010000000000000001 /* NetworkModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60200010000000000000001 /* NetworkModels.swift */; };
+		E60100010000000000000002 /* NetworkService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60200010000000000000002 /* NetworkService.swift */; };
+		E60100010000000000000003 /* NetworkViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60200010000000000000003 /* NetworkViewModel.swift */; };
+		E60100010000000000000004 /* NetworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60200010000000000000004 /* NetworkView.swift */; };
+		E60100010000000000000005 /* NetworkSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60200010000000000000005 /* NetworkSheets.swift */; };
 		FC42BA5FCECC1F910E2B0B23 /* BootService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0652DCB1FFCB8A13EC37A5 /* BootService.swift */; };
 		FCD34789E35EF283F41D0B2B /* RegionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 862473A1FB81D7426AB93224 /* RegionDetailSheet.swift */; };
 		FEB0475B36D25F6714FDF31B /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8EC706B3C75EB8BAE77E1C /* EmptyStateView.swift */; };
@@ -306,6 +322,22 @@
 		97B293BCBF1C75C717A9B6E4 /* LoginRightPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginRightPanel.swift; sourceTree = "<group>"; };
 		9818D7B29DDBEFBE75A29E7C /* VpsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VpsViewModel.swift; sourceTree = "<group>"; };
 		98F34F578956918E87473D11 /* StorageViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageViewModel.swift; sourceTree = "<group>"; };
+		E40200010000000000000001 /* RegistryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistryModels.swift; sourceTree = "<group>"; };
+		E40200010000000000000002 /* RegistryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistryService.swift; sourceTree = "<group>"; };
+		E40200010000000000000003 /* RegistryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistryViewModel.swift; sourceTree = "<group>"; };
+		E40200010000000000000004 /* RegistryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistryView.swift; sourceTree = "<group>"; };
+		E40200010000000000000005 /* RegistrySheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistrySheets.swift; sourceTree = "<group>"; };
+		E50200010000000000000001 /* BlockStorageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockStorageModels.swift; sourceTree = "<group>"; };
+		E50200010000000000000002 /* BlockStorageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockStorageService.swift; sourceTree = "<group>"; };
+		E50200010000000000000003 /* BlockStorageViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockStorageViewModel.swift; sourceTree = "<group>"; };
+		E50200010000000000000004 /* BlockStorageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockStorageView.swift; sourceTree = "<group>"; };
+		E50200010000000000000005 /* BlockStorageSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockStorageSheets.swift; sourceTree = "<group>"; };
+		E50200010000000000000006 /* InstanceRunCommandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstanceRunCommandView.swift; sourceTree = "<group>"; };
+		E60200010000000000000001 /* NetworkModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkModels.swift; sourceTree = "<group>"; };
+		E60200010000000000000002 /* NetworkService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkService.swift; sourceTree = "<group>"; };
+		E60200010000000000000003 /* NetworkViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkViewModel.swift; sourceTree = "<group>"; };
+		E60200010000000000000004 /* NetworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkView.swift; sourceTree = "<group>"; };
+		E60200010000000000000005 /* NetworkSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSheets.swift; sourceTree = "<group>"; };
 		9A7F10A7A233A0BFA268F457 /* TenantQuotaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TenantQuotaView.swift; sourceTree = "<group>"; };
 		9A879BF1533CC0A4D32842EE /* FormFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormFields.swift; sourceTree = "<group>"; };
 		9BC83BA273BCFF49FF50902F /* AiModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiModelsView.swift; sourceTree = "<group>"; };
@@ -413,6 +445,7 @@
 			isa = PBXGroup;
 			children = (
 				5BBEC9EAA586024A7EC2A783 /* InstanceConsoleView.swift */,
+				E50200010000000000000006 /* InstanceRunCommandView.swift */,
 				D32890E93158F350F82F051A /* InstanceSheets.swift */,
 				AC5C3F898C62F50B64CF789B /* InstancesModels.swift */,
 				4B0D5AE9B1F12989DA465E59 /* InstancesService.swift */,
@@ -610,6 +643,9 @@
 				FCB77476A5DD2EB499A2A074 /* Placeholder */,
 				29A52458B0160E1E2A58AA31 /* ProxyConfig */,
 				065F8CB3FB35D75393465530 /* Regions */,
+				E50300010000000000000001 /* BlockStorage */,
+				E60300010000000000000001 /* Network */,
+				E40300010000000000000001 /* Registry */,
 				6F5944C6A4C68A4E7065B7F6 /* SecuritySettings */,
 				435FFF325F3611931E33C524 /* SpeedTest */,
 				9F33A625DF410DA578CAEB02 /* Storage */,
@@ -721,6 +757,42 @@
 				98F34F578956918E87473D11 /* StorageViewModel.swift */,
 			);
 			path = Storage;
+			sourceTree = "<group>";
+		};
+		E40300010000000000000001 /* Registry */ = {
+			isa = PBXGroup;
+			children = (
+				E40200010000000000000001 /* RegistryModels.swift */,
+				E40200010000000000000002 /* RegistryService.swift */,
+				E40200010000000000000003 /* RegistryViewModel.swift */,
+				E40200010000000000000004 /* RegistryView.swift */,
+				E40200010000000000000005 /* RegistrySheets.swift */,
+			);
+			path = Registry;
+			sourceTree = "<group>";
+		};
+		E50300010000000000000001 /* BlockStorage */ = {
+			isa = PBXGroup;
+			children = (
+				E50200010000000000000001 /* BlockStorageModels.swift */,
+				E50200010000000000000002 /* BlockStorageService.swift */,
+				E50200010000000000000003 /* BlockStorageViewModel.swift */,
+				E50200010000000000000004 /* BlockStorageView.swift */,
+				E50200010000000000000005 /* BlockStorageSheets.swift */,
+			);
+			path = BlockStorage;
+			sourceTree = "<group>";
+		};
+		E60300010000000000000001 /* Network */ = {
+			isa = PBXGroup;
+			children = (
+				E60200010000000000000001 /* NetworkModels.swift */,
+				E60200010000000000000002 /* NetworkService.swift */,
+				E60200010000000000000003 /* NetworkViewModel.swift */,
+				E60200010000000000000004 /* NetworkView.swift */,
+				E60200010000000000000005 /* NetworkSheets.swift */,
+			);
+			path = Network;
 			sourceTree = "<group>";
 		};
 		A6B4AC1643BAF4DD81037BCF /* EdgeOne */ = {
@@ -1135,6 +1207,22 @@
 				AAA67605C16670ADE9A79FC8 /* StorageSheets.swift in Sources */,
 				9479D2D957FC8A732652BD6F /* StorageView.swift in Sources */,
 				FB083A58EEF205FF8C8BF771 /* StorageViewModel.swift in Sources */,
+				E40100010000000000000001 /* RegistryModels.swift in Sources */,
+				E40100010000000000000002 /* RegistryService.swift in Sources */,
+				E40100010000000000000003 /* RegistryViewModel.swift in Sources */,
+				E40100010000000000000004 /* RegistryView.swift in Sources */,
+				E40100010000000000000005 /* RegistrySheets.swift in Sources */,
+				E50100010000000000000001 /* BlockStorageModels.swift in Sources */,
+				E50100010000000000000002 /* BlockStorageService.swift in Sources */,
+				E50100010000000000000003 /* BlockStorageViewModel.swift in Sources */,
+				E50100010000000000000004 /* BlockStorageView.swift in Sources */,
+				E50100010000000000000005 /* BlockStorageSheets.swift in Sources */,
+				E50100010000000000000006 /* InstanceRunCommandView.swift in Sources */,
+				E60100010000000000000001 /* NetworkModels.swift in Sources */,
+				E60100010000000000000002 /* NetworkService.swift in Sources */,
+				E60100010000000000000003 /* NetworkViewModel.swift in Sources */,
+				E60100010000000000000004 /* NetworkView.swift in Sources */,
+				E60100010000000000000005 /* NetworkSheets.swift in Sources */,
 				E85B63B3BFCC969E9A26AC54 /* SystemLogsService.swift in Sources */,
 				CEB1136449A62C5368C80B51 /* SystemLogsView.swift in Sources */,
 				4CBE1790EEC2331FD85DC05A /* SystemLogsViewModel.swift in Sources */,

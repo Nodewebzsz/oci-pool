@@ -5109,6 +5109,20 @@ function useUserManageModal() {
       apiKeysLoading: false,
       apiKeysError: '',
       revokingFingerprint: '',
+      credTab: 'apiKeys',                       // apiKeys | secretKeys | authTokens | capabilities
+      credSummary: null,                        // { secretKeys, authTokens, capabilities, canManage, currentPanelUser, s3Endpoint, ocirHost, objectStorageNamespace, userName }
+      credLoading: false,
+      credError: '',
+      credBusy: false,
+      showCreateApiKey: false,
+      newApiKeyPubPem: '',
+      newSecretKeyName: '',
+      newAuthTokenDesc: '',
+      capDraft: null,
+      policiesAudit: null,                      // { totalPolicies, totalStatements, highRiskCount, mediumRiskCount, policies }
+      policiesLoading: false,
+      policiesError: '',
+      policySearch: '',
     };
 
     const fmtDate = (v) => {
@@ -5156,9 +5170,42 @@ function useUserManageModal() {
       state.loading = false; render();
     };
 
+    const loadUserCredentials = async (user) => {
+      if (!user) return;
+      state.credLoading = true;
+      state.credError = '';
+      render();
+      try {
+        const url = '/tenants/oracle-users/credentials?tenantId='
+          + encodeURIComponent(getTenantDbId(tenant))
+          + '&userId=' + encodeURIComponent(user.id);
+        const r = await window.ociApi.request(url);
+        if (r && r.success === false) {
+          throw new Error(r.message || tr('cred.loadFail'));
+        }
+        state.credSummary = (r && r.data) || null;
+        state.capDraft = state.credSummary && state.credSummary.capabilities
+          ? { ...state.credSummary.capabilities } : null;
+      } catch (e) {
+        state.credSummary = null;
+        state.capDraft = null;
+        state.credError = (e && (e.message || String(e))) || tr('cred.loadFail');
+      }
+      state.credLoading = false;
+      render();
+    };
+
     const loadUserApiKeys = async (user) => {
       if (!user) return;
+      const isNewUser = !state.apiKeysUser || state.apiKeysUser.id !== user.id;
       state.apiKeysUser = user;
+      if (isNewUser) {
+        state.credTab = 'apiKeys';
+        state.showCreateApiKey = false;
+        state.newApiKeyPubPem = '';
+        state.newSecretKeyName = '';
+        state.newAuthTokenDesc = '';
+      }
       state.apiKeysLoading = true;
       state.apiKeysError = '';
       render();
@@ -5177,6 +5224,262 @@ function useUserManageModal() {
       }
       state.apiKeysLoading = false;
       render();
+      loadUserCredentials(user);
+    };
+
+    const loadPoliciesAudit = async () => {
+      state.policiesLoading = true;
+      state.policiesError = '';
+      render();
+      try {
+        const r = await window.ociApi.request('/tenants/oracle-policies?tenantId=' + encodeURIComponent(getTenantDbId(tenant)));
+        if (r && r.success === false) {
+          throw new Error(r.message || tr('cred.auditLoadFail'));
+        }
+        state.policiesAudit = (r && r.data) || null;
+      } catch (e) {
+        state.policiesAudit = null;
+        state.policiesError = (e && (e.message || String(e))) || tr('cred.auditLoadFail');
+      }
+      state.policiesLoading = false;
+      render();
+    };
+
+    const downloadTextFile = (filename, content) => {
+      try {
+        const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename || 'oci_api_key.pem';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (_) {}
+    };
+
+    const openOneTimeSecretModal = ({ title, subtitle, warnText, blocks }) => {
+      shell.openModal({
+        title,
+        subtitle,
+        icon: 'key',
+        iconColor: 'var(--orange)',
+        size: 'md',
+        body: (
+          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{
+              padding: '10px 12px', borderRadius: 6,
+              background: 'var(--orange-soft)', border: '1px solid var(--orange)',
+              color: 'var(--fg-0)', fontSize: 12, lineHeight: 1.5,
+            }}>{warnText}</div>
+            {blocks.filter(b => b && b.value).map((b, idx) => (
+              <div key={idx}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-1)' }}>{b.label}</span>
+                  <div style={{ display: 'inline-flex', gap: 6 }}>
+                    {b.downloadName && (
+                      <Button size="sm" variant="outline" icon="download"
+                        onClick={() => downloadTextFile(b.downloadName, b.value)}
+                      >{tr('cred.download', b.downloadName)}</Button>
+                    )}
+                    <Button size="sm" variant="primary" icon="copy"
+                      onClick={() => {
+                        if (navigator.clipboard) navigator.clipboard.writeText(b.value);
+                        shell.showToast(tr('cred.copied', b.label), { kind: 'success' });
+                      }}
+                    >{tr('cred.copy')}</Button>
+                  </div>
+                </div>
+                <pre className="mono" style={{
+                  margin: 0, padding: 10, borderRadius: 6,
+                  background: 'var(--bg-2)', border: '1px solid var(--border)',
+                  color: 'var(--fg-0)', fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+                  maxHeight: 150, overflowY: 'auto',
+                }}>{b.value}</pre>
+              </div>
+            ))}
+          </div>
+        ),
+        footer: <Button variant="primary" size="md" onClick={shell.closeModal}>{tr('cred.savedClose')}</Button>,
+      });
+    };
+
+    const createUserApiKey = async () => {
+      const user = state.apiKeysUser;
+      if (!user || state.credBusy) return;
+      state.credBusy = true; render();
+      try {
+        const r = await window.ociApi.request('/tenants/oracle-users/api-keys/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: String(getTenantDbId(tenant)),
+            userId: user.id,
+            publicKeyPem: state.newApiKeyPubPem.trim() || undefined,
+          }),
+        });
+        if (!r || r.success === false) throw new Error((r && r.message) || tr('cred.apiCreateFail'));
+        const d = r.data || {};
+        state.showCreateApiKey = false;
+        state.newApiKeyPubPem = '';
+        shell.showToast(tr('cred.apiCreatedToast'), { kind: 'success' });
+        await loadUserApiKeys(user);
+        openOneTimeSecretModal({
+          title: d.generated ? tr('cred.apiGenTitle') : tr('cred.apiUploadTitle'),
+          subtitle: <span className="mono">{user.username} · {d.fingerprint || ''}</span>,
+          warnText: d.generated ? tr('cred.apiGenWarn') : tr('cred.apiUploadWarn'),
+          blocks: [
+            d.privateKeyPem ? { label: tr('cred.privatePem'), value: d.privateKeyPem, downloadName: d.suggestedFileName || 'oci_api_key.pem' } : null,
+            d.ociConfigSnippet ? { label: tr('cred.ociConfig'), value: d.ociConfigSnippet } : null,
+          ],
+        });
+      } catch (e) {
+        shell.showToast((e && e.message) || tr('cred.apiCreateFail'), { kind: 'error' });
+      } finally {
+        state.credBusy = false; render();
+      }
+    };
+
+    const createSecretKey = async () => {
+      const user = state.apiKeysUser;
+      if (!user || state.credBusy) return;
+      state.credBusy = true; render();
+      try {
+        const r = await window.ociApi.request('/tenants/oracle-users/secret-keys/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: String(getTenantDbId(tenant)),
+            userId: user.id,
+            displayName: state.newSecretKeyName.trim(),
+          }),
+        });
+        if (!r || r.success === false) throw new Error((r && r.message) || tr('cred.s3CreateFail'));
+        const d = r.data || {};
+        state.newSecretKeyName = '';
+        shell.showToast(tr('cred.s3CreatedToast'), { kind: 'success' });
+        await loadUserCredentials(user);
+        openOneTimeSecretModal({
+          title: tr('cred.s3CreatedTitle'),
+          subtitle: <span className="mono">{d.displayName || user.username}</span>,
+          warnText: tr('cred.s3CreatedWarn'),
+          blocks: [
+            { label: 'Access Key ID', value: d.accessKeyId || d.id },
+            { label: 'Secret Key', value: d.secretKey },
+            d.s3Endpoint ? { label: 'S3 Endpoint', value: d.s3Endpoint } : null,
+            d.rcloneConfigSnippet ? { label: tr('cred.rcloneConfig'), value: d.rcloneConfigSnippet } : null,
+          ],
+        });
+      } catch (e) {
+        shell.showToast((e && e.message) || tr('cred.s3CreateFail'), { kind: 'error' });
+      } finally {
+        state.credBusy = false; render();
+      }
+    };
+
+    const deleteSecretKey = (keyItem) => {
+      const user = state.apiKeysUser;
+      if (!user || !keyItem) return;
+      shell.openConfirm({
+        title: tr('cred.s3DelTitle', keyItem.displayName || keyItem.id),
+        body: tr('cred.s3DelBody'),
+        danger: true, confirmLabel: tr('cred.confirmDelete'),
+        onConfirm: async () => {
+          try {
+            const r = await window.ociApi.request('/tenants/oracle-users/secret-keys/delete', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tenantId: String(getTenantDbId(tenant)), userId: user.id, keyId: keyItem.id }),
+            });
+            if (r && r.success === false) throw new Error(r.message || tr('cred.deleteFail'));
+            shell.showToast(tr('cred.s3DeletedToast'), { kind: 'warn' });
+            await loadUserCredentials(user);
+          } catch (e) {
+            shell.showToast((e && e.message) || tr('cred.deleteFail'), { kind: 'error' });
+          }
+        },
+      });
+    };
+
+    const createAuthToken = async () => {
+      const user = state.apiKeysUser;
+      if (!user || state.credBusy) return;
+      state.credBusy = true; render();
+      try {
+        const r = await window.ociApi.request('/tenants/oracle-users/auth-tokens/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: String(getTenantDbId(tenant)),
+            userId: user.id,
+            description: state.newAuthTokenDesc.trim(),
+          }),
+        });
+        if (!r || r.success === false) throw new Error((r && r.message) || tr('cred.tokenCreateFail'));
+        const d = r.data || {};
+        state.newAuthTokenDesc = '';
+        shell.showToast(tr('cred.tokenCreatedToast'), { kind: 'success' });
+        await loadUserCredentials(user);
+        const dockerLogin = d.ocirHost
+          ? `docker login ${d.ocirHost} -u '${d.objectStorageNamespace || '<namespace>'}/${user.username}'`
+          : '';
+        openOneTimeSecretModal({
+          title: tr('cred.tokenCreatedTitle'),
+          subtitle: <span className="mono">{d.description || user.username}</span>,
+          warnText: tr('cred.tokenCreatedWarn'),
+          blocks: [
+            { label: tr('cred.tokenPlain'), value: d.token },
+            dockerLogin ? { label: tr('cred.dockerLoginCmd'), value: dockerLogin } : null,
+          ],
+        });
+      } catch (e) {
+        shell.showToast((e && e.message) || tr('cred.tokenCreateFail'), { kind: 'error' });
+      } finally {
+        state.credBusy = false; render();
+      }
+    };
+
+    const deleteAuthToken = (tokItem) => {
+      const user = state.apiKeysUser;
+      if (!user || !tokItem) return;
+      shell.openConfirm({
+        title: tr('cred.tokenRevokeTitle', tokItem.description || tokItem.id),
+        body: tr('cred.tokenRevokeBody'),
+        danger: true, confirmLabel: tr('cred.confirmRevoke'),
+        onConfirm: async () => {
+          try {
+            const r = await window.ociApi.request('/tenants/oracle-users/auth-tokens/delete', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tenantId: String(getTenantDbId(tenant)), userId: user.id, tokenId: tokItem.id }),
+            });
+            if (r && r.success === false) throw new Error(r.message || tr('cred.revokeFail'));
+            shell.showToast(tr('cred.tokenRevokedToast'), { kind: 'warn' });
+            await loadUserCredentials(user);
+          } catch (e) {
+            shell.showToast((e && e.message) || tr('cred.revokeFail'), { kind: 'error' });
+          }
+        },
+      });
+    };
+
+    const saveCapabilities = async () => {
+      const user = state.apiKeysUser;
+      if (!user || !state.capDraft || state.credBusy) return;
+      state.credBusy = true; render();
+      try {
+        const r = await window.ociApi.request('/tenants/oracle-users/capabilities', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: String(getTenantDbId(tenant)),
+            userId: user.id,
+            ...state.capDraft,
+          }),
+        });
+        if (!r || r.success === false) throw new Error((r && r.message) || tr('cred.capSaveFail'));
+        shell.showToast(tr('cred.capSavedToast'), { kind: 'success' });
+        await loadUserCredentials(user);
+      } catch (e) {
+        shell.showToast((e && e.message) || tr('cred.capSaveFail'), { kind: 'error' });
+      } finally {
+        state.credBusy = false; render();
+      }
     };
 
     const revokeUserApiKey = (user, keyItem) => {
@@ -5357,13 +5660,19 @@ function useUserManageModal() {
                 { id: 'users',         label: tr('tenant.6b045a'), icon: 'users',        count: state.users.length },
                 { id: 'notifications', label: tr('tenant.2ba611'), icon: 'mail',         count: state.notifyEmails.length },
                 { id: 'mfa',           label: tr('tenant.3a62d1'), icon: 'shield-check', count: null },
+                { id: 'policies',      label: tr('cred.tabPolicies'), icon: 'file-text',    count: state.policiesAudit ? state.policiesAudit.totalPolicies : null },
               ].map(t => {
                 const isActive = state.tab === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => { state.tab = t.id; resetForm(); state.addEmailFormOpen = false; render(); }}
+                    onClick={() => {
+                      state.tab = t.id; resetForm(); state.addEmailFormOpen = false; render();
+                      if (t.id === 'policies' && !state.policiesAudit && !state.policiesLoading) {
+                        loadPoliciesAudit();
+                      }
+                    }}
                     style={{
                       flex: 1,
                       padding: '7px 10px',
@@ -5590,109 +5899,314 @@ function useUserManageModal() {
                   </table>
                 </div>
 
-                {/* OCI IAM 用户 API 密钥查看与一键吊销面板 */}
-                {state.apiKeysUser && (
-                  <div style={{
-                    marginTop: 12,
-                    padding: 14,
-                    background: 'var(--bg-2)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: 8,
-                    flexShrink: 0,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                      <Icon name="shield" size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                        {tr('tenantApiKey.panelTitle').replace('{0}', state.apiKeysUser.username)}
-                      </span>
-                      <span className="mono" title={state.apiKeysUser.id} style={{
-                        fontSize: 10.5, color: 'var(--fg-3)', flex: 1, minWidth: 0,
-                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                      }}>
-                        {state.apiKeysUser.id}
-                      </span>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                        <Button size="sm" variant="ghost" icon="refresh-cw"
-                          disabled={state.apiKeysLoading}
-                          onClick={() => loadUserApiKeys(state.apiKeysUser)}
-                        >{tr('tenantApiKey.refresh')}</Button>
-                        <Button size="sm" variant="ghost" icon="x"
-                          onClick={() => { state.apiKeysUser = null; state.apiKeys = []; state.apiKeysError = ''; render(); }}
-                        >{tr('tenantApiKey.collapse')}</Button>
+                {/* OCI IAM 用户凭据全家桶与能力开关工作台 */}
+                {state.apiKeysUser && (() => {
+                  const cred = state.credSummary;
+                  const canManageCred = !cred || cred.canManage !== false;
+                  const secretKeys = (cred && Array.isArray(cred.secretKeys)) ? cred.secretKeys : [];
+                  const authTokens = (cred && Array.isArray(cred.authTokens)) ? cred.authTokens : [];
+                  return (
+                    <div style={{
+                      marginTop: 12, padding: 14,
+                      background: 'var(--bg-2)',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: 8, flexShrink: 0,
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                        <Icon name="shield" size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                          {tr('cred.workbenchTitle', state.apiKeysUser.username)}
+                        </span>
+                        <span className="mono" title={state.apiKeysUser.id} style={{
+                          fontSize: 10.5, color: 'var(--fg-3)', flex: 1, minWidth: 0,
+                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                        }}>{state.apiKeysUser.id}</span>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                          <Button size="sm" variant="ghost" icon="refresh-cw"
+                            disabled={state.apiKeysLoading || state.credLoading}
+                            onClick={() => loadUserApiKeys(state.apiKeysUser)}
+                          >{tr('tenantApiKey.refresh')}</Button>
+                          <Button size="sm" variant="ghost" icon="x"
+                            onClick={() => { state.apiKeysUser = null; state.apiKeys = []; state.credSummary = null; state.capDraft = null; state.apiKeysError = ''; render(); }}
+                          >{tr('tenantApiKey.collapse')}</Button>
+                        </div>
                       </div>
-                    </div>
 
-                    {state.apiKeysLoading ? (
-                      <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>
-                        {tr('tenantApiKey.loading')}
-                      </div>
-                    ) : state.apiKeysError ? (
+                      {/* 4 子标签：API 密钥 / S3 密钥 / Auth Token / 能力开关 */}
                       <div style={{
-                        padding: '10px 12px', borderRadius: 6,
-                        background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12,
-                      }}>{state.apiKeysError}</div>
-                    ) : state.apiKeys.length === 0 ? (
-                      <div style={{ padding: '14px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>
-                        {tr('tenantApiKey.empty')}
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflowY: 'auto' }}>
-                        {state.apiKeys.map((k) => {
-                          const isCurrent = Boolean(k.currentPanelKey);
-                          const isRevoking = state.revokingFingerprint === k.fingerprint;
-                          const stateUpper = String(k.lifecycleState || '').toUpperCase();
-                          const stateColor = stateUpper === 'ACTIVE'
-                            ? { bg: 'var(--accent-soft)', color: 'var(--accent)' }
-                            : { bg: 'var(--bg-3)', color: 'var(--fg-2)' };
-                          const protectedHint = isCurrent ? tr('tenantApiKey.protectedCurrent') : k.protectedReason;
+                        display: 'flex', gap: 4, marginBottom: 10, padding: 3,
+                        background: 'var(--bg-1)', border: '1px solid var(--border)', borderRadius: 6,
+                      }}>
+                        {[
+                          { id: 'apiKeys',      label: tr('cred.tabApiKeys'),      count: `${state.apiKeys.length}/3` },
+                          { id: 'secretKeys',   label: tr('cred.tabS3Keys'),       count: `${secretKeys.length}/${(cred && cred.maxSecretKeys) || 2}` },
+                          { id: 'authTokens',   label: tr('cred.tabAuthTokens'),   count: `${authTokens.length}/${(cred && cred.maxAuthTokens) || 2}` },
+                          { id: 'capabilities', label: tr('cred.tabCapabilities'), count: null },
+                        ].map(st => {
+                          const on = state.credTab === st.id;
                           return (
-                            <div key={k.fingerprint || k.keyId} style={{
-                              display: 'flex', alignItems: 'center', gap: 10,
-                              padding: '9px 12px', borderRadius: 6,
-                              background: 'var(--bg-1)',
-                              border: '1px solid ' + (isCurrent ? 'var(--accent)' : 'var(--border)'),
-                            }}>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--fg-0)', fontWeight: 500, wordBreak: 'break-all' }}>
-                                    {k.fingerprint}
-                                  </span>
-                                  <span style={{
-                                    padding: '1px 6px', borderRadius: 3, fontSize: 10.5, fontWeight: 600,
-                                    background: stateColor.bg, color: stateColor.color,
-                                  }}>{stateUpper || 'UNKNOWN'}</span>
-                                  {isCurrent && (
-                                    <span style={{
-                                      padding: '1px 7px', borderRadius: 3, fontSize: 10.5, fontWeight: 600,
-                                      background: 'var(--accent)', color: 'var(--accent-fg)',
-                                    }}>{tr('tenantApiKey.currentPanelBadge')}</span>
-                                  )}
-                                </div>
-                                <div style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 3 }}>
-                                  {tr('tenantApiKey.createdAt')} <span className="mono">{k.timeCreated || '-'}</span>
-                                  {protectedHint && (
-                                    <span style={{ marginLeft: 10, color: 'var(--orange)' }}>{protectedHint}</span>
-                                  )}
-                                </div>
-                              </div>
-                              <Button size="sm" variant="ghost" icon="copy"
-                                onClick={() => {
-                                  if (navigator.clipboard) navigator.clipboard.writeText(k.fingerprint || '');
-                                  shell.showToast(tr('tenantApiKey.copied'), { kind: 'success' });
-                                }}
-                              >{tr('tenantApiKey.copy')}</Button>
-                              <Button size="sm" variant="danger" icon="trash-2"
-                                disabled={!k.deletable || isRevoking}
-                                title={protectedHint || tr('tenantApiKey.revokeTooltip')}
-                                onClick={() => revokeUserApiKey(state.apiKeysUser, k)}
-                              >{isRevoking ? tr('tenantApiKey.revoking') : tr('tenantApiKey.revoke')}</Button>
-                            </div>
+                            <button key={st.id} type="button"
+                              onClick={() => { state.credTab = st.id; render(); }}
+                              style={{
+                                flex: 1, padding: '5px 8px', borderRadius: 4, border: 'none', cursor: 'pointer',
+                                fontFamily: 'inherit', fontSize: 11.5, fontWeight: on ? 600 : 500,
+                                background: on ? 'var(--accent-soft)' : 'transparent',
+                                color: on ? 'var(--accent)' : 'var(--fg-2)',
+                                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+                              }}>
+                              <span>{st.label}</span>
+                              {st.count && (
+                                <span className="mono" style={{
+                                  fontSize: 10, padding: '0 5px', borderRadius: 99,
+                                  background: on ? 'var(--accent)' : 'var(--bg-3)',
+                                  color: on ? 'var(--accent-fg)' : 'var(--fg-2)',
+                                }}>{st.count}</span>
+                              )}
+                            </button>
                           );
                         })}
                       </div>
-                    )}
-                  </div>
-                )}
+
+                      {/* 子标签 1：API 密钥 */}
+                      {state.credTab === 'apiKeys' && (
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{tr('cred.apiHint')}</span>
+                            {canManageCred && (
+                              <Button size="sm" variant="primary" icon={state.showCreateApiKey ? 'chevron-up' : 'plus'}
+                                disabled={state.credBusy || state.apiKeys.length >= 3}
+                                onClick={() => { state.showCreateApiKey = !state.showCreateApiKey; render(); }}
+                              >{state.showCreateApiKey ? tr('cred.collapse') : tr('cred.newOrUploadApiKey')}</Button>
+                            )}
+                          </div>
+                          {state.showCreateApiKey && (
+                            <div style={{
+                              padding: 10, marginBottom: 10, borderRadius: 6,
+                              background: 'var(--bg-1)', border: '1px solid var(--border-strong)',
+                            }}>
+                              <div style={{ fontSize: 11, color: 'var(--fg-2)', marginBottom: 6 }}>
+                                {tr('cred.apiUploadInstruction')}
+                              </div>
+                              <textarea value={state.newApiKeyPubPem}
+                                onChange={e => { state.newApiKeyPubPem = e.target.value; render(); }}
+                                placeholder={tr('cred.pubKeyOptionalPh')}
+                                rows={3}
+                                className="mono"
+                                style={{
+                                  width: '100%', boxSizing: 'border-box', padding: 8, borderRadius: 5,
+                                  background: 'var(--bg-2)', color: 'var(--fg-0)', border: '1px solid var(--border)',
+                                  fontSize: 11, resize: 'vertical',
+                                }}
+                              />
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
+                                <Button size="sm" variant="ghost" onClick={() => { state.showCreateApiKey = false; state.newApiKeyPubPem = ''; render(); }}>{tr('cred.cancel')}</Button>
+                                <Button size="sm" variant="primary" icon="key" disabled={state.credBusy} onClick={createUserApiKey}>
+                                  {state.newApiKeyPubPem.trim() ? tr('cred.uploadPubKeyAction') : tr('cred.genBindApiKeyAction')}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {state.apiKeysLoading ? (
+                            <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>{tr('tenantApiKey.loading')}</div>
+                          ) : state.apiKeysError ? (
+                            <div style={{ padding: '10px 12px', borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12 }}>{state.apiKeysError}</div>
+                          ) : state.apiKeys.length === 0 ? (
+                            <div style={{ padding: '14px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>{tr('tenantApiKey.empty')}</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 200, overflowY: 'auto' }}>
+                              {state.apiKeys.map((k) => {
+                                const isCurrent = Boolean(k.currentPanelKey);
+                                const isRevoking = state.revokingFingerprint === k.fingerprint;
+                                const stateUpper = String(k.lifecycleState || '').toUpperCase();
+                                const stateColor = stateUpper === 'ACTIVE'
+                                  ? { bg: 'var(--accent-soft)', color: 'var(--accent)' }
+                                  : { bg: 'var(--bg-3)', color: 'var(--fg-2)' };
+                                const protectedHint = isCurrent ? tr('tenantApiKey.protectedCurrent') : k.protectedReason;
+                                return (
+                                  <div key={k.fingerprint || k.keyId} style={{
+                                    display: 'flex', alignItems: 'center', gap: 10,
+                                    padding: '9px 12px', borderRadius: 6,
+                                    background: 'var(--bg-1)',
+                                    border: '1px solid ' + (isCurrent ? 'var(--accent)' : 'var(--border)'),
+                                  }}>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--fg-0)', fontWeight: 500, wordBreak: 'break-all' }}>{k.fingerprint}</span>
+                                        <span style={{ padding: '1px 6px', borderRadius: 3, fontSize: 10.5, fontWeight: 600, background: stateColor.bg, color: stateColor.color }}>{stateUpper || 'UNKNOWN'}</span>
+                                        {isCurrent && (
+                                          <span style={{ padding: '1px 7px', borderRadius: 3, fontSize: 10.5, fontWeight: 600, background: 'var(--accent)', color: 'var(--accent-fg)' }}>{tr('tenantApiKey.currentPanelBadge')}</span>
+                                        )}
+                                      </div>
+                                      <div style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 3 }}>
+                                        {tr('tenantApiKey.createdAt')} <span className="mono">{k.timeCreated || '-'}</span>
+                                        {protectedHint && <span style={{ marginLeft: 10, color: 'var(--orange)' }}>{protectedHint}</span>}
+                                      </div>
+                                    </div>
+                                    <Button size="sm" variant="ghost" icon="copy"
+                                      onClick={() => {
+                                        if (navigator.clipboard) navigator.clipboard.writeText(k.fingerprint || '');
+                                        shell.showToast(tr('tenantApiKey.copied'), { kind: 'success' });
+                                      }}
+                                    >{tr('tenantApiKey.copy')}</Button>
+                                    <Button size="sm" variant="danger" icon="trash-2"
+                                      disabled={!k.deletable || isRevoking}
+                                      title={protectedHint || tr('tenantApiKey.revokeTooltip')}
+                                      onClick={() => revokeUserApiKey(state.apiKeysUser, k)}
+                                    >{isRevoking ? tr('tenantApiKey.revoking') : tr('tenantApiKey.revoke')}</Button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 子标签 2：S3 Customer Secret Keys */}
+                      {state.credTab === 'secretKeys' && (
+                        <div>
+                          {cred && cred.s3Endpoint && (
+                            <div style={{ fontSize: 11, color: 'var(--fg-2)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>S3 Endpoint:</span>
+                              <span className="mono" style={{ color: 'var(--fg-0)' }}>{cred.s3Endpoint}</span>
+                            </div>
+                          )}
+                          {canManageCred && (
+                            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                              <TextInput value={state.newSecretKeyName} onChange={v => { state.newSecretKeyName = v; render(); }}
+                                placeholder={tr('cred.s3NameOptionalPh')} />
+                              <Button size="sm" variant="primary" icon="plus"
+                                disabled={state.credBusy || secretKeys.length >= ((cred && cred.maxSecretKeys) || 2)}
+                                onClick={createSecretKey}>{tr('cred.createS3Btn')}</Button>
+                            </div>
+                          )}
+                          {state.credLoading ? (
+                            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>{tr('cred.s3Loading')}</div>
+                          ) : state.credError ? (
+                            <div style={{ padding: 10, borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12 }}>{state.credError}</div>
+                          ) : secretKeys.length === 0 ? (
+                            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>{tr('cred.s3Empty')}</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                              {secretKeys.map(sk => (
+                                <div key={sk.id} style={{
+                                  display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
+                                  borderRadius: 6, background: 'var(--bg-1)', border: '1px solid var(--border)',
+                                }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-0)' }}>{sk.displayName || tr('cred.unnamed')}</div>
+                                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 2 }}>
+                                      AK: {sk.id} · {fmtDate(sk.timeCreated)}
+                                    </div>
+                                  </div>
+                                  <Button size="sm" variant="ghost" icon="copy"
+                                    onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(sk.id || ''); shell.showToast(tr('cred.copiedAk'), { kind: 'success' }); }}>{tr('cred.copyAk')}</Button>
+                                  {canManageCred && (
+                                    <Button size="sm" variant="danger" icon="trash-2" onClick={() => deleteSecretKey(sk)}>{tr('cred.deleteBtn')}</Button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 子标签 3：Auth Tokens */}
+                      {state.credTab === 'authTokens' && (
+                        <div>
+                          {cred && cred.ocirHost && (
+                            <div style={{ fontSize: 11, color: 'var(--fg-2)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>{tr('cred.ocirEndpoint')}</span>
+                              <span className="mono" style={{ color: 'var(--fg-0)' }}>{cred.ocirHost}</span>
+                              {cred.objectStorageNamespace && <span className="mono" style={{ color: 'var(--fg-3)' }}>· Namespace: {cred.objectStorageNamespace}</span>}
+                            </div>
+                          )}
+                          {canManageCred && (
+                            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                              <TextInput value={state.newAuthTokenDesc} onChange={v => { state.newAuthTokenDesc = v; render(); }}
+                                placeholder={tr('cred.tokenDescPlaceholder')} />
+                              <Button size="sm" variant="primary" icon="plus"
+                                disabled={state.credBusy || authTokens.length >= ((cred && cred.maxAuthTokens) || 2)}
+                                onClick={createAuthToken}>{tr('cred.createTokenBtn')}</Button>
+                            </div>
+                          )}
+                          {state.credLoading ? (
+                            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>{tr('cred.tokenLoading')}</div>
+                          ) : state.credError ? (
+                            <div style={{ padding: 10, borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12 }}>{state.credError}</div>
+                          ) : authTokens.length === 0 ? (
+                            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>{tr('cred.tokenEmpty')}</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                              {authTokens.map(tk => (
+                                <div key={tk.id} style={{
+                                  display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
+                                  borderRadius: 6, background: 'var(--bg-1)', border: '1px solid var(--border)',
+                                }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-0)' }}>{tk.description || tr('cred.unnamedToken')}</div>
+                                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 2 }}>
+                                      ID: {tk.id} · {fmtDate(tk.timeCreated)}
+                                    </div>
+                                  </div>
+                                  {canManageCred && (
+                                    <Button size="sm" variant="danger" icon="trash-2" onClick={() => deleteAuthToken(tk)}>{tr('cred.revokeBtn')}</Button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 子标签 4：用户能力开关 */}
+                      {state.credTab === 'capabilities' && (
+                        <div>
+                          {state.credLoading || !state.capDraft ? (
+                            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>
+                              {state.credLoading ? tr('cred.capLoading') : (state.credError || tr('cred.capUnavailable'))}
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {[
+                                { key: 'canUseConsolePassword', label: tr('cred.capConsole') },
+                                { key: 'canUseApiKeys', label: tr('cred.capApiKeys'), lockCurrent: true },
+                                { key: 'canUseAuthTokens', label: tr('cred.capAuthTokens') },
+                                { key: 'canUseCustomerSecretKeys', label: tr('cred.capS3') },
+                                { key: 'canUseSmtpCredentials', label: tr('cred.capSmtp') },
+                              ].map(item => {
+                                const locked = item.lockCurrent && cred && cred.currentPanelUser;
+                                const checked = Boolean(state.capDraft[item.key]);
+                                return (
+                                  <label key={item.key} style={{
+                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                    padding: '7px 10px', borderRadius: 6,
+                                    background: 'var(--bg-1)', border: '1px solid var(--border)',
+                                    cursor: (!canManageCred || locked) ? 'not-allowed' : 'pointer',
+                                    opacity: (!canManageCred || locked) ? 0.7 : 1,
+                                  }}>
+                                    <span style={{ fontSize: 12, color: 'var(--fg-0)' }}>
+                                      {item.label}
+                                      {locked && <span style={{ marginLeft: 8, fontSize: 10.5, color: 'var(--orange)' }}>{tr('cred.capLocked')}</span>}
+                                    </span>
+                                    <input type="checkbox" checked={checked}
+                                      disabled={!canManageCred || locked}
+                                      onChange={e => { state.capDraft = { ...state.capDraft, [item.key]: e.target.checked }; render(); }}
+                                    />
+                                  </label>
+                                );
+                              })}
+                              {canManageCred && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                                  <Button size="sm" variant="primary" icon="check" disabled={state.credBusy} onClick={saveCapabilities}>{tr('cred.saveCapBtn')}</Button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* 行操作菜单 · 按当前凭据权限展示 API 密钥 / 启用禁用 / 重置密码 / 删除用户 */}
                 {state.menuFor && state.menuAnchor && (() => {
@@ -6034,6 +6548,90 @@ function useUserManageModal() {
                 </div>
               </div>
             )}
+
+            {/* ══════ IAM 策略审计 tab ══════════════════════ */}
+            {state.tab === 'policies' && (() => {
+              const audit = state.policiesAudit;
+              const kw = (state.policySearch || '').trim().toLowerCase();
+              const policies = (audit && Array.isArray(audit.policies) ? audit.policies : []).filter(p => {
+                if (!kw) return true;
+                return String(p.name || '').toLowerCase().includes(kw)
+                  || String(p.compartmentName || '').toLowerCase().includes(kw)
+                  || (Array.isArray(p.statements) && p.statements.some(s => String(s.statement || '').toLowerCase().includes(kw)));
+              });
+              const riskTone = (r) => r === 'HIGH'
+                ? { bg: 'var(--danger-soft)', color: 'var(--danger)', label: tr('cred.riskHigh') }
+                : r === 'MEDIUM'
+                  ? { bg: 'var(--orange-soft)', color: 'var(--orange)', label: tr('cred.riskMedium') }
+                  : { bg: 'var(--bg-3)', color: 'var(--fg-2)', label: tr('cred.riskLow') };
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <SearchInput value={state.policySearch} onChange={v => { state.policySearch = v; render(); }}
+                      placeholder={tr('cred.auditSearchPh')} width={260} />
+                    <div style={{ flex: 1 }} />
+                    <Button size="sm" variant="cyan" icon="refresh-cw" disabled={state.policiesLoading} onClick={loadPoliciesAudit}>
+                      {tr('cred.auditRefresh')}
+                    </Button>
+                  </div>
+                  {audit && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, flexShrink: 0 }}>
+                      {[
+                        { label: tr('cred.auditTotalPolicies'), val: audit.totalPolicies || 0, color: 'var(--info)' },
+                        { label: tr('cred.auditTotalStatements'), val: audit.totalStatements || 0, color: 'var(--fg-0)' },
+                        { label: tr('cred.auditHighRisk'), val: audit.highRiskCount || 0, color: audit.highRiskCount > 0 ? 'var(--danger)' : 'var(--fg-2)' },
+                        { label: tr('cred.auditMediumRisk'), val: audit.mediumRiskCount || 0, color: audit.mediumRiskCount > 0 ? 'var(--orange)' : 'var(--fg-2)' },
+                      ].map(card => (
+                        <div key={card.label} style={{
+                          padding: '8px 12px', borderRadius: 6, background: 'var(--bg-2)', border: '1px solid var(--border)',
+                        }}>
+                          <div style={{ fontSize: 10.5, color: 'var(--fg-3)' }}>{card.label}</div>
+                          <div className="num" style={{ fontSize: 18, fontWeight: 700, color: card.color, marginTop: 2 }}>{card.val}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {state.policiesLoading ? (
+                      <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-2)', fontSize: 12 }}>{tr('cred.auditScanning')}</div>
+                    ) : state.policiesError ? (
+                      <div style={{ padding: 12, borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12 }}>{state.policiesError}</div>
+                    ) : policies.length === 0 ? (
+                      <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)', fontSize: 12 }}>{tr('cred.auditEmpty')}</div>
+                    ) : policies.map(p => {
+                      const rt = riskTone(p.risk);
+                      return (
+                        <div key={p.id} style={{
+                          padding: 12, borderRadius: 8, background: 'var(--bg-1)',
+                          border: '1px solid ' + (p.risk === 'HIGH' ? 'var(--danger)' : 'var(--border)'),
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                            <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)' }}>{p.name}</span>
+                            <span style={{ padding: '1px 7px', borderRadius: 99, fontSize: 10, fontWeight: 600, background: rt.bg, color: rt.color }}>{rt.label}</span>
+                            <span className="mono" style={{ fontSize: 10.5, color: 'var(--fg-3)' }}>{p.compartmentName}</span>
+                          </div>
+                          {p.description && <div style={{ fontSize: 11, color: 'var(--fg-2)', marginBottom: 6 }}>{p.description}</div>}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {(p.statements || []).map((st, idx) => {
+                              const srt = riskTone(st.risk);
+                              return (
+                                <div key={idx} className="mono" style={{
+                                  padding: '5px 8px', borderRadius: 5, fontSize: 11,
+                                  background: st.risk === 'LOW' ? 'var(--bg-2)' : srt.bg,
+                                  color: st.risk === 'LOW' ? 'var(--fg-1)' : srt.color,
+                                  border: '1px solid var(--border)',
+                                  wordBreak: 'break-word',
+                                }}>{st.statement}</div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 密码策略浮层模态框 (层级高于用户管理弹窗，对齐图2) */}
             {state.showPasswordPolicyModal && (

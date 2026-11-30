@@ -665,6 +665,7 @@ function InstanceRowActionMenu({ inst, anchorEl, onClose, onAction }) {
     items.push({ id: 'enable-ipv6', label: tr('inst.af776f'), icon: 'plus-circle', color: 'var(--accent)' });
   }
   items.push({ id: 'ssh',     label: tr('inst.b4399d'), icon: 'terminal', color: 'var(--accent)' });
+  items.push({ id: 'run-command', label: tr('rc.actionBtn'), icon: 'play-circle', color: 'var(--cyan)' });
   items.push({ id: 'vnc',     label: tr('inst.7d20ca'), icon: 'monitor' });
   items.push({ id: 'network', label: tr('inst.2f6dbb'), icon: 'share-2' });
   items.push({ id: 'reinstall',  label: tr('inst.d797c4'), icon: 'rotate-ccw', color: 'var(--orange)' });
@@ -782,6 +783,9 @@ function makeInstanceActionRunner(shell, inst, tenant) {
         return;
       case 'ssh':
         try { window.dispatchEvent(new CustomEvent('oci:open-ssh', { detail: inst })); } catch {}
+        return;
+      case 'run-command':
+        if (window.openRunCommandModal) window.openRunCommandModal(shell, inst);
         return;
       case 'vnc':
         try { window.dispatchEvent(new CustomEvent('oci:open-vnc', { detail: inst })); } catch {}

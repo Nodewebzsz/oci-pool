@@ -49,12 +49,28 @@ final class TenantsViewModel: ObservableObject {
     @Published var newGroupId = ""
     @Published var showAddUser = false
     @Published var useEmailAsUsername = false
-    // OCI User API keys
+    // OCI User API keys & IAM Credentials Workbench
     @Published var apiKeysUser: TenantOracleUser?
     @Published var apiKeys: [TenantOciUserApiKey] = []
     @Published var apiKeysLoading = false
     @Published var apiKeysError: String?
     @Published var revokingApiKeyFingerprint: String?
+    @Published var credSubTab: TenantCredSubTab = .apiKeys
+    @Published var credSummary: TenantUserCredentialsSummary?
+    @Published var credLoading = false
+    @Published var credError: String?
+    @Published var credBusy = false
+    @Published var showCreateApiKey = false
+    @Published var newApiKeyPublicPem = ""
+    @Published var newSecretKeyName = ""
+    @Published var newAuthTokenDesc = ""
+    @Published var capDraft = TenantUserCapabilities()
+    @Published var oneTimeSecretPayload: TenantOneTimeSecretPayload?
+    // IAM Policy Audit
+    @Published var policiesAudit: TenantPoliciesAuditResult?
+    @Published var policiesLoading = false
+    @Published var policiesError: String?
+    @Published var policySearch = ""
     // Password policy
     @Published var showPasswordPolicy = false
     @Published var policyEnableExpiry = false
@@ -1144,12 +1160,202 @@ final class TenantsViewModel: ObservableObject {
         apiKeysLoading = false
         apiKeysError = nil
         revokingApiKeyFingerprint = nil
+        credSummary = nil
+        credError = nil
+        showCreateApiKey = false
+        newApiKeyPublicPem = ""
+        newSecretKeyName = ""
+        newAuthTokenDesc = ""
     }
 
     func openUserApiKeys(for item: TenantItem, user: TenantOracleUser) {
+        if apiKeysUser?.id != user.id {
+            credSubTab = .apiKeys
+            showCreateApiKey = false
+            newApiKeyPublicPem = ""
+        }
         apiKeysUser = user
         apiKeysError = nil
-        Task { await loadUserApiKeys(for: item, user: user) }
+        Task {
+            await loadUserApiKeys(for: item, user: user)
+            await loadUserCredentials(for: item, user: user)
+        }
+    }
+
+    func loadUserCredentials(for item: TenantItem, user: TenantOracleUser) async {
+        credLoading = true
+        credError = nil
+        defer { credLoading = false }
+        do {
+            let summary = try await service.getUserCredentials(tenantId: item.id, userId: user.id)
+            credSummary = summary
+            capDraft = summary.capabilities
+        } catch {
+            credSummary = nil
+            credError = error.localizedDescription
+        }
+    }
+
+    func createUserApiKey(for item: TenantItem, user: TenantOracleUser) {
+        guard !credBusy else { return }
+        credBusy = true
+        Task {
+            defer { credBusy = false }
+            do {
+                let d = try await service.createUserApiKey(tenantId: item.id, userId: user.id, publicKeyPem: newApiKeyPublicPem)
+                showCreateApiKey = false
+                newApiKeyPublicPem = ""
+                let generated = (d["generated"] as? Bool) ?? false
+                let fp = (d["fingerprint"] as? String) ?? ""
+                let priv = (d["privateKeyPem"] as? String) ?? ""
+                let cfg = (d["ociConfigSnippet"] as? String) ?? ""
+                let file = (d["suggestedFileName"] as? String) ?? "oci_api_key.pem"
+                var blocks: [TenantOneTimeSecretPayload.Block] = []
+                if !priv.isEmpty {
+                    blocks.append(.init(label: "私钥 PEM", value: priv, downloadFileName: file))
+                }
+                if !cfg.isEmpty {
+                    blocks.append(.init(label: "~/.oci/config 片段", value: cfg))
+                }
+                oneTimeSecretPayload = TenantOneTimeSecretPayload(
+                    title: generated ? "API 密钥已生成（私钥仅展示一次）" : "API 公钥上传成功",
+                    subtitle: "\(user.username) · \(fp)",
+                    warning: generated
+                        ? "安全提示：私钥 PEM 仅在本次响应返回且服务端不落盘，请立即保存。"
+                        : "公钥已上传至 OCI，下方为可直接使用的配置片段。",
+                    blocks: blocks
+                )
+                ToastCenter.shared.success("✓ 已创建 OCI API 密钥")
+                await loadUserApiKeys(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func createCustomerSecretKey(for item: TenantItem, user: TenantOracleUser) {
+        guard !credBusy else { return }
+        credBusy = true
+        Task {
+            defer { credBusy = false }
+            do {
+                let d = try await service.createCustomerSecretKey(tenantId: item.id, userId: user.id, displayName: newSecretKeyName)
+                newSecretKeyName = ""
+                let ak = (d["accessKeyId"] as? String) ?? (d["id"] as? String) ?? ""
+                let sk = (d["secretKey"] as? String) ?? ""
+                let ep = (d["s3Endpoint"] as? String) ?? ""
+                let rclone = (d["rcloneConfigSnippet"] as? String) ?? ""
+                var blocks: [TenantOneTimeSecretPayload.Block] = [
+                    .init(label: "Access Key ID", value: ak),
+                    .init(label: "Secret Key", value: sk)
+                ]
+                if !ep.isEmpty { blocks.append(.init(label: "S3 Endpoint", value: ep)) }
+                if !rclone.isEmpty { blocks.append(.init(label: "rclone.conf 片段", value: rclone)) }
+                oneTimeSecretPayload = TenantOneTimeSecretPayload(
+                    title: "S3 Customer Secret Key 已创建（仅展示一次）",
+                    subtitle: (d["displayName"] as? String) ?? user.username,
+                    warning: "安全提示：Secret Key 仅本次展示，关闭后无法再次获取，请立即复制保存。",
+                    blocks: blocks
+                )
+                ToastCenter.shared.success("✓ 已创建 S3 Customer Secret Key")
+                await loadUserCredentials(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func deleteCustomerSecretKey(for item: TenantItem, user: TenantOracleUser, key: TenantSecretKeyItem) {
+        guard AppAlert.confirm(
+            title: "删除 S3 密钥",
+            message: "删除「\(key.displayName.isEmpty ? key.id : key.displayName)」后，对应 S3/rclone 客户端将立即失效。",
+            confirmTitle: "删除",
+            style: .critical
+        ) else { return }
+        Task {
+            do {
+                try await service.deleteCustomerSecretKey(tenantId: item.id, userId: user.id, keyId: key.id)
+                ToastCenter.shared.warn("✓ 已删除 S3 密钥")
+                await loadUserCredentials(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func createAuthToken(for item: TenantItem, user: TenantOracleUser) {
+        guard !credBusy else { return }
+        credBusy = true
+        Task {
+            defer { credBusy = false }
+            do {
+                let d = try await service.createAuthToken(tenantId: item.id, userId: user.id, description: newAuthTokenDesc)
+                newAuthTokenDesc = ""
+                let tok = (d["token"] as? String) ?? ""
+                let host = (d["ocirHost"] as? String) ?? ""
+                let ns = (d["objectStorageNamespace"] as? String) ?? ""
+                var blocks: [TenantOneTimeSecretPayload.Block] = [.init(label: "Auth Token 明文", value: tok)]
+                if !host.isEmpty {
+                    let cmd = "docker login \(host) -u '\(ns.isEmpty ? "<namespace>" : ns)/\(user.username)'"
+                    blocks.append(.init(label: "OCIR docker login 命令", value: cmd))
+                }
+                oneTimeSecretPayload = TenantOneTimeSecretPayload(
+                    title: "Auth Token 已创建（仅展示一次）",
+                    subtitle: (d["description"] as? String) ?? user.username,
+                    warning: "安全提示：Auth Token 明文仅本次可见，可用于 OCIR 容器镜像仓库登录密码。",
+                    blocks: blocks
+                )
+                ToastCenter.shared.success("✓ 已创建 Auth Token")
+                await loadUserCredentials(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func deleteAuthToken(for item: TenantItem, user: TenantOracleUser, token: TenantAuthTokenItem) {
+        guard AppAlert.confirm(
+            title: "吊销 Auth Token",
+            message: "吊销「\(token.description.isEmpty ? token.id : token.description)」后将立即失效。",
+            confirmTitle: "吊销",
+            style: .critical
+        ) else { return }
+        Task {
+            do {
+                try await service.deleteAuthToken(tenantId: item.id, userId: user.id, tokenId: token.id)
+                ToastCenter.shared.warn("✓ 已吊销 Auth Token")
+                await loadUserCredentials(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func saveUserCapabilities(for item: TenantItem, user: TenantOracleUser) {
+        guard !credBusy else { return }
+        credBusy = true
+        Task {
+            defer { credBusy = false }
+            do {
+                try await service.updateUserCapabilities(tenantId: item.id, userId: user.id, caps: capDraft)
+                ToastCenter.shared.success("✓ 用户能力开关已更新")
+                await loadUserCredentials(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func loadPoliciesAudit(for item: TenantItem) async {
+        policiesLoading = true
+        policiesError = nil
+        defer { policiesLoading = false }
+        do {
+            policiesAudit = try await service.listPoliciesAudit(tenantId: item.id)
+        } catch {
+            policiesAudit = nil
+            policiesError = error.localizedDescription
+        }
     }
 
     func loadUserApiKeys(for item: TenantItem, user: TenantOracleUser) async {
@@ -1212,6 +1418,7 @@ final class TenantsViewModel: ObservableObject {
         case .users: break
         case .notifications: Task { await loadNotifyEmails(tenant) }
         case .mfa: Task { await loadMfa(tenant) }
+        case .policies: Task { await loadPoliciesAudit(for: tenant) }
         }
     }
 

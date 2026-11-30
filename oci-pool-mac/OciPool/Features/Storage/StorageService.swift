@@ -62,6 +62,104 @@ struct StorageService {
         try StorageJSON.ensureSuccess(raw, fallback: "删除存储桶失败")
     }
 
+    // MARK: - Bucket Details & PAR
+
+    func getBucketDetails(tenantId: Int64, namespace: String, bucketName: String) async throws -> StorageBucketDetail {
+        let url = try client.makeURL(baseURL, path: "/oci/storage/bucket/details", query: [
+            "tenantId": "\(tenantId)",
+            "namespace": namespace,
+            "bucketName": bucketName
+        ])
+        let raw = try await client.getJSON(url)
+        return try StorageJSON.parseBucketDetail(raw)
+    }
+
+    func updateBucket(
+        tenantId: Int64,
+        namespace: String,
+        bucketName: String,
+        publicAccessType: String,
+        versioning: String,
+        autoTiering: String
+    ) async throws -> StorageBucketDetail {
+        let url = try client.makeURL(baseURL, path: "/oci/storage/bucket/update")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": tenantId,
+            "namespace": namespace,
+            "bucketName": bucketName,
+            "publicAccessType": publicAccessType,
+            "versioning": versioning,
+            "autoTiering": autoTiering
+        ])
+        return try StorageJSON.parseBucketDetail(raw)
+    }
+
+    func listPreauthenticatedRequests(
+        tenantId: Int64,
+        namespace: String,
+        bucketName: String,
+        objectNamePrefix: String?
+    ) async throws -> StorageParListResult {
+        var q: [String: String] = [
+            "tenantId": "\(tenantId)",
+            "namespace": namespace,
+            "bucketName": bucketName
+        ]
+        if let prefix = objectNamePrefix, !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            q["objectNamePrefix"] = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let url = try client.makeURL(baseURL, path: "/oci/storage/par/list", query: q)
+        let raw = try await client.getJSON(url)
+        return try StorageJSON.parseParList(raw)
+    }
+
+    func createPreauthenticatedRequest(
+        tenantId: Int64,
+        namespace: String,
+        bucketName: String,
+        name: String?,
+        accessType: String,
+        objectName: String?,
+        bucketListingAction: String?,
+        validitySeconds: Int64
+    ) async throws -> StorageParCreated {
+        let url = try client.makeURL(baseURL, path: "/oci/storage/par/create")
+        var body: [String: Any] = [
+            "tenantId": tenantId,
+            "namespace": namespace,
+            "bucketName": bucketName,
+            "accessType": accessType,
+            "validitySeconds": validitySeconds
+        ]
+        if let n = name, !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["name"] = n.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let obj = objectName, !obj.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["objectName"] = obj.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let listing = bucketListingAction, !listing.isEmpty {
+            body["bucketListingAction"] = listing
+        }
+        let raw = try await client.postJSON(url, body: body)
+        return try StorageJSON.parseParCreated(raw)
+    }
+
+    func deletePreauthenticatedRequest(
+        tenantId: Int64,
+        namespace: String,
+        bucketName: String,
+        parId: String
+    ) async throws {
+        let url = try client.makeURL(baseURL, path: "/oci/storage/par/delete")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": tenantId,
+            "namespace": namespace,
+            "bucketName": bucketName,
+            "parId": parId
+        ])
+        try StorageJSON.ensureSuccess(raw, fallback: "吊销预认证请求失败")
+    }
+
     // MARK: - Objects
 
     func listObjects(

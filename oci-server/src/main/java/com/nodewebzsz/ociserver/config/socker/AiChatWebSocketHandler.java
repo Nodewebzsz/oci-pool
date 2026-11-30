@@ -3,9 +3,11 @@ package com.nodewebzsz.ociserver.config.socker;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
 import com.nodewebzsz.ociai.utils.OciAiChatUtils;
+import com.nodewebzsz.ociserver.config.socket.WebSocketSessionGuard;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -51,6 +53,9 @@ public class AiChatWebSocketHandler extends TextWebSocketHandler {
     @Resource
     private ScheduledThreadPoolExecutor delayedTaskExecutor;
 
+    @Autowired(required = false)
+    private WebSocketSessionGuard sessionGuard;
+
     // 存储所有活动的WebSocket会话
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
@@ -74,6 +79,9 @@ public class AiChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+        if (sessionGuard != null && !sessionGuard.registerAndVerify(session)) {
+            return;
+        }
         String sessionId = session.getId();
         sessions.put(sessionId, session);
         conversationHistory.put(sessionId, new ArrayList<>());
@@ -90,6 +98,9 @@ public class AiChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+        if (sessionGuard != null && !sessionGuard.verifyActive(session)) {
+            return;
+        }
         String sessionId = session.getId();
         String payload = message.getPayload();
 
@@ -511,6 +522,9 @@ public class AiChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
+        if (sessionGuard != null) {
+            sessionGuard.unregister(session);
+        }
         if (isClientDisconnect(exception)) {
             log.debug("WebSocket客户端已断开: sessionId={}, reason={}", session.getId(), exception.getMessage());
         } else {
@@ -543,6 +557,9 @@ public class AiChatWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) throws Exception {
+        if (sessionGuard != null) {
+            sessionGuard.unregister(session);
+        }
         String sessionId = session.getId();
 
         // 清理资源

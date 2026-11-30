@@ -801,10 +801,29 @@ function ObjectPage() {
   const [tenantId, setTenantId] = React.useState('');
   const [bucketSearch, setBucketSearch] = React.useState('');
   const [activeBucket, setActiveBucket] = React.useState(null);
+  const [rightTab, setRightTab] = React.useState('objects'); // 'objects' | 'par'
   const [objectPage, setObjectPage] = React.useState(1);
   const objectPageSize = 20;
 
+  // 存储桶实时详情 & PAR 状态
+  const [bucketDetail, setBucketDetail] = React.useState(null);
+  const [bucketDetailLoading, setBucketDetailLoading] = React.useState(false);
+  const [parItems, setParItems] = React.useState([]);
+  const [parMeta, setParMeta] = React.useState({ totalCount: 0, activeCount: 0, expiredCount: 0 });
+  const [parLoading, setParLoading] = React.useState(false);
+  const [parPrefix, setParPrefix] = React.useState('');
+
   const currentTenant = tenants.find(t => t.id === tenantId);
+
+  const formatBytes = (bytes) => {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = n;
+    let idx = 0;
+    while (v >= 1024 && idx < units.length - 1) { v /= 1024; idx += 1; }
+    return `${v >= 10 || idx === 0 ? v.toFixed(0) : v.toFixed(2)} ${units[idx]}`;
+  };
 
   // ─── 真实后端 · buckets(/oci/storage/buckets?tenantId=) ───
   const [localBuckets, setLocalBuckets] = React.useState([]);
@@ -817,23 +836,112 @@ function ObjectPage() {
       setLocalBuckets(items.map(b => ({ name: b.name, namespace: b.namespace, access: b.publicAccess || 'NoPublicAccess', size: '', objects: 0, timeCreated: b.timeCreated || '', created: b.timeCreated || '' })));
     } catch (e) { shell.showToast(e.message || tr('obj.loadBucketsFail'), { kind: 'error' }); }
   }, [tenantId]);
-  React.useEffect(() => { setActiveBucket(null); setObjectPage(1); loadBuckets(); }, [loadBuckets]);
+  React.useEffect(() => {
+    setActiveBucket(null);
+    setBucketDetail(null);
+    setParItems([]);
+    setParMeta({ totalCount: 0, activeCount: 0, expiredCount: 0 });
+    setRightTab('objects');
+    setObjectPage(1);
+    loadBuckets();
+  }, [loadBuckets]);
 
   const filteredBuckets = localBuckets.filter(b =>
     !bucketSearch || b.name.toLowerCase().includes(bucketSearch.toLowerCase())
   );
 
-  const namespace = activeBucket?.namespace || (localBuckets[0] && localBuckets[0].namespace) || '';
+  const activeBucketObj = localBuckets.find(b => b.name === activeBucket) || null;
+  const namespace = (activeBucketObj && activeBucketObj.namespace) || (localBuckets[0] && localBuckets[0].namespace) || '';
 
-  // 后端当前未暴露对象列表接口；不要调用已注释的 /oci/storage/objects。
+  // ─── 真实后端 · objects(/oci/storage/objects) ───
   const [objectsMap, setObjectsMap] = React.useState({});
-  const [objectsUnavailable, setObjectsUnavailable] = React.useState(false);
+  const [objectsLoading, setObjectsLoading] = React.useState(false);
+  const loadObjects = React.useCallback(async (bucketName, ns) => {
+    if (!tenantId || !bucketName || !ns) return;
+    setObjectsLoading(true);
+    try {
+      const json = await window.ociServices.storage.objects({ tenantId, namespace: ns, bucketName, limit: 100 });
+      if (json && json.success) {
+        const items = (json.data && json.data.items) || [];
+        const rows = items.map(o => ({
+          name: o.name,
+          rawSize: o.size || 0,
+          size: formatBytes(o.size || 0),
+          modified: o.timeModified ? String(o.timeModified).slice(0, 16).replace('T', ' ') : '—',
+        }));
+        setObjectsMap(m => ({ ...m, [bucketName]: rows }));
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('obj.loadBucketsFail'), { kind: 'error' });
+    } finally {
+      setObjectsLoading(false);
+    }
+  }, [tenantId]);
+
+  const loadBucketDetail = React.useCallback(async (bucketName, ns) => {
+    if (!tenantId || !bucketName || !ns) { setBucketDetail(null); return; }
+    setBucketDetailLoading(true);
+    try {
+      const json = await window.ociServices.storage.bucketDetails({ tenantId, namespace: ns, bucketName });
+      if (json && json.success && json.data) {
+        setBucketDetail(json.data);
+        setLocalBuckets(prev => prev.map(b => b.name === bucketName ? {
+          ...b,
+          access: json.data.publicAccessType || b.access,
+          objects: Number(json.data.approximateCount || 0),
+          size: formatBytes(json.data.approximateSize || 0),
+        } : b));
+      }
+    } catch (_) {
+      setBucketDetail(null);
+    } finally {
+      setBucketDetailLoading(false);
+    }
+  }, [tenantId]);
+
+  const loadParList = React.useCallback(async (bucketName, ns, prefixText) => {
+    if (!tenantId || !bucketName || !ns) {
+      setParItems([]);
+      setParMeta({ totalCount: 0, activeCount: 0, expiredCount: 0 });
+      return;
+    }
+    setParLoading(true);
+    try {
+      const json = await window.ociServices.storage.parList({
+        tenantId,
+        namespace: ns,
+        bucketName,
+        objectNamePrefix: prefixText || undefined,
+      });
+      if (json && json.success && json.data) {
+        setParItems(Array.isArray(json.data.items) ? json.data.items : []);
+        setParMeta({
+          totalCount: Number(json.data.totalCount || 0),
+          activeCount: Number(json.data.activeCount || 0),
+          expiredCount: Number(json.data.expiredCount || 0),
+        });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('par.loadFail'), { kind: 'error' });
+    } finally {
+      setParLoading(false);
+    }
+  }, [tenantId]);
+
   React.useEffect(() => {
-    if (!activeBucket || !tenantId) { setObjectsUnavailable(false); return; }
-    setObjectsMap(m => ({ ...m, [activeBucket]: [] }));
-    setObjectsUnavailable(true);
+    if (!activeBucket || !tenantId || !namespace) {
+      setBucketDetail(null);
+      setParItems([]);
+      setParMeta({ totalCount: 0, activeCount: 0, expiredCount: 0 });
+      return;
+    }
     setObjectPage(1);
-  }, [activeBucket, tenantId, localBuckets]);
+    setParPrefix('');
+    loadObjects(activeBucket, namespace);
+    loadBucketDetail(activeBucket, namespace);
+    loadParList(activeBucket, namespace, '');
+  }, [activeBucket, tenantId, namespace, loadObjects, loadBucketDetail, loadParList]);
+
   const objects = activeBucket ? (objectsMap[activeBucket] || []) : [];
 
   const objectTotalPages = Math.max(1, Math.ceil(objects.length / objectPageSize));
@@ -961,6 +1069,237 @@ function ObjectPage() {
         </>
       ),
     });
+  };
+
+  // ─── 子 modal:存储桶属性配置 ─────────────────────
+  const openBucketSettings = () => {
+    if (!activeBucket || !namespace) return;
+    const form = {
+      publicAccessType: (bucketDetail && bucketDetail.publicAccessType) || (activeBucketObj && activeBucketObj.access) || 'NoPublicAccess',
+      versioning: (bucketDetail && bucketDetail.versioning === 'Enabled') ? 'Enabled' : 'Suspended',
+      autoTiering: (bucketDetail && bucketDetail.autoTiering) || 'Disabled',
+      saving: false,
+    };
+    const paint = () => shell.openModal({
+      title: tr('obj.bucketCfg.title'),
+      subtitle: <span className="mono">{activeBucket} · {namespace}</span>,
+      icon: 'sliders',
+      iconColor: 'var(--info)',
+      size: 'md',
+      body: (
+        <div style={{ padding: 20 }}>
+          <FormRow label={tr('obj.accessType')}>
+            <CustomDropdown value={form.publicAccessType} onChange={v => { form.publicAccessType = v; paint(); }} height={32} width="100%">
+              <option value="NoPublicAccess">{tr('obj.opt.private')}</option>
+              <option value="ObjectRead">{tr('obj.opt.publicRead')}</option>
+              <option value="ObjectReadWithoutList">{tr('obj.opt.publicReadNoList')}</option>
+            </CustomDropdown>
+          </FormRow>
+          <FormRow label={tr('obj.bucketCfg.versioning')}>
+            <CustomDropdown value={form.versioning} onChange={v => { form.versioning = v; paint(); }} height={32} width="100%">
+              <option value="Enabled">{tr('obj.bucketCfg.verEnabled')}</option>
+              <option value="Suspended">{tr('obj.bucketCfg.verSuspended')}</option>
+            </CustomDropdown>
+          </FormRow>
+          <FormRow label={tr('obj.bucketCfg.autoTiering')}>
+            <CustomDropdown value={form.autoTiering} onChange={v => { form.autoTiering = v; paint(); }} height={32} width="100%">
+              <option value="Disabled">{tr('obj.bucketCfg.tierDisabled')}</option>
+              <option value="InfrequentAccess">{tr('obj.bucketCfg.tierIA')}</option>
+            </CustomDropdown>
+          </FormRow>
+        </div>
+      ),
+      footer: (
+        <>
+          <Button variant="ghost" size="md" onClick={shell.closeModal}>{tr('common.cancel')}</Button>
+          <Button variant="primary" size="md" icon="check" disabled={form.saving}
+            onClick={async () => {
+              form.saving = true; paint();
+              try {
+                const j = await window.ociServices.storage.updateBucket({
+                  tenantId,
+                  namespace,
+                  bucketName: activeBucket,
+                  publicAccessType: form.publicAccessType,
+                  versioning: form.versioning,
+                  autoTiering: form.autoTiering,
+                });
+                if (j && j.success) {
+                  shell.showToast(tr('obj.bucketCfg.saved'), { kind: 'success' });
+                  shell.closeModal();
+                  loadBucketDetail(activeBucket, namespace);
+                } else {
+                  form.saving = false; paint();
+                  shell.showToast(tr('obj.bucketCfg.saveFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
+                }
+              } catch (e) {
+                form.saving = false; paint();
+                shell.showToast(tr('obj.bucketCfg.saveFail').replace('{err}', e.message || e), { kind: 'error' });
+              }
+            }}
+          >{tr('common.save')}</Button>
+        </>
+      ),
+    });
+    paint();
+  };
+
+  // ─── 子 modal:创建 PAR + 一次性链接结果弹窗 ─────────────────
+  const parAccessOptions = [
+    { value: 'AnyObjectRead', label: tr('par.anyRead') },
+    { value: 'AnyObjectWrite', label: tr('par.anyWrite') },
+    { value: 'AnyObjectReadWrite', label: tr('par.anyRW') },
+    { value: 'ObjectRead', label: tr('par.objRead') },
+    { value: 'ObjectWrite', label: tr('par.objWrite') },
+    { value: 'ObjectReadWrite', label: tr('par.objRW') },
+  ];
+
+  const openParCreatedResult = (parData) => {
+    const fullUrl = (parData && (parData.fullUrl || parData.fullPath || parData.accessUri)) || '';
+    shell.openModal({
+      title: tr('obj.par.createdTitle'),
+      subtitle: <span className="mono">{(parData && parData.name) || activeBucket}</span>,
+      icon: 'key',
+      iconColor: 'var(--orange)',
+      size: 'md',
+      body: (
+        <div style={{ padding: 20 }}>
+          <div style={{
+            padding: '10px 12px', marginBottom: 14, borderRadius: 6,
+            background: 'var(--orange-soft)', border: '1px solid var(--orange)',
+            color: 'var(--fg-0)', fontSize: 12, lineHeight: 1.5,
+          }}>
+            {tr('obj.par.oneTimeWarn')}
+          </div>
+          <FormRow label="PAR Full URL">
+            <div style={{
+              padding: 10, background: 'var(--bg-2)',
+              border: '1px solid var(--border)', borderRadius: 6,
+              fontFamily: 'var(--font-mono)', fontSize: 11,
+              color: 'var(--fg-0)', wordBreak: 'break-all',
+              maxHeight: 120, overflowY: 'auto',
+            }}>{fullUrl}</div>
+          </FormRow>
+        </div>
+      ),
+      footer: (
+        <>
+          <Button variant="ghost" size="md" onClick={shell.closeModal}>{tr('obj.close')}</Button>
+          <Button variant="primary" size="md" icon="copy"
+            onClick={() => {
+              navigator.clipboard.writeText(fullUrl);
+              shell.showToast(tr('obj.par.copied'), { kind: 'success' });
+            }}
+          >{tr('obj.copyLink')}</Button>
+        </>
+      ),
+    });
+  };
+
+  const openCreatePar = () => {
+    if (!activeBucket || !namespace) return;
+    const form = {
+      name: '',
+      accessType: 'AnyObjectRead',
+      objectName: '',
+      bucketListingAction: 'Deny',
+      hours: 24,
+      saving: false,
+    };
+    const presets = [
+      { label: '1h', hours: 1 },
+      { label: '24h', hours: 24 },
+      { label: '7d', hours: 24 * 7 },
+      { label: '30d', hours: 24 * 30 },
+      { label: '1y', hours: 24 * 365 },
+    ];
+    const paint = () => {
+      const isSingle = ['ObjectRead', 'ObjectWrite', 'ObjectReadWrite'].includes(form.accessType);
+      shell.openModal({
+        title: tr('obj.par.createTitle'),
+        subtitle: <span className="mono">{activeBucket} · {namespace}</span>,
+        icon: 'link',
+        iconColor: 'var(--cyan)',
+        size: 'md',
+        body: (
+          <div style={{ padding: 20 }}>
+            <FormRow label={tr('obj.par.name')}>
+              <TextInput value={form.name} onChange={v => { form.name = v; paint(); }} placeholder={tr('obj.par.namePh')} />
+            </FormRow>
+            <FormRow label={tr('obj.par.accessType')} required>
+              <CustomDropdown value={form.accessType} onChange={v => { form.accessType = v; paint(); }} height={32} width="100%">
+                {parAccessOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </CustomDropdown>
+            </FormRow>
+            <FormRow label={tr('obj.par.objectName')} required={isSingle}>
+              <TextInput value={form.objectName} onChange={v => { form.objectName = v; paint(); }}
+                placeholder={isSingle ? tr('obj.par.objectNameReqPh') : tr('obj.par.objectNameOptPh')} mono />
+            </FormRow>
+            {!isSingle && (
+              <FormRow label={tr('obj.par.listingAction')}>
+                <CustomDropdown value={form.bucketListingAction} onChange={v => { form.bucketListingAction = v; paint(); }} height={32} width="100%">
+                  <option value="Deny">{tr('obj.par.listingDeny')}</option>
+                  <option value="ListObjects">{tr('obj.par.listingAllow')}</option>
+                </CustomDropdown>
+              </FormRow>
+            )}
+            <FormRow label={tr('obj.par.ttl')}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                {presets.map(p => (
+                  <button key={p.label} type="button"
+                    onClick={() => { form.hours = p.hours; paint(); }}
+                    style={{
+                      padding: '4px 10px', borderRadius: 4, fontSize: 11, fontFamily: 'inherit', cursor: 'pointer',
+                      border: '1px solid ' + (form.hours === p.hours ? 'var(--accent)' : 'var(--border)'),
+                      background: form.hours === p.hours ? 'var(--accent-soft)' : 'var(--bg-2)',
+                      color: form.hours === p.hours ? 'var(--accent)' : 'var(--fg-1)',
+                      fontWeight: form.hours === p.hours ? 600 : 400,
+                    }}>{p.label}</button>
+                ))}
+              </div>
+              <NumberInput value={form.hours} onChange={v => { form.hours = Math.max(1, Math.min(87600, Number(v) || 24)); paint(); }} min={1} max={87600} />
+            </FormRow>
+          </div>
+        ),
+        footer: (
+          <>
+            <Button variant="ghost" size="md" onClick={shell.closeModal}>{tr('common.cancel')}</Button>
+            <Button variant="primary" size="md" icon="check" disabled={form.saving}
+              onClick={async () => {
+                if (isSingle && !form.objectName.trim()) {
+                  shell.showToast(tr('obj.par.objectNameReqErr'), { kind: 'warn' });
+                  return;
+                }
+                form.saving = true; paint();
+                try {
+                  const j = await window.ociServices.storage.parCreate({
+                    tenantId,
+                    namespace,
+                    bucketName: activeBucket,
+                    name: form.name.trim() || undefined,
+                    accessType: form.accessType,
+                    objectName: form.objectName.trim() || undefined,
+                    bucketListingAction: isSingle ? undefined : form.bucketListingAction,
+                    validitySeconds: Math.max(60, Math.round(form.hours * 3600)),
+                  });
+                  if (j && j.success && j.data) {
+                    loadParList(activeBucket, namespace, parPrefix);
+                    openParCreatedResult(j.data);
+                  } else {
+                    form.saving = false; paint();
+                    shell.showToast((j && j.message) || tr('par.createFail'), { kind: 'error' });
+                  }
+                } catch (e) {
+                  form.saving = false; paint();
+                  shell.showToast(e.message || tr('par.createFail'), { kind: 'error' });
+                }
+              }}
+            >{tr('obj.create')}</Button>
+          </>
+        ),
+      });
+    };
+    paint();
   };
 
   // ─── KPI 统计 ────────────────────────────────
@@ -1132,7 +1471,7 @@ function ObjectPage() {
           </div>
         </div>
 
-        {/* ═══ 右:对象列表 ═══ */}
+        {/* ═══ 右:对象列表 & PAR 管理 ═══ */}
         <div style={{
           background: 'var(--bg-1)', border: '1px solid var(--border)',
           borderRadius: 8, overflow: 'hidden',
@@ -1140,62 +1479,167 @@ function ObjectPage() {
         }}>
           <div style={{
             padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--bg-2)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap',
           }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-0)', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-              <Icon name="folder-open" size={13} style={{ color: 'var(--fg-2)', flexShrink: 0 }} />
-              {tr('obj.objectsTitle')}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-0)', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <Icon name="folder-open" size={13} style={{ color: 'var(--fg-2)', flexShrink: 0 }} />
+                {activeBucket ? (
+                  <span className="mono" style={{ color: 'var(--fg-0)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeBucket}</span>
+                ) : tr('obj.objectsTitle')}
+              </div>
               {activeBucket && (
-                <>
-                  <span style={{ color: 'var(--fg-3)' }}>/</span>
-                  <span className="mono" style={{ color: 'var(--fg-1)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeBucket}</span>
-                  <span className="num" style={{ color: 'var(--fg-3)', fontWeight: 400, flexShrink: 0 }}>({objects.length})</span>
-                </>
+                <div style={{
+                  display: 'inline-flex', padding: 2, borderRadius: 6,
+                  background: 'var(--bg-1)', border: '1px solid var(--border)', gap: 2,
+                }}>
+                  {[
+                    { id: 'objects', label: tr('obj.tab.objects'), count: objects.length },
+                    { id: 'par', label: tr('obj.tab.par'), count: parMeta.activeCount },
+                  ].map(tab => {
+                    const active = rightTab === tab.id;
+                    return (
+                      <button key={tab.id} type="button" onClick={() => setRightTab(tab.id)}
+                        style={{
+                          padding: '3px 10px', borderRadius: 4, border: 'none', cursor: 'pointer',
+                          fontSize: 11, fontFamily: 'inherit', fontWeight: active ? 600 : 500,
+                          background: active ? 'var(--accent-soft)' : 'transparent',
+                          color: active ? 'var(--accent)' : 'var(--fg-2)',
+                          display: 'inline-flex', alignItems: 'center', gap: 5,
+                        }}>
+                        <span>{tab.label}</span>
+                        <span className="num" style={{
+                          padding: '0 5px', borderRadius: 99, fontSize: 10,
+                          background: active ? 'var(--accent)' : 'var(--bg-3)',
+                          color: active ? 'var(--accent-fg)' : 'var(--fg-2)',
+                        }}>{tab.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
             {activeBucket && (
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={() => {
-                  const input = document.createElement('input');
-                  input.type = 'file';
-                  input.onchange = async (e) => {
-                    const file = e.target.files && e.target.files[0];
-                    if (!file) return;
-                    try {
-                      const bucket = localBuckets.find(b => b.name === activeBucket);
-                      const ns = bucket ? bucket.namespace : '';
-                      const j = await window.ociServices.storage.upload({ tenantId, namespace: ns, bucketName: activeBucket, objectName: file.name, file });
-                      if (j && j.success) { const n = { name: file.name, size: '', modified: new Date().toISOString().slice(0,16).replace('T',' ') }; setObjectsMap(m => ({ ...m, [activeBucket]: [n, ...(m[activeBucket] || [])] })); shell.showToast(tr('obj.uploaded').replace('{name}', activeBucket), { kind: 'success' }); }
-                      else shell.showToast(tr('obj.uploadFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
-                    } catch (e) { shell.showToast(tr('obj.uploadFail').replace('{err}', e.message || e), { kind: 'error' }); }
-                  };
-                  input.click();
-                }}
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button onClick={openBucketSettings}
                   style={{
-                    padding: '3px 10px', background: 'var(--accent)', color: 'var(--accent-fg)',
-                    border: 'none', borderRadius: 3, cursor: 'pointer',
-                    fontSize: 11, fontFamily: 'inherit', fontWeight: 600,
+                    padding: '3px 10px', background: 'var(--bg-1)', color: 'var(--fg-1)',
+                    border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer',
+                    fontSize: 11, fontFamily: 'inherit', fontWeight: 500,
                     display: 'inline-flex', alignItems: 'center', gap: 4,
                   }}>
-                  <Icon name="upload" size={10} />{tr('obj.upload')}
+                  <Icon name="sliders" size={10} />{tr('obj.bucketCfg.btn')}
                 </button>
-                <button onClick={() => {
-                  setObjectsMap(m => { const c = { ...m }; delete c[activeBucket]; return c; });
-                  shell.showToast(tr('obj.objectsRefreshed'), { kind: 'info' });
-                }}
-                  style={{
-                    padding: '3px 10px', background: 'var(--bg-1)', color: 'var(--fg-2)',
-                    border: '1px solid var(--border)', borderRadius: 3, cursor: 'pointer',
-                    fontSize: 11, fontFamily: 'inherit',
-                    display: 'inline-flex', alignItems: 'center', gap: 4,
-                  }}>
-                  <Icon name="refresh-cw" size={10} />{tr('obj.refresh')}
-                </button>
+                {rightTab === 'objects' ? (
+                  <>
+                    <button onClick={() => {
+                      const input = document.createElement('input');
+                      input.type = 'file';
+                      input.onchange = async (e) => {
+                        const file = e.target.files && e.target.files[0];
+                        if (!file) return;
+                        try {
+                          const j = await window.ociServices.storage.upload({ tenantId, namespace, bucketName: activeBucket, objectName: file.name, file });
+                          if (j && j.success) {
+                            shell.showToast(tr('obj.uploaded').replace('{name}', activeBucket), { kind: 'success' });
+                            loadObjects(activeBucket, namespace);
+                            loadBucketDetail(activeBucket, namespace);
+                          } else shell.showToast(tr('obj.uploadFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
+                        } catch (err) { shell.showToast(tr('obj.uploadFail').replace('{err}', err.message || err), { kind: 'error' }); }
+                      };
+                      input.click();
+                    }}
+                      style={{
+                        padding: '3px 10px', background: 'var(--accent)', color: 'var(--accent-fg)',
+                        border: 'none', borderRadius: 4, cursor: 'pointer',
+                        fontSize: 11, fontFamily: 'inherit', fontWeight: 600,
+                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                      }}>
+                      <Icon name="upload" size={10} />{tr('obj.upload')}
+                    </button>
+                    <button onClick={() => {
+                      loadObjects(activeBucket, namespace);
+                      loadBucketDetail(activeBucket, namespace);
+                      shell.showToast(tr('obj.objectsRefreshed'), { kind: 'info' });
+                    }}
+                      style={{
+                        padding: '3px 10px', background: 'var(--bg-1)', color: 'var(--fg-2)',
+                        border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer',
+                        fontSize: 11, fontFamily: 'inherit',
+                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                      }}>
+                      <Icon name="refresh-cw" size={10} />{tr('obj.refresh')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={openCreatePar}
+                      style={{
+                        padding: '3px 10px', background: 'var(--accent)', color: 'var(--accent-fg)',
+                        border: 'none', borderRadius: 4, cursor: 'pointer',
+                        fontSize: 11, fontFamily: 'inherit', fontWeight: 600,
+                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                      }}>
+                      <Icon name="plus" size={10} />{tr('obj.par.create')}
+                    </button>
+                    <button onClick={() => loadParList(activeBucket, namespace, parPrefix)}
+                      style={{
+                        padding: '3px 10px', background: 'var(--bg-1)', color: 'var(--fg-2)',
+                        border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer',
+                        fontSize: 11, fontFamily: 'inherit',
+                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                      }}>
+                      <Icon name="refresh-cw" size={10} />{tr('obj.refresh')}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
 
-          {/* 对象表格 / 空态 */}
+          {/* 存储桶实时属性与 Always Free 20 GB 进度条 */}
+          {activeBucket && bucketDetail && (
+            <div style={{
+              padding: '8px 14px', borderBottom: '1px solid var(--border)',
+              background: 'var(--bg-0)', display: 'flex', alignItems: 'center',
+              justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: 11,
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--fg-2)' }}>
+                  {tr('obj.bucketCfg.storageTier')}: <b style={{ color: 'var(--fg-0)' }}>{bucketDetail.storageTier || 'Standard'}</b>
+                </span>
+                <span style={{ color: 'var(--fg-2)' }}>
+                  {tr('obj.bucketCfg.versioning')}: <b style={{ color: bucketDetail.versioning === 'Enabled' ? 'var(--accent)' : 'var(--fg-1)' }}>{bucketDetail.versioning || 'Disabled'}</b>
+                </span>
+                <span style={{ color: 'var(--fg-2)' }}>
+                  {tr('obj.bucketCfg.autoTiering')}: <b style={{ color: 'var(--fg-0)' }}>{bucketDetail.autoTiering || 'Disabled'}</b>
+                </span>
+                <span className="num" style={{ color: 'var(--fg-2)' }}>
+                  {Number(bucketDetail.approximateCount || 0).toLocaleString()} objs · <b style={{ color: 'var(--fg-0)' }}>{formatBytes(bucketDetail.approximateSize || 0)}</b>
+                </span>
+              </div>
+              {(() => {
+                const used = Number(bucketDetail.approximateSize || 0);
+                const limit = Number(bucketDetail.freeLimitBytes || (20 * 1024 * 1024 * 1024));
+                const pct = Math.min(100, limit > 0 ? Math.round((used / limit) * 1000) / 10 : 0);
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 180 }}>
+                    <span style={{ color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>{tr('obj.bucketCfg.freeQuota')}</span>
+                    <div style={{ flex: 1, height: 6, borderRadius: 99, background: 'var(--bg-3)', overflow: 'hidden', minWidth: 68 }}>
+                      <div style={{
+                        height: '100%', width: `${pct}%`,
+                        background: pct >= 85 ? 'var(--danger)' : pct >= 60 ? 'var(--orange)' : 'var(--accent)',
+                        borderRadius: 99, transition: 'width 200ms',
+                      }} />
+                    </div>
+                    <span className="num mono" style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{pct}%</span>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* 对象表格 / PAR 列表 / 空态 */}
           <div style={{ flex: 1, overflow: 'auto' }}>
             {!activeBucket ? (
               <div style={{ padding: '80px 40px', textAlign: 'center', color: 'var(--fg-3)', fontSize: 12 }}>
@@ -1204,6 +1648,113 @@ function ObjectPage() {
                 <div style={{ marginTop: 4, fontSize: 11, color: 'var(--fg-3)' }}>
                   {tr('obj.selectBucketHint')}
                 </div>
+              </div>
+            ) : rightTab === 'par' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
+                <div style={{
+                  padding: '8px 14px', borderBottom: '1px solid var(--border)',
+                  display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between',
+                }}>
+                  <SearchInput value={parPrefix} onChange={v => setParPrefix(v)}
+                    onKeyDown={e => { if (e.key === 'Enter') loadParList(activeBucket, namespace, parPrefix); }}
+                    placeholder={tr('obj.par.prefixPh')} width={260} size="sm" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--fg-2)' }}>
+                    <span>{tr('obj.par.active')}: <b className="num" style={{ color: 'var(--accent)' }}>{parMeta.activeCount}</b></span>
+                    <span>{tr('obj.par.expired')}: <b className="num" style={{ color: 'var(--fg-3)' }}>{parMeta.expiredCount}</b></span>
+                  </div>
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      {[
+                        { h: tr('obj.par.col.name'), align: 'left' },
+                        { h: tr('obj.par.col.scope'), align: 'left' },
+                        { h: tr('obj.par.col.access'), w: 150 },
+                        { h: tr('obj.par.col.expires'), w: 145 },
+                        { h: tr('obj.par.col.status'), w: 80 },
+                        { h: tr('obj.par.col.action'), w: 80 },
+                      ].map((c, i) => (
+                        <th key={i} style={{
+                          textAlign: c.align || 'center', padding: '9px 12px', width: c.w,
+                          position: 'sticky', top: 0, zIndex: 1,
+                          background: 'var(--bg-2)', color: 'var(--fg-3)',
+                          fontSize: 10.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5,
+                          borderBottom: '1px solid var(--border)',
+                        }}>{c.h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parLoading && parItems.length === 0 ? (
+                      <tr><td colSpan={6} style={{ padding: 50, textAlign: 'center', color: 'var(--fg-3)' }}>Loading…</td></tr>
+                    ) : parItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ padding: 60, textAlign: 'center', color: 'var(--fg-3)', fontSize: 12 }}>
+                          <Icon name="link" size={26} style={{ opacity: 0.35 }} />
+                          <div style={{ marginTop: 6 }}>{tr('obj.par.empty')}</div>
+                        </td>
+                      </tr>
+                    ) : parItems.map((par, idx) => (
+                      <tr key={par.id || idx} style={{ background: idx % 2 === 1 ? 'color-mix(in oklab, var(--bg-2) 30%, transparent)' : 'transparent' }}>
+                        <td style={{ padding: '9px 12px', borderBottom: '1px solid var(--border)' }}>
+                          <div style={{ fontWeight: 600, color: 'var(--fg-0)', fontSize: 12 }}>{par.name || '—'}</div>
+                          <div className="mono" style={{ fontSize: 10, color: 'var(--fg-3)', marginTop: 2 }}>{par.id}</div>
+                        </td>
+                        <td style={{ padding: '9px 12px', borderBottom: '1px solid var(--border)' }}>
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
+                            {par.objectName ? par.objectName : tr('obj.par.scopeBucket')}
+                          </span>
+                          {par.bucketListingAction === 'ListObjects' && (
+                            <span style={{
+                              marginLeft: 6, padding: '1px 6px', borderRadius: 3, fontSize: 10,
+                              background: 'var(--info-soft)', color: 'var(--info)', fontWeight: 600,
+                            }}>ListObjects</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '9px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
+                          <span className="mono" style={{
+                            padding: '2px 7px', borderRadius: 4, fontSize: 10.5, fontWeight: 600,
+                            background: String(par.accessType || '').includes('Write') ? 'var(--orange-soft)' : 'var(--cyan-soft)',
+                            color: String(par.accessType || '').includes('Write') ? 'var(--orange)' : 'var(--cyan)',
+                          }}>{par.accessType || '—'}</span>
+                        </td>
+                        <td style={{ padding: '9px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
+                          <span className="mono" style={{ fontSize: 10.5, color: 'var(--fg-2)' }}>
+                            {par.timeExpires ? String(par.timeExpires).slice(0, 16).replace('T', ' ') : '—'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '9px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
+                          <span style={{
+                            padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 600,
+                            background: par.expired ? 'var(--bg-3)' : 'var(--accent-soft)',
+                            color: par.expired ? 'var(--fg-3)' : 'var(--accent)',
+                          }}>{par.expired ? tr('obj.par.expired') : tr('obj.par.active')}</span>
+                        </td>
+                        <td style={{ padding: '6px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
+                          <button title={tr('obj.par.revoke')}
+                            onClick={() => shell.openConfirm({
+                              title: tr('obj.par.revokeTitle'),
+                              body: tr('obj.par.revokeBody').replace('{name}', par.name || par.id),
+                              danger: true, confirmLabel: tr('obj.par.revoke'),
+                              onConfirm: async () => {
+                                try {
+                                  const j = await window.ociServices.storage.parDelete({ tenantId, namespace, bucketName: activeBucket, parId: par.id });
+                                  if (j && j.success) {
+                                    shell.showToast(tr('obj.par.revoked').replace('{name}', par.name || par.id), { kind: 'warn' });
+                                    loadParList(activeBucket, namespace, parPrefix);
+                                  } else shell.showToast((j && j.message) || tr('par.revokeFail'), { kind: 'error' });
+                                } catch (e) { shell.showToast(e.message || tr('par.revokeFail'), { kind: 'error' }); }
+                              },
+                            })}
+                            style={{
+                              padding: '3px 8px', background: 'var(--danger-soft)', color: 'var(--danger)',
+                              border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 11, fontWeight: 600, fontFamily: 'inherit',
+                            }}>{tr('obj.par.revoke')}</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
@@ -1226,11 +1777,13 @@ function ObjectPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {objectPageRows.length === 0 ? (
+                  {objectsLoading && objectPageRows.length === 0 ? (
+                    <tr><td colSpan={4} style={{ padding: 60, textAlign: 'center', color: 'var(--fg-3)', fontSize: 12 }}>Loading…</td></tr>
+                  ) : objectPageRows.length === 0 ? (
                     <tr>
                       <td colSpan={4} style={{ padding: 60, textAlign: 'center', color: 'var(--fg-3)', fontSize: 12 }}>
                         <Icon name="inbox" size={26} style={{ opacity: 0.35 }} />
-                        <div style={{ marginTop: 6 }}>{objectsUnavailable ? tr('obj.objectsUnavailable') : tr('obj.noObjects')}</div>
+                        <div style={{ marginTop: 6 }}>{tr('obj.noObjects')}</div>
                       </td>
                     </tr>
                   ) : objectPageRows.map((obj, i) => {
@@ -1253,7 +1806,7 @@ function ObjectPage() {
                           <div style={{ display: 'inline-flex', gap: 4 }}>
                             {info.preview && (
                               <button title={tr('obj.preview')}
-                                onClick={() => shell.showToast(tr('obj.previewToast').replace('{name}', obj.name), { kind: 'info' })}
+                                onClick={() => window.open('/oci/storage/object/preview?tenantId=' + encodeURIComponent(tenantId) + '&namespace=' + encodeURIComponent(namespace) + '&bucketName=' + encodeURIComponent(activeBucket) + '&objectName=' + encodeURIComponent(obj.name), '_blank')}
                                 style={{
                                   width: 26, height: 26, background: 'var(--bg-2)',
                                   color: 'var(--fg-2)', border: '1px solid var(--border)',
@@ -1264,7 +1817,7 @@ function ObjectPage() {
                               </button>
                             )}
                             <button title={tr('obj.download')}
-                              onClick={() => shell.showToast(tr('obj.downloadToast').replace('{name}', obj.name), { kind: 'success' })}
+                              onClick={() => window.open('/oci/storage/object/download?tenantId=' + encodeURIComponent(tenantId) + '&namespace=' + encodeURIComponent(namespace) + '&bucketName=' + encodeURIComponent(activeBucket) + '&objectName=' + encodeURIComponent(obj.name), '_blank')}
                               style={{
                                 width: 26, height: 26, background: 'var(--bg-2)',
                                 color: 'var(--info)', border: '1px solid var(--border)',
@@ -1290,11 +1843,12 @@ function ObjectPage() {
                                 danger: true, confirmLabel: tr('obj.delete'),
                                 onConfirm: async () => {
                                   try {
-                                    const bucket = localBuckets.find(b => b.name === activeBucket);
-                                    const ns = bucket ? bucket.namespace : '';
-                                    const j = await window.ociServices.storage.deleteObject({ tenantId, namespace: ns, bucketName: activeBucket, objectName: obj.name });
-                                    if (j && j.success) { setObjectsMap(m => ({ ...m, [activeBucket]: (m[activeBucket] || []).filter(x => x.name !== obj.name) })); shell.showToast(tr('obj.deleted').replace('{name}', obj.name), { kind: 'warn' }); }
-                                    else shell.showToast(tr('obj.deleteFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
+                                    const j = await window.ociServices.storage.deleteObject({ tenantId, namespace, bucketName: activeBucket, objectName: obj.name });
+                                    if (j && j.success) {
+                                      setObjectsMap(m => ({ ...m, [activeBucket]: (m[activeBucket] || []).filter(x => x.name !== obj.name) }));
+                                      loadBucketDetail(activeBucket, namespace);
+                                      shell.showToast(tr('obj.deleted').replace('{name}', obj.name), { kind: 'warn' });
+                                    } else shell.showToast(tr('obj.deleteFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
                                   } catch (e) { shell.showToast(tr('obj.deleteFail').replace('{err}', e.message || e), { kind: 'error' }); }
                                 },
                               })}
@@ -1317,7 +1871,7 @@ function ObjectPage() {
           </div>
 
           {/* 对象分页 */}
-          {activeBucket && objects.length > objectPageSize && (
+          {activeBucket && rightTab === 'objects' && objects.length > objectPageSize && (
             <div style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               padding: '8px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg-2)',

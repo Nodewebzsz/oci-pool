@@ -46,6 +46,10 @@ struct InstancesView: View {
                 InstanceVnicView(item: item, onBack: { model.closeVnic() })
                     .environmentObject(appearance)
                     .environmentObject(session)
+            } else if let item = model.runCommandItem {
+                InstanceRunCommandView(item: item, onBack: { model.closeRunCommand() })
+                    .environmentObject(appearance)
+                    .environmentObject(session)
             } else {
                 listPage
             }
@@ -53,7 +57,7 @@ struct InstancesView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { model.start() }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            if model.sshItem != nil || model.consoleItem != nil || model.vnicItem != nil { return }
+            if model.sshItem != nil || model.consoleItem != nil || model.vnicItem != nil || model.runCommandItem != nil { return }
             Task { await model.reload() }
         }
         .sheet(item: $model.activeSheet) { sheet in
@@ -882,6 +886,7 @@ enum InstanceActionPanel {
         }
         items.append(contentsOf: [
             make("ssh", "终端连接", "terminal", tone: .accent) { model.openSSH(row) },
+            make("runcmd", "远程命令", "play.circle", tone: .info) { model.openRunCommand(row) },
             make("console", "控制终端", "tv") { model.openConsole(row) },
             make("vnic", "网络管理", "network") { model.openVnic(row) },
             make("dd", "系统重置", "arrow.counterclockwise", tone: .orange) { model.openOsReset(row) },

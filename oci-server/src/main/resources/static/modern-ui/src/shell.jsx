@@ -24,14 +24,29 @@ function ShellProvider({ children }) {
   const closeDrawer = React.useCallback(() => setDrawer(null), []);
   const openConfirm = React.useCallback((cfg) => setConfirm(cfg), []);
   const closeConfirm = React.useCallback(() => setConfirm(null), []);
+  // Promise 版确认弹窗：点击外部遮罩、按 Esc 或点取消均自动关闭并 resolve(false)
+  const confirmDialog = React.useCallback((cfg = {}) => new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    setConfirm({
+      ...cfg,
+      body: cfg.body !== undefined ? cfg.body : cfg.message,
+      onConfirm: () => finish(true),
+      onClose: () => finish(false),
+    });
+  }), []);
   // 一键关闭所有浮层 — 页面切换时调用以防止前一页面的 modal/drawer/confirm 残留
   const closeAll = React.useCallback(() => {
     setModal(null); setDrawer(null); setConfirm(null);
   }, []);
 
   const value = React.useMemo(() => ({
-    showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, closeAll,
-  }), [showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, closeAll]);
+    showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, confirm: confirmDialog, closeAll,
+  }), [showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, confirmDialog, closeAll]);
 
   // \u66b4\u9732\u5230 window,\u65b9\u4fbf\u975e-hook \u4f4d\u7f6e\u8c03\u7528\uff08\u5982 app.jsx \u7684 navigate\uff09
   React.useEffect(() => {

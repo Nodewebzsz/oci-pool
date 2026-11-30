@@ -36,6 +36,27 @@ final class StorageViewModel: ObservableObject {
     @Published private(set) var hasLoadedOnce = false
     @Published private(set) var errorText: String?
     @Published var activeSheet: StorageSheet?
+    @Published var rightTab: StorageRightTab = .objects
+
+    // Bucket details & settings
+    @Published private(set) var bucketDetail: StorageBucketDetail?
+    @Published private(set) var bucketDetailLoading = false
+    @Published var editBucketAccess: StorageAccessType = .noPublic
+    @Published var editBucketVersioning: StorageBucketVersioning = .suspended
+    @Published var editBucketAutoTiering: StorageBucketAutoTiering = .disabled
+
+    // PAR state
+    @Published private(set) var parItems: [StorageParItem] = []
+    @Published private(set) var parActiveCount: Int = 0
+    @Published private(set) var parExpiredCount: Int = 0
+    @Published private(set) var parLoading = false
+    @Published var parPrefixSearch: String = ""
+    @Published var newParName: String = ""
+    @Published var newParAccessType: StorageParAccessType = .anyObjectRead
+    @Published var newParObjectName: String = ""
+    @Published var newParListingAction: StorageParListingAction = .deny
+    @Published var newParHoursText: String = "24"
+    @Published private(set) var createdParResult: StorageParCreated?
 
     // Create bucket form
     @Published var newBucketName = ""
@@ -200,8 +221,13 @@ final class StorageViewModel: ObservableObject {
         if !item.namespace.isEmpty {
             namespace = item.namespace
         }
+        parPrefixSearch = ""
         objectsLoading = true
-        Task { await loadObjects(reset: true) }
+        Task {
+            await loadObjects(reset: true)
+            await loadBucketDetail()
+            await loadParList()
+        }
     }
 
     func openCreateBucket() {
@@ -275,10 +301,199 @@ final class StorageViewModel: ObservableObject {
 
     private func clearObjectPanel() {
         selectedBucket = nil
+        bucketDetail = nil
+        parItems = []
+        parActiveCount = 0
+        parExpiredCount = 0
+        rightTab = .objects
         objects = []
         objectTokens = [nil]
         objectPageIndex = 0
         objectHasNext = false
+    }
+
+    // MARK: - Bucket Details & PAR
+
+    func loadBucketDetail() async {
+        guard let tenantId = tenantIdValue, let bucket = selectedBucket else {
+            bucketDetail = nil
+            return
+        }
+        let useNs = bucket.namespace.isEmpty ? namespace : bucket.namespace
+        guard !useNs.isEmpty else { return }
+        bucketDetailLoading = true
+        defer { bucketDetailLoading = false }
+        do {
+            let detail = try await service.getBucketDetails(tenantId: tenantId, namespace: useNs, bucketName: bucket.name)
+            bucketDetail = detail
+            if let idx = buckets.firstIndex(where: { $0.name == bucket.name }) {
+                buckets[idx].publicAccess = detail.publicAccessType
+            }
+            if selectedBucket?.name == bucket.name {
+                selectedBucket?.publicAccess = detail.publicAccessType
+            }
+        } catch {
+            // 详情拉取失败不阻塞对象列表展示
+            bucketDetail = nil
+        }
+    }
+
+    func openBucketSettings() {
+        guard let bucket = selectedBucket else { return }
+        let currentAccess = bucketDetail?.publicAccessType ?? bucket.publicAccess
+        editBucketAccess = StorageAccessType(rawValue: currentAccess) ?? .noPublic
+        editBucketVersioning = (bucketDetail?.versioning == "Enabled") ? .enabled : .suspended
+        editBucketAutoTiering = StorageBucketAutoTiering(rawValue: bucketDetail?.autoTiering ?? "Disabled") ?? .disabled
+        formError = nil
+        formBusy = false
+        activeSheet = .bucketSettings
+    }
+
+    func submitBucketSettings() {
+        guard let tenantId = tenantIdValue, let bucket = selectedBucket else { return }
+        let useNs = bucket.namespace.isEmpty ? namespace : bucket.namespace
+        guard !useNs.isEmpty else {
+            formError = "无法获取命名空间"
+            return
+        }
+        formBusy = true
+        formError = nil
+        Task {
+            LoadingHUD.shared.begin()
+            do {
+                let updated = try await service.updateBucket(
+                    tenantId: tenantId,
+                    namespace: useNs,
+                    bucketName: bucket.name,
+                    publicAccessType: editBucketAccess.rawValue,
+                    versioning: editBucketVersioning.rawValue,
+                    autoTiering: editBucketAutoTiering.rawValue
+                )
+                bucketDetail = updated
+                if let idx = buckets.firstIndex(where: { $0.name == bucket.name }) {
+                    buckets[idx].publicAccess = updated.publicAccessType
+                }
+                selectedBucket?.publicAccess = updated.publicAccessType
+                activeSheet = nil
+                ToastCenter.shared.success("✓ 存储桶配置已更新")
+            } catch {
+                formError = error.localizedDescription
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+            formBusy = false
+            LoadingHUD.shared.end()
+        }
+    }
+
+    func loadParList() async {
+        guard let tenantId = tenantIdValue, let bucket = selectedBucket else {
+            parItems = []
+            parActiveCount = 0
+            parExpiredCount = 0
+            return
+        }
+        let useNs = bucket.namespace.isEmpty ? namespace : bucket.namespace
+        guard !useNs.isEmpty else { return }
+        parLoading = true
+        defer { parLoading = false }
+        do {
+            let res = try await service.listPreauthenticatedRequests(
+                tenantId: tenantId,
+                namespace: useNs,
+                bucketName: bucket.name,
+                objectNamePrefix: parPrefixSearch
+            )
+            parItems = res.items
+            parActiveCount = res.activeCount
+            parExpiredCount = res.expiredCount
+        } catch {
+            handleError(error)
+        }
+    }
+
+    func refreshParList() {
+        Task { await loadParList() }
+    }
+
+    func openCreatePar() {
+        guard selectedBucket != nil else { return }
+        newParName = ""
+        newParAccessType = .anyObjectRead
+        newParObjectName = ""
+        newParListingAction = .deny
+        newParHoursText = "24"
+        createdParResult = nil
+        formError = nil
+        formBusy = false
+        activeSheet = .createPar
+    }
+
+    func submitCreatePar() {
+        guard let tenantId = tenantIdValue, let bucket = selectedBucket else { return }
+        let useNs = bucket.namespace.isEmpty ? namespace : bucket.namespace
+        guard !useNs.isEmpty else {
+            formError = "无法获取命名空间"
+            return
+        }
+        let objName = newParObjectName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if newParAccessType.isSingleObject && objName.isEmpty {
+            formError = "单对象权限模式必须填写目标对象名称"
+            return
+        }
+        let hours = min(max(Int64(newParHoursText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 24, 1), 87600)
+        formBusy = true
+        formError = nil
+        Task {
+            LoadingHUD.shared.begin()
+            do {
+                let created = try await service.createPreauthenticatedRequest(
+                    tenantId: tenantId,
+                    namespace: useNs,
+                    bucketName: bucket.name,
+                    name: newParName,
+                    accessType: newParAccessType.rawValue,
+                    objectName: objName.isEmpty ? nil : objName,
+                    bucketListingAction: newParAccessType.isSingleObject ? nil : newParListingAction.rawValue,
+                    validitySeconds: hours * 3600
+                )
+                createdParResult = created
+                activeSheet = .parCreatedResult
+                await loadParList()
+            } catch {
+                formError = error.localizedDescription
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+            formBusy = false
+            LoadingHUD.shared.end()
+        }
+    }
+
+    func deletePar(_ item: StorageParItem) {
+        guard let tenantId = tenantIdValue, let bucket = selectedBucket else { return }
+        let useNs = bucket.namespace.isEmpty ? namespace : bucket.namespace
+        guard !useNs.isEmpty else { return }
+        guard AppAlert.confirm(
+            title: "吊销预认证请求「\(item.name.isEmpty ? item.id : item.name)」?",
+            message: "吊销后对应的 PAR 链接将立即失效，无法恢复。",
+            confirmTitle: "吊销",
+            style: .critical
+        ) else { return }
+        Task {
+            LoadingHUD.shared.begin()
+            do {
+                try await service.deletePreauthenticatedRequest(
+                    tenantId: tenantId,
+                    namespace: useNs,
+                    bucketName: bucket.name,
+                    parId: item.id
+                )
+                ToastCenter.shared.warn("✓ 已吊销 PAR：\(item.name.isEmpty ? item.id : item.name)")
+                await loadParList()
+            } catch {
+                ToastCenter.shared.error("吊销失败: \(error.localizedDescription)")
+            }
+            LoadingHUD.shared.end()
+        }
     }
 
     func loadObjects(reset: Bool) async {

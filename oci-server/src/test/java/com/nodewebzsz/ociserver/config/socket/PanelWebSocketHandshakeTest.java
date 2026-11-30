@@ -4,6 +4,7 @@ import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.context.SaTokenContext;
 import cn.dev33.satoken.spring.SaTokenContextForSpring;
 import cn.dev33.satoken.stp.StpUtil;
+import com.nodewebzsz.ociserver.config.exception.IpBannedException;
 import com.nodewebzsz.ociserver.config.security.ClientIpResolver;
 import com.nodewebzsz.ociserver.config.security.PanelRequestOrigins;
 import com.nodewebzsz.ociserver.config.socker.AiChatWebSocketHandler;
@@ -14,6 +15,7 @@ import com.nodewebzsz.ociserver.config.socker.RescueWebSocketHandler;
 import com.nodewebzsz.ociserver.config.socker.SshWebSocketHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -90,6 +92,62 @@ class PanelWebSocketHandshakeTest {
         assertTrue(handshake(endpoint, interceptor, path, token, null, 200));
         StpUtil.getStpLogic().logoutByTokenValue(token);
         assertFalse(handshake(endpoint, interceptor, path, token, null, 401));
+    }
+
+    @Test
+    void rejectsBannedIpBeforeSessionValidation() {
+        PanelWebSocketHandshake bannedGuard = new PanelWebSocketHandshake(
+                new PanelRequestOrigins(new ClientIpResolver(""), ""),
+                ip -> {
+                    throw new IpBannedException("IP banned");
+                });
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/ws/ssh");
+        request.setRemoteAddr("203.0.113.9");
+        request.addHeader("Host", "panel.example:9857");
+        request.setCookies(new Cookie(SaManager.getConfig().getTokenName(), token));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        bind(request, response);
+
+        boolean upgraded = bannedGuard.beforeHandshake(
+                new ServletServerHttpRequest(request),
+                new ServletServerHttpResponse(response),
+                mock(SshWebSocketHandler.class),
+                new HashMap<>());
+
+        assertFalse(upgraded);
+        assertEquals(403, response.getStatus());
+    }
+
+    @Test
+    void rejectsQueryStringTokenAndPopulatesSessionAttributesOnValidHandshake() {
+        MockHttpServletRequest queryReq = new MockHttpServletRequest("GET", "/ws/monitor");
+        queryReq.setQueryString("satoken=" + token);
+        queryReq.addHeader("Host", "panel.example:9857");
+        queryReq.setCookies(new Cookie(SaManager.getConfig().getTokenName(), token));
+        MockHttpServletResponse queryResp = new MockHttpServletResponse();
+        bind(queryReq, queryResp);
+
+        assertFalse(guard.beforeHandshake(
+                new ServletServerHttpRequest(queryReq),
+                new ServletServerHttpResponse(queryResp),
+                mock(MonitorWebSocketHandler.class),
+                new HashMap<>()));
+        assertEquals(401, queryResp.getStatus());
+
+        MockHttpServletRequest okReq = new MockHttpServletRequest("GET", "/ws/monitor");
+        okReq.addHeader("Host", "panel.example:9857");
+        okReq.setCookies(new Cookie(SaManager.getConfig().getTokenName(), token));
+        MockHttpServletResponse okResp = new MockHttpServletResponse();
+        bind(okReq, okResp);
+        HashMap<String, Object> attrs = new HashMap<>();
+
+        assertTrue(guard.beforeHandshake(
+                new ServletServerHttpRequest(okReq),
+                new ServletServerHttpResponse(okResp),
+                mock(MonitorWebSocketHandler.class),
+                attrs));
+        assertEquals("handshake-test", attrs.get(PanelWebSocketHandshake.ATTR_LOGIN_ID));
+        assertEquals(token, attrs.get(PanelWebSocketHandshake.ATTR_TOKEN_VALUE));
     }
 
     private static void bind(MockHttpServletRequest request, MockHttpServletResponse response) {

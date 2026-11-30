@@ -21,10 +21,11 @@ final class InstancesViewModel: ObservableObject {
     @Published var namesHidden = true
 
     @Published var activeSheet: InstanceSheet?
-    /// SSH / 控制台 / 网络管理整页（非 sheet）
+    /// SSH / 控制台 / 网络管理 / 远程命令整页（非 sheet）
     @Published var sshItem: InstanceItem?
     @Published var consoleItem: InstanceItem?
     @Published var vnicItem: InstanceItem?
+    @Published var runCommandItem: InstanceItem?
 
     // Form fields for sheets
     @Published var formText = ""
@@ -399,6 +400,20 @@ final class InstancesViewModel: ObservableObject {
     func closeVnic() {
         FloatingMenuDismiss.all()
         vnicItem = nil
+    }
+
+    func openRunCommand(_ item: InstanceItem) {
+        FloatingMenuDismiss.all()
+        activeSheet = nil
+        sshItem = nil
+        consoleItem = nil
+        vnicItem = nil
+        runCommandItem = item
+    }
+
+    func closeRunCommand() {
+        FloatingMenuDismiss.all()
+        runCommandItem = nil
     }
 
     /// Web handleQuickDD：选系统 + 新密码 → SSE 日志
