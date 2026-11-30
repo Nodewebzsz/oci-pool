@@ -21,6 +21,14 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     List<Tenant> findByTenancy(String tenancy);
 
     /**
+     * 按用户名、租户名或自定义别名校验是否存在已录入的租户（供 Telegram 私聊登录恢复校验使用）
+     */
+    @Query("select count(t) from Tenant t where t.userName = :name or t.tenancyName = :name " +
+            "or exists (select c.id from CloudTenancy c where c.type = 1 and c.defName = :name " +
+            "and c.cloudType = t.cloudType and c.tenancyName = t.tenancy)")
+    long countByRecoveryName(@Param("name") String name);
+
+    /**
     * 根据tenancy查询租户
     */
     @Query("SELECT t FROM Tenant t WHERE t.tenancy = :tenancy AND (t.parenId IS NULL OR t.parenId = 0)")

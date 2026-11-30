@@ -47,6 +47,16 @@ struct VpsService {
         return res.message
     }
 
+    func probeStatus(vpsId: String) async throws -> VpsProbeStatus {
+        let url = try client.makeURL(baseURL, path: "/api/monitor/status", query: ["vpsId": vpsId])
+        let raw = try await client.getJSON(url)
+        let response = try JSONDecoder().decode(APIEnvelope<VpsProbeStatus>.self, from: raw)
+        guard response.success, let status = response.data else {
+            throw APIError.invalidResponse
+        }
+        return status
+    }
+
     func uninstallMonitor(vpsId: String) async throws -> String {
         let url = try client.makeURL(baseURL, path: "/api/monitor/uninstall", query: ["vpsId": vpsId])
         let raw = try await client.postJSON(url, body: [:], longTimeout: true)

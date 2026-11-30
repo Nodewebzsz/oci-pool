@@ -820,6 +820,45 @@ public class TenantController extends BaseController{
         return tenantService.deleteUser(request);
     }
 
+    @Resource
+    private com.nodewebzsz.ociserver.service.OciUserApiKeyService ociUserApiKeyService;
+
+    /**
+     * 查询指定 OCI IAM 用户的 API 密钥列表（自动标出当前面板正在使用的密钥）
+     */
+    @GetMapping("/oracle-users/api-keys")
+    @ResponseBody
+    public ApiResponse listOciUserApiKeys(@RequestParam Long tenantId,
+                                          @RequestParam String userId) {
+        try {
+            return ApiResponse.success(ociUserApiKeyService.listApiKeys(tenantId, userId));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(400, e.getMessage());
+        } catch (Exception e) {
+            log.warn("查询 OCI 用户 API 密钥失败: {}", e.getMessage());
+            return ApiResponse.error(e.getMessage());
+        }
+    }
+
+    /**
+     * 一键吊销指定 OCI IAM 用户的 API 密钥（强制保护当前面板正在使用的密钥）
+     */
+    @PostMapping("/oracle-users/api-keys/delete")
+    @ResponseBody
+    public ApiResponse deleteOciUserApiKey(
+            @RequestBody @Valid com.nodewebzsz.ociserver.pojo.request.DeleteOciUserApiKeyRequest request) {
+        try {
+            ociUserApiKeyService.deleteApiKey(Long.valueOf(request.getTenantId()),
+                    request.getUserId(), request.getFingerprint());
+            return ApiResponse.success("API 密钥已吊销");
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(400, e.getMessage());
+        } catch (Exception e) {
+            log.warn("吊销 OCI 用户 API 密钥失败: {}", e.getMessage());
+            return ApiResponse.error(e.getMessage());
+        }
+    }
+
     /**
      * 获取当前租户的密码策略
      */

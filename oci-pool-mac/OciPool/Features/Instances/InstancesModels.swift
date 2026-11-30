@@ -39,6 +39,8 @@ struct InstanceItem: Identifiable, Equatable {
     var monitorInstalled: Bool = false
     /// 上次探针心跳（毫秒时间戳，0 表示无）
     var lastHeartbeatMs: Int64 = 0
+    var resourceProbeState: String?
+    var lastAuthenticatedReportAt: Int64 = 0
     /// 区域国旗路径，如 `/images/flags/us.svg`
     var flagUrl: String = ""
 
@@ -205,6 +207,8 @@ enum InstanceJSON {
             let s = string(m["monitorInstalled"]).lowercased()
             it.monitorInstalled = (s == "true" || s == "1" || s == "yes")
         }
+        it.resourceProbeState = m["resourceProbeState"] as? String
+        it.lastAuthenticatedReportAt = int64(m["lastAuthenticatedReportAt"])
         // lastHeartbeat 可能是 epoch ms / Date 字符串
         if let n = m["lastHeartbeat"] as? NSNumber {
             var ms = n.doubleValue

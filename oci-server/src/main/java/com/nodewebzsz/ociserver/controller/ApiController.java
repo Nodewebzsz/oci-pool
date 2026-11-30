@@ -11,6 +11,8 @@ import com.nodewebzsz.ociserver.pojo.request.TurnstileConfig;
 import com.nodewebzsz.ociserver.pojo.request.UsernameRequest;
 import com.nodewebzsz.ociserver.pojo.request.VerificationRequest;
 import com.nodewebzsz.ocicommon.param.ApiResponse;
+import com.nodewebzsz.ocimonitor.service.ResourceProbeAuthorizationException;
+import com.nodewebzsz.ocimonitor.service.ResourceProbeService;
 import com.nodewebzsz.ociserver.service.MetricsService;
 import com.nodewebzsz.ociserver.service.VerifyService;
 import com.nodewebzsz.ociserver.service.impl.system.SystemConfigService;
@@ -19,6 +21,7 @@ import com.nodewebzsz.ociserver.service.mfa.OTPService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -52,6 +55,9 @@ public class ApiController  extends BaseController{
     private MetricsService metricsService;
 
     @Resource
+    private ResourceProbeService resourceProbeService;
+
+    @Resource
     private VerifyService verifyService;
 
     @Resource
@@ -67,10 +73,22 @@ public class ApiController  extends BaseController{
      * 接收服务器上报的监控数据
      */
     @PostMapping("metrics/reportMetrics")
-    public ResponseEntity<?> reportMetrics(@RequestBody ServerMetrics metrics) {
+    public ResponseEntity<?> reportMetrics(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestBody ServerMetrics metrics) {
         try {
-            ServerMetrics savedMetrics = metricsService.saveMetrics(metrics);
+            ServerMetrics savedMetrics = resourceProbeService.acceptReport(authorization, metrics.getServerId(),
+                    ResourceProbeService.LEGACY, () -> {
+                        if (metrics.getCpuUsage() == null || metrics.getMemoryUsage() == null || metrics.getDiskUsage() == null) {
+                            throw new IllegalArgumentException("Incomplete metrics report");
+                        }
+                        metrics.setId(null);
+                        return metricsService.saveMetrics(metrics);
+                    }).getResult();
             return ResponseEntity.ok(savedMetrics);
+        } catch (ResourceProbeAuthorizationException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").body(e.getMessage());
         } catch (IllegalArgumentException e) {
             log.warn("Invalid metrics data received: {}", e.getMessage());
             return ResponseEntity
@@ -140,23 +158,40 @@ public class ApiController  extends BaseController{
 
     @PostMapping("/config/verify-mfa-code")
     @ResponseBody
-    public ResponseEntity<?> verifyMfaCode(@RequestBody Map<String, String> request) {
+    public ResponseEntity<?> verifyMfaCode(@RequestBody Map<String, String> request, HttpServletRequest httpServletRequest) {
         try {
-            String username = request.get("username");
-            String mfaCode = request.get("mfaCode");
+            String username = request != null ? request.get("username") : null;
+            String mfaCode = request != null ? request.get("mfaCode") : null;
+            String clientIp = httpServletRequest != null ? IpUtils.getClientIpAddress(httpServletRequest) : "";
+            String principal = StringUtils.isNotBlank(username) ? username : resolveCurrentLoginPrincipal();
+
+            authSecurityService.checkMfaLock(clientIp, principal);
+
+            if (StringUtils.isBlank(mfaCode) || !mfaCode.matches("\\d{6}")) {
+                String failMsg = authSecurityService.recordMfaFailure(clientIp, principal);
+                return ResponseEntity.badRequest().body(Collections.singletonMap("message", failMsg));
+            }
 
             boolean isValid = otpService.verifyMfaCode(mfaCode);
 
             if (isValid) {
+                authSecurityService.clearMfaFailure(clientIp, principal);
                 // 在session中标记MFA验证通过
-                HttpSession session = ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes())
-                        .getRequest().getSession();
-                session.setAttribute("mfa_verified_" + username, true);
+                ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+                HttpServletRequest req = attrs != null ? attrs.getRequest() : httpServletRequest;
+                if (req != null && StringUtils.isNotBlank(username)) {
+                    HttpSession session = req.getSession();
+                    session.setAttribute("mfa_verified_" + username, true);
+                }
 
                 return ResponseEntity.ok().build();
             } else {
-                return ResponseEntity.badRequest().body(Collections.singletonMap("message", "MFA验证码错误"));
+                String failMsg = authSecurityService.recordMfaFailure(clientIp, principal);
+                return ResponseEntity.badRequest().body(Collections.singletonMap("message", failMsg));
             }
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Collections.singletonMap("message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Collections.singletonMap("message", e.getMessage()));
         }
@@ -205,30 +240,48 @@ public class ApiController  extends BaseController{
 
     @PostMapping("/system/verifyMfaCode")
     @ResponseBody
-    public ApiResponse testVerifyMfaCode(@RequestBody Map<String, String> request) {
+    public ApiResponse testVerifyMfaCode(@RequestBody Map<String, String> request, HttpServletRequest httpServletRequest) {
         try {
-            String code = request.get("code");
+            String code = request != null ? request.get("code") : null;
+            String clientIp = httpServletRequest != null ? IpUtils.getClientIpAddress(httpServletRequest) : "";
+            String principal = resolveCurrentLoginPrincipal();
+
+            authSecurityService.checkMfaLock(clientIp, principal);
 
             if (StringUtils.isBlank(code)) {
                 return ApiResponse.error("验证码不能为空");
             }
 
             if (!code.matches("\\d{6}")) {
-                return ApiResponse.error("验证码格式错误，请输入6位数字");
+                String failMsg = authSecurityService.recordMfaFailure(clientIp, principal);
+                return ApiResponse.error(failMsg);
             }
 
             // 使用当前用户的MFA密钥验证验证码
             boolean isValid = otpService.verifyMfaCode(code);
 
             if (isValid) {
+                authSecurityService.clearMfaFailure(clientIp, principal);
                 return ApiResponse.success("验证成功！您的MFA配置工作正常");
             } else {
-                return ApiResponse.error("验证码错误，请检查认证器中的验证码是否正确");
+                String failMsg = authSecurityService.recordMfaFailure(clientIp, principal);
+                return ApiResponse.error(failMsg);
             }
 
+        } catch (IllegalStateException e) {
+            return ApiResponse.error(e.getMessage());
         } catch (Exception e) {
             log.error("MFA验证码验证失败", e);
             return ApiResponse.error("验证过程中发生错误，请稍后重试");
+        }
+    }
+
+    private String resolveCurrentLoginPrincipal() {
+        try {
+            Object loginId = cn.dev33.satoken.stp.StpUtil.getLoginIdDefaultNull();
+            return loginId != null ? String.valueOf(loginId) : "system-mfa";
+        } catch (Exception ignored) {
+            return "system-mfa";
         }
     }
 

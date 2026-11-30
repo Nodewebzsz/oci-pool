@@ -10,7 +10,6 @@ import com.nodewebzsz.ociserver.job.CreateInstanceJob;
 import com.nodewebzsz.ociserver.job.InstanceSyncJob;
 import com.nodewebzsz.ociserver.job.InstanceTrafficJob;
 import com.nodewebzsz.ociserver.job.LoadRegionJob;
-import com.nodewebzsz.ociserver.job.MonitorFlashHeartbeatJob;
 import com.nodewebzsz.ociserver.job.PingConnTimeJob;
 import com.nodewebzsz.ociserver.job.SslCertJob;
 import com.nodewebzsz.ociserver.job.VersionCheckJob;
@@ -76,7 +75,6 @@ public class QuartzJobInitializer implements ApplicationListener<ContextRefreshe
     private final SslCertJob sslCertJob;
     private final BootInstanceRefreshJob bootInstanceRefreshJob;
 
-    private final MonitorFlashHeartbeatJob monitorFlashHeartbeatJob;
 
     private final CheckOfflineInstanceJob checkOfflineInstanceJob;
 
@@ -94,7 +92,6 @@ public class QuartzJobInitializer implements ApplicationListener<ContextRefreshe
                                 PingConnTimeJob pingConnTimeJob,
                                 SslCertJob sslCertJob,
                                 BootInstanceRefreshJob bootInstanceRefreshJob,
-                                MonitorFlashHeartbeatJob monitorFlashHeartbeatJob,
                                 CheckOfflineInstanceJob checkOfflineInstanceJob,
                                 MultipartUploadCleanupJob multipartUploadCleanupJob,
                                 AiChatHistoryCleanupJob aiChatHistoryCleanupJob) {
@@ -107,7 +104,6 @@ public class QuartzJobInitializer implements ApplicationListener<ContextRefreshe
         this.pingConnTimeJob = pingConnTimeJob;
         this.sslCertJob = sslCertJob;
         this.bootInstanceRefreshJob = bootInstanceRefreshJob;
-        this.monitorFlashHeartbeatJob = monitorFlashHeartbeatJob;
         this.checkOfflineInstanceJob = checkOfflineInstanceJob;
         this.multipartUploadCleanupJob = multipartUploadCleanupJob;
         this.aiChatHistoryCleanupJob = aiChatHistoryCleanupJob;
@@ -165,8 +161,7 @@ public class QuartzJobInitializer implements ApplicationListener<ContextRefreshe
         //9. 刷新账号粪污
         scheduleJob(scheduler, bootInstanceRefreshJob.getClass(), BOOT_INSTANCE_REFRESH_TASK, BOOT_INSTANCE_REFRESH_TASK, "0 0 0 * * ?"); //   0 0/5 * * * ?
 
-        //探针心跳任务
-        scheduleJob(scheduler, monitorFlashHeartbeatJob.getClass(), MONITOR_FLASH_HEARTBEAT_TASK, MONITOR_FLASH_HEARTBEAT_TASK, "*/15 * * * * ?"); //每15秒
+        deleteScheduleJob(scheduler, MONITOR_FLASH_HEARTBEAT_TASK, MONITOR_FLASH_HEARTBEAT_TASK);
 
         //探针离线检查
         scheduleJob(scheduler, checkOfflineInstanceJob.getClass(), MONITOR_CHECK_OFFLINE_INSTANCE_TASK, MONITOR_CHECK_OFFLINE_INSTANCE_TASK, "0 */1 * * * ?");

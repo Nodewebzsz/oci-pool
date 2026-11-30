@@ -7,7 +7,6 @@ import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 
-import javax.annotation.Resource;
 
 /**
  * 监控模块 WebSocket配置
@@ -18,12 +17,17 @@ import javax.annotation.Resource;
 @EnableWebSocket
 public class MonitorWebSocketConfig implements WebSocketConfigurer {
 
-    @Resource
-    private MonitorWebSocketHandler monitorWebSocketHandler;
+    private final MonitorWebSocketHandler monitorWebSocketHandler;
+    private final PanelWebSocketHandshake handshake;
+
+    public MonitorWebSocketConfig(MonitorWebSocketHandler monitorWebSocketHandler,
+                                  PanelWebSocketHandshake handshake) {
+        this.monitorWebSocketHandler = monitorWebSocketHandler;
+        this.handshake = handshake;
+    }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(monitorWebSocketHandler, "/ws/monitor")
-                .setAllowedOrigins("*");
+        handshake.register(registry, monitorWebSocketHandler, "/ws/monitor");
     }
 }

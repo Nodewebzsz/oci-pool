@@ -32,10 +32,10 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
 import static com.nodewebzsz.ociserver.utils.DesktopUtils.isMobileRequest;
-import java.math.BigInteger;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,9 +62,55 @@ public class GoogleLoginController extends BaseController {
     @Resource
     LoginUserService loginUserService;
 
-    private static final Map<String, Long> STATE_CACHE = new ConcurrentHashMap<>();
+    private static final int MAX_STATE_CACHE_SIZE = 1024;
+    private static final long STATE_TTL_MS = 5 * 60 * 1000L;
+    private static final Map<String, StateInfo> STATE_CACHE = new ConcurrentHashMap<>();
 
     private final SecureRandom secureRandom = new SecureRandom();
+
+    static final class StateInfo {
+        final long expireTime;
+        final boolean rememberMe;
+
+        StateInfo(long expireTime, boolean rememberMe) {
+            this.expireTime = expireTime;
+            this.rememberMe = rememberMe;
+        }
+    }
+
+    private static boolean parseRememberMe(String value) {
+        if (StringUtils.isBlank(value)) {
+            return false;
+        }
+        String v = value.trim().toLowerCase();
+        return "on".equals(v) || "true".equals(v) || "1".equals(v) || "yes".equals(v);
+    }
+
+    String issueState(boolean rememberMe) {
+        cleanExpiredStates();
+        if (STATE_CACHE.size() >= MAX_STATE_CACHE_SIZE) {
+            STATE_CACHE.clear();
+        }
+        byte[] bytes = new byte[32];
+        secureRandom.nextBytes(bytes);
+        String state = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        STATE_CACHE.put(state, new StateInfo(System.currentTimeMillis() + STATE_TTL_MS, rememberMe));
+        return state;
+    }
+
+    /**
+     * 原子消费 OAuth state，防止并发重放同一回调请求
+     */
+    StateInfo consumeState(String state) {
+        if (StringUtils.isBlank(state)) {
+            return null;
+        }
+        StateInfo stateInfo = STATE_CACHE.remove(state);
+        if (stateInfo == null || System.currentTimeMillis() > stateInfo.expireTime) {
+            return null;
+        }
+        return stateInfo;
+    }
 
     /**
      * 获取 Google 登录授权 URL
@@ -78,15 +124,13 @@ public class GoogleLoginController extends BaseController {
                 return ResponseEntity.badRequest().body("Google Sign-in is not enabled.");
             }
 
-            String randomStr = new BigInteger(130, secureRandom).toString(32);
-            String state = randomStr + "_" + rememberMe;
-            STATE_CACHE.put(state, System.currentTimeMillis() + 5 * 60 * 1000);
-            cleanExpiredStates();
+            boolean isRememberMe = parseRememberMe(rememberMe);
+            String state = issueState(isRememberMe);
             String url = String.format(
                     "https://accounts.google.com/o/oauth2/v2/auth?client_id=%s&redirect_uri=%s&response_type=code&scope=openid%%20email%%20profile&state=%s",
                     config.getClientId(),
                     URLEncoder.encode(config.getRedirectUri(), StandardCharsets.UTF_8.name()),
-                    state
+                    URLEncoder.encode(state, StandardCharsets.UTF_8.name())
             );
             versionCheckTask.checkVersion();
             return ResponseEntity.ok(url);
@@ -106,17 +150,12 @@ public class GoogleLoginController extends BaseController {
                                HttpServletRequest request,
                                HttpServletResponse response) throws IOException {
         try {
-            log.info("Receiving Google callback. Code len: {}, State: {}", code.length(), state);
-            Long expireTime = STATE_CACHE.get(state);
-            if (expireTime == null) {
-                log.warn("非法登录请求：State 不存在或已被使用. State: {}", state);
+            log.info("Receiving Google callback. Code len: {}", code.length());
+            StateInfo stateInfo = consumeState(state);
+            if (stateInfo == null) {
+                log.warn("非法登录请求：Google OAuth State 无效、已过期或已被消费");
                 throw new RuntimeException("Invalid request or the page has expired. Please refresh and try again.");
             }
-            if (System.currentTimeMillis() > expireTime) {
-                STATE_CACHE.remove(state);
-                throw new RuntimeException("Login request timed out. Please log in again.");
-            }
-            STATE_CACHE.remove(state);
             GoogleConfig config = systemConfigService.getGoogleConfig();
             if (!config.isEnabled()) {
                 throw new RuntimeException("Google Sign-in is not enabled.");
@@ -140,9 +179,8 @@ public class GoogleLoginController extends BaseController {
                     LoginTypeEnum.GOOGLE
             );
 
-            boolean isRememberMe = state.endsWith("_true") || state.endsWith("_on");
-            AuthSessionHelper.login(localUser.getUsername(), isRememberMe);
-            log.info("Google login success, user={}, rememberMe={}", localUser.getUsername(), isRememberMe);
+            AuthSessionHelper.login(localUser.getUsername(), stateInfo.rememberMe);
+            log.info("Google login success, user={}, rememberMe={}", localUser.getUsername(), stateInfo.rememberMe);
 
             String redirectUrl = isMobileRequest(request) ? "/m/tenants" : "/index";
             response.sendRedirect(redirectUrl);
@@ -156,7 +194,7 @@ public class GoogleLoginController extends BaseController {
 
     private void cleanExpiredStates() {
         long now = System.currentTimeMillis();
-        STATE_CACHE.entrySet().removeIf(entry -> now > entry.getValue());
+        STATE_CACHE.entrySet().removeIf(entry -> now > entry.getValue().expireTime);
     }
 
     /**

@@ -574,9 +574,8 @@ public class TenantServiceImpl implements TenantService {
             tenant.setManagedDomainGrantsJson(null);
         }
         if (keyFile != null && !keyFile.isEmpty()) {
-            String fileName = LocalDateTime.now() + "_" + keyFile.getOriginalFilename();
             FileUtils.checkFile(baseFile);
-            Path filePath = Paths.get(baseFile, fileName);
+            Path filePath = resolveSafeKeyFilePath(baseFile, keyFile.getOriginalFilename());
             Files.createDirectories(filePath.getParent());
             Files.write(filePath, keyFile.getBytes());
             tenant.setKeyFile(filePath.toString());
@@ -3215,6 +3214,42 @@ public class TenantServiceImpl implements TenantService {
             }
         }
         return "unknown";
+    }
+
+    /**
+     * 安全解析上传私钥的落盘路径，防止经由 originalFilename 触发路径穿越写入目录外文件
+     */
+    public static Path resolveSafeKeyFilePath(String baseDir, String originalFilename) {
+        if (StringUtils.isBlank(baseDir)) {
+            throw new IllegalArgumentException("密钥存储目录未配置");
+        }
+        String rawName = originalFilename == null ? "" : originalFilename;
+        if (rawName.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("非法私钥文件名");
+        }
+        // 统一剥离 Unix/Windows 路径分隔符，仅保留末段文件名
+        int lastSlash = Math.max(rawName.lastIndexOf('/'), rawName.lastIndexOf('\\'));
+        String baseName = lastSlash >= 0 ? rawName.substring(lastSlash + 1) : rawName;
+        String sanitized = baseName.replaceAll("[^A-Za-z0-9._-]", "_");
+        while (sanitized.startsWith(".")) {
+            sanitized = sanitized.substring(1);
+        }
+        if (sanitized.isEmpty() || ".".equals(sanitized) || "..".equals(sanitized)) {
+            sanitized = "oci_key.pem";
+        }
+        if (sanitized.length() > 120) {
+            sanitized = sanitized.substring(sanitized.length() - 120);
+        }
+        String timestamp = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"));
+        String uniqueSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String safeFileName = timestamp + "_" + uniqueSuffix + "_" + sanitized;
+
+        Path normalizedBase = Paths.get(baseDir).toAbsolutePath().normalize();
+        Path resolved = normalizedBase.resolve(safeFileName).normalize();
+        if (!resolved.startsWith(normalizedBase)) {
+            throw new IllegalArgumentException("非法私钥文件路径");
+        }
+        return resolved;
     }
 
     private static long resolveTenantAgeDays(Tenant tenant, RegisterDetail rd) {

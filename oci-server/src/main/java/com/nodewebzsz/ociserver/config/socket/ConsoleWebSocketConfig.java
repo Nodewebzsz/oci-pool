@@ -18,15 +18,17 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 public class ConsoleWebSocketConfig implements WebSocketConfigurer {
 
     private final ConsoleWebSocketHandler consoleWebSocketHandler;
+    private final PanelWebSocketHandshake handshake;
 
-    public ConsoleWebSocketConfig(@Qualifier("consoleWebSocketHandler") ConsoleWebSocketHandler consoleWebSocketHandler) {
+    public ConsoleWebSocketConfig(@Qualifier("consoleWebSocketHandler") ConsoleWebSocketHandler consoleWebSocketHandler,
+                                  PanelWebSocketHandshake handshake) {
         this.consoleWebSocketHandler = consoleWebSocketHandler;
+        this.handshake = handshake;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         // 添加控制台 WebSocket处理器
-        registry.addHandler(consoleWebSocketHandler, "/ws/console")
-                .setAllowedOrigins("*");
+        handshake.register(registry, consoleWebSocketHandler, "/ws/console");
     }
 }

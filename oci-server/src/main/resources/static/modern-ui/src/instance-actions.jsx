@@ -78,269 +78,206 @@ function useInstanceDetailDrawer() {
   }, [shell, lang]);
 }
 
-// ── Real VNC console ─────────────────────────────────────────────────────
-// Binds the frontend VNC button to the backend /ws/console WebSocket protocol:
-//   client → {"type":"create_connection","data":{instanceId, tenantId, displayName}}
-//   server → streamed text lines + {"type":"vnc_ready", vncUrl, websockifyPort, ...}
-//          or {"type":"error", message}
-// The backend creates the OCI console connection + SSH tunnel + starts websockify,
-// then hands back vncUrl for the client to render (noVNC). This deployment has no
-// live instances, so the tunnel/画面 can't be visually verified, but the protocol
-// handshake + error path are real and are exercised here.
 function VncConsoleModal({ inst, onClose }) {
-  const [lines, setLines] = React.useState([]);          // streamed server text
-  const [state, setState] = React.useState('connecting'); // connecting | running | error | closed
-  const [errMsg, setErrMsg] = React.useState('');
+  const { t } = useT();
+  const [lines, setLines] = React.useState([]);
+  const [state, setState] = React.useState('connecting');
+  const [error, setError] = React.useState('');
   const [vncUrl, setVncUrl] = React.useState('');
-  const [wsPort, setWsPort] = React.useState('');
-  const [wsToken, setWsToken] = React.useState('');
-  const [rfbReady, setRfbReady] = React.useState(!!(window.OCiVnc && window.OCiVnc.RFB)); // noVNC 模块装载
-  const boxRef = React.useRef(null);                     // 文本日志区
-  const vncHostRef = React.useRef(null);                 // noVNC 渲染挂载点
+  const [attempt, setAttempt] = React.useState(0);
+  const [rfbReady, setRfbReady] = React.useState(() => !!window.OCiVnc?.RFB);
+  const boxRef = React.useRef(null);
+  const vncHostRef = React.useRef(null);
   const sockRef = React.useRef(null);
-  const rfbRef = React.useRef(null);
-  const heartbeatRef = React.useRef(null);
+  const targetReady = React.useRef(false);
+  const instanceId = inst.dbId ?? inst.id;
+  const tenantId = inst.tenantId;
+  const displayName = inst.name || 'vnc-console';
 
-  const push = React.useCallback((txt) => {
-    setLines(prev => {
-      const next = [...prev, txt];
-      return next.length > 300 ? next.slice(next.length - 300) : next;
-    });
+  const push = React.useCallback(line => setLines(prev => [...prev.slice(-299), line]), []);
+  const fail = React.useCallback((key, message = '') => {
+    setVncUrl('');
+    setError(message || tr(key));
+    setState('error');
   }, []);
 
-  // 等待 noVNC ES module 装载完成(set window.OCiVnc)
   React.useEffect(() => {
     if (rfbReady) return;
-    const t = setInterval(() => {
-      if (window.OCiVnc && window.OCiVnc.RFB) { setRfbReady(true); clearInterval(t); }
+    const timer = setInterval(() => {
+      if (window.OCiVnc?.RFB) setRfbReady(true);
     }, 200);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [rfbReady]);
 
   React.useEffect(() => {
-    const base = (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host;
+    if (instanceId == null || !String(instanceId).trim()) { fail('inst.0aab91'); return; }
+    if (tenantId == null || !String(tenantId).trim()) { fail('inst.cc84e4'); return; }
+    const base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
     let ws;
     try {
       ws = new WebSocket(`${base}/ws/console`);
-    } catch (e) {
-      setState('error'); setErrMsg(tr('inst.faf08a') + e.message);
+    } catch {
+      fail('inst.78e6ea');
       return;
     }
     sockRef.current = ws;
+    targetReady.current = false;
+    let heartbeat;
+    let opened = false;
 
     ws.onopen = () => {
+      opened = true;
       push(tr('inst.578a8e'));
-      // /ws/console 的 instanceId 实际是 InstanceDetails 数据库主键，
-      // 后端会用 getInstanceById(Long) 查询；不能回退到 OCI instanceId。
-      const instanceDetailsId = inst.dbId ?? inst.id;
-      const tenantDbId = inst.tenantId;
-      if (instanceDetailsId === undefined || instanceDetailsId === null || String(instanceDetailsId).trim() === '') {
-        setState('error'); setErrMsg(tr('inst.0aab91'));
-        ws.close(); return;
-      }
-      if (tenantDbId === undefined || tenantDbId === null || String(tenantDbId).trim() === '') {
-        setState('error'); setErrMsg(tr('inst.cc84e4'));
-        ws.close(); return;
-      }
-      const msg = {
+      ws.send(JSON.stringify({
         type: 'create_connection',
-        data: {
-          instanceId: String(instanceDetailsId),
-          tenantId: String(tenantDbId),
-          displayName: inst.name || 'vnc-console',
-          connectionType: 'vnc',
-        },
-      };
-      ws.send(JSON.stringify(msg));
-      heartbeatRef.current = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'heartbeat', timestamp: Date.now() }));
-        }
+        data: { instanceId: String(instanceId), tenantId: String(tenantId), displayName, connectionType: 'vnc' },
+      }));
+      heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'heartbeat' }));
       }, 30000);
     };
-
-    ws.onmessage = (ev) => {
-      const txt = ev.data;
-      if (typeof txt === 'string' && txt.startsWith('{')) {
-        try {
-          const j = JSON.parse(txt);
-          if (j.type === 'heartbeat') {
-            if (sockRef.current && sockRef.current.readyState === WebSocket.OPEN) {
-              sockRef.current.send(JSON.stringify({ type: 'heartbeat_response', timestamp: Date.now() }));
-            }
+    ws.onmessage = ({ data }) => {
+      let message;
+      try { message = JSON.parse(data); } catch { return; }
+      switch (message?.type) {
+        case 'heartbeat':
+          ws.send(JSON.stringify({ type: 'heartbeat_response' }));
+          break;
+        case 'vnc_ready': {
+          const path = message.vncUrl;
+          if (typeof path !== 'string' || !/^\/ws\/vnc\?ticket=[A-Za-z0-9_-]{43}$/.test(path)) {
+            fail('inst.vnc.upgrade');
             return;
           }
-          if (j.type === 'heartbeat_response' || j.type === 'pong') return;
-          if (j.type === 'vnc_ready') {
-            const readyUrl = j.vncUrl || '';
-            const readyPort = j.websockifyPort || '';
-            const readyToken = j.vncToken || '';
-            // 后端在 websockify 启动失败时仍会发送 vnc_ready，但不会提供
-            // vncUrl/websockifyPort；此时不能把界面标记为“已就绪”。
-            if (!readyUrl && !readyPort) {
-              const message = j.message || tr('inst.3ea4de');
-              setState('error'); setErrMsg(message); push('✗ ' + message);
-              return;
-            }
-            setVncUrl(readyUrl);
-            setWsPort(readyPort);
-            setWsToken(readyToken);
-            setState('running');
-            push(tr('inst.a9645a').replace('{0}',readyPort || '-'));
-            return;
-          }
-          if (j.type === 'output') {
-            // ConsoleWebSocketHandler wraps progress text as {type:"output",data:"..."}.
-            // Render only the backend payload instead of leaking the JSON envelope.
-            push(j.data == null ? '' : String(j.data));
-            return;
-          }
-          if (j.type === 'error') {
-            setState('error'); setErrMsg(j.message || tr('inst.73d320'));
-            push('✗ ' + (j.message || tr('inst.73d320')));
-            return;
-          }
-        } catch { /* 非 JSON 文本,视为控制台输出 */ }
+          targetReady.current = true;
+          setError('');
+          setState('connecting');
+          setVncUrl(`${base}${path}`);
+          break;
+        }
+        case 'output':
+          if (typeof message.data === 'string') push(message.data);
+          break;
+        case 'error':
+          targetReady.current = false;
+          if (message.code === 'vnc_unavailable') fail('inst.vnc.unavailable');
+          else if (message.code === 'websockify_unavailable') fail('inst.3ea4de');
+          else fail('inst.73d320', message.message);
+          break;
       }
-      push(txt);
     };
-
-    ws.onerror = () => {
-      setState('error'); setErrMsg(tr('inst.78e6ea'));
-      push(tr('inst.6a796a'));
-    };
-
-    ws.onclose = () => {
-      clearInterval(heartbeatRef.current);
-      heartbeatRef.current = null;
-      setState(s => (s === 'running' ? 'closed' : s));
-      push(tr('inst.4a0067'));
+    ws.onclose = ({ reason }) => {
+      clearInterval(heartbeat);
+      targetReady.current = false;
+      setVncUrl('');
+      if (reason === 'session_expired') {
+        setState('expired');
+      } else if (opened) {
+        fail('inst.vnc.controlClosed');
+      } else {
+        fail('inst.78e6ea');
+        window.ociApi.request('/api/userInfo').catch(() => {});
+      }
     };
 
     return () => {
-      clearInterval(heartbeatRef.current);
-      heartbeatRef.current = null;
-      try {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'disconnect' }));
-      } catch {}
-      try { ws.close(); } catch {}
+      clearInterval(heartbeat);
+      ws.onopen = ws.onmessage = ws.onclose = null;
+      sockRef.current = null;
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'disconnect' }));
+      ws.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inst]);
+  }, [attempt, displayName, fail, instanceId, push, tenantId]);
 
   React.useEffect(() => {
-    const el = boxRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    const element = boxRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
   }, [lines]);
 
-  // 当 vnc_ready + noVNC 就绪 + 挂载点存在 → 用 RFB 渲染真实画面
   React.useEffect(() => {
-    if (state !== 'running' || !rfbReady || !vncHostRef.current) return;
-    const RFB = window.OCiVnc && window.OCiVnc.RFB;
-    if (!RFB) return;
-    const url = window.OCiVnc.buildVncUrl({ websockifyPort: wsPort, vncUrl, vncToken: wsToken });
-    if (!url) return;
+    if (!vncUrl) return;
+    const timer = setTimeout(() => fail('inst.vnc.disconnected'), 20000);
+    if (!rfbReady || !vncHostRef.current) return () => clearTimeout(timer);
 
-    if (rfbRef.current) { try { rfbRef.current.disconnect(); } catch {} rfbRef.current = null; }
-
-    // 清空挂载点旧节点(RFB 会在 target 里创建 canvas)
-    vncHostRef.current.innerHTML = '';
-
+    let active = true;
+    let socket;
     let rfb;
     try {
-      rfb = new RFB(vncHostRef.current, url, {
+      socket = new WebSocket(vncUrl, ['binary']);
+      rfb = new window.OCiVnc.RFB(vncHostRef.current, socket, {
         credentials: { username: 'ubuntu', password: '' },
         shared: true,
-        repeaterID: '',
-        wsProtocols: ['binary'],
-        qualityLevel: 9,
-        compressionLevel: 0,
       });
       rfb.scaleViewport = true;
       rfb.resizeSession = false;
-    } catch (e) {
-      setErrMsg(tr('inst.f98c3b') + (e && e.message || e));
+      rfb.qualityLevel = 9;
+      rfb.compressionLevel = 0;
+    } catch {
+      clearTimeout(timer);
+      socket?.close();
+      fail('inst.vnc.disconnected');
       return;
     }
-    rfbRef.current = rfb;
-
-    rfb.addEventListener('connect', () => push(tr('inst.dffa67') + url));
-    rfb.addEventListener('disconnect', (e) => {
-      push(tr('inst.996924') + (e && e.detail && e.detail.clean ? '' : tr('inst.ecfc64')));
+    rfb.addEventListener('connect', () => {
+      if (!active) return;
+      clearTimeout(timer);
+      setState('running');
     });
-    rfb.addEventListener('credentialsrequired', () => {
-      // 会话来自 Cloud-Init,通常无需手动凭据;若服务端要求则提示
-      push(tr('inst.857ade'));
+    rfb.addEventListener('disconnect', () => {
+      if (active) fail('inst.vnc.disconnected');
     });
+    rfb.addEventListener('credentialsrequired', () => push(tr('inst.857ade')));
 
-    return () => { if (rfbRef.current) { try { rfbRef.current.disconnect(); } catch {} rfbRef.current = null; } };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, rfbReady, wsPort, vncUrl]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      rfb.disconnect();
+      socket.close();
+    };
+  }, [fail, push, rfbReady, vncUrl]);
 
-  const sendInput = (val) => {
-    if (rfbRef.current) {
-      // 通过 noVNC 发送键盘输入更贴合真实桌面;此处仅作演示,走 input 通道已废弃
-      try { rfbRef.current._canvas && rfbRef.current._canvas.focus(); } catch {}
-      setLines(prev => [...prev, tr('inst.4f25ea')]);
-      return;
-    }
-    if (sockRef.current && sockRef.current.readyState === WebSocket.OPEN) {
-      sockRef.current.send(JSON.stringify({ type: 'input', data: val }));
+  const retry = () => {
+    setError('');
+    setState('connecting');
+    const ws = sockRef.current;
+    if (targetReady.current && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'refresh_vnc' }));
     } else {
-      setLines(prev => [...prev, tr('inst.b438e4')]);
+      setAttempt(n => n + 1);
     }
   };
 
   return (
     <div style={{ padding: 22 }}>
-      <div style={{ padding: 10, background: 'var(--info-soft)', borderRadius: 6, marginBottom: 14, fontSize: 11.5, color: 'var(--fg-1)', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-        <Icon name="info" size={13} style={{ color: 'var(--info)', marginTop: 2, flexShrink: 0 }} />
-        <div>
-          {tr('inst.897385')} <span className="mono" style={{ color: 'var(--fg-0)' }}>/ws/console</span>{tr('inst.922cbc')} <span className="mono" style={{ color: 'var(--fg-0)' }}>/websockify/{'{port}'}</span>。
-        </div>
-      </div>
-
-      {state === 'error' && (
-        <div style={{ padding: '10px 12px', marginBottom: 12, background: 'color-mix(in oklab, var(--danger) 12%, transparent)', border: '1px solid var(--danger)', borderRadius: 6, fontSize: 12, color: 'var(--danger)', display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Icon name="alert-circle" size={14} />
-          {errMsg}
+      {(state === 'error' || state === 'expired') && (
+        <div role="alert" style={{ padding: '10px 12px', marginBottom: 12, background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: 6, fontSize: 12, color: 'var(--danger)', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Icon name="alert-circle" size={14} style={{ flexShrink: 0 }} />
+          <span>{state === 'expired' ? t('inst.vnc.expired') : error}</span>
         </div>
       )}
-      {state === 'running' && (
-        <div style={{ padding: '8px 12px', marginBottom: 12, background: 'var(--accent-soft)', border: '1px solid var(--accent)', borderRadius: 6, fontSize: 12, color: 'var(--accent)', display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Icon name="check-circle-2" size={14} />
-          <span>{tr('inst.c30ecc')} {wsPort ? tr('inst.4b8fe2').replace('{0}',wsPort) : ''}{rfbReady ? '' : tr('inst.9f8260')}</span>
+      {(state === 'connecting' || state === 'running') && (
+        <div role="status" style={{ padding: '8px 12px', marginBottom: 12, background: 'var(--accent-soft)', border: '1px solid var(--accent)', borderRadius: 6, fontSize: 12, color: 'var(--accent)', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Icon name={state === 'running' ? 'check-circle-2' : 'monitor'} size={14} />
+          <span>{t(state === 'running' ? 'inst.vnc.connected' : 'inst.vnc.connecting')}</span>
         </div>
       )}
-
-      {/* noVNC 画面挂载区(运行时才有) */}
-      {(state === 'running') && (
-        <div style={{
-          position: 'relative', background: 'oklch(0.08 0.01 250)', border: '1px solid var(--border-strong)',
-          borderRadius: 6, overflow: 'hidden', minHeight: 320, maxHeight: 460, marginBottom: 12,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
+      {vncUrl && (
+        <div style={{ background: 'var(--surface-code)', border: '1px solid var(--border-strong)', borderRadius: 6, overflow: 'hidden', minHeight: 320, maxHeight: 460, marginBottom: 12 }}>
           <div ref={vncHostRef} style={{ width: '100%', height: '100%', minHeight: 320 }} />
-          {(!rfbReady) && (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--fg-3)', fontSize: 12.5 }}>
-              {tr('inst.777c5f')}
-            </div>
-          )}
         </div>
       )}
-
       <div ref={boxRef} style={{
         background: 'var(--surface-code)', border: '1px solid var(--border-strong)',
         borderRadius: 6, padding: 16, fontFamily: 'var(--font-mono)', fontSize: 11.5,
-        color: 'var(--success)', minHeight: state === 'running' ? 120 : 300, maxHeight: 260, overflow: 'auto', lineHeight: 1.7,
+        color: 'var(--success)', minHeight: vncUrl ? 120 : 160, maxHeight: 260, overflow: 'auto', lineHeight: 1.7,
       }}>
-        {lines.length === 0 && <div style={{ color: 'var(--on-dark-mute)' }}>{tr('inst.4eb3c3')}</div>}
-        {lines.map((l, i) => <div key={i} style={{ whiteSpace: 'pre-wrap' }}>{l}</div>)}
+        {lines.length === 0 && <div style={{ color: 'var(--on-dark-mute)' }}>{t('inst.4eb3c3')}</div>}
+        {lines.map((line, index) => <div key={index} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line}</div>)}
       </div>
-
-      {/* 断开按钮(桌面交互在 VNC 画面内直接进行) */}
-      <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-        <Button variant="outline" size="md" icon="send" onClick={onClose}>{tr('inst.3fe7b5')}</Button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
+        {state === 'error' && <Button onClick={retry}>{t('common.retry')}</Button>}
+        {state === 'expired' && <Button onClick={() => window.dispatchEvent(new Event('ocip:unauthorized'))}>{t('inst.vnc.login')}</Button>}
+        <Button variant="outline" onClick={onClose}>{t('inst.3fe7b5')}</Button>
       </div>
     </div>
   );

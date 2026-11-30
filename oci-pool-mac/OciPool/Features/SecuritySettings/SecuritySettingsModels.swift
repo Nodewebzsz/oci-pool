@@ -237,3 +237,131 @@ enum SecuritySettingsJSON {
         return ""
     }
 }
+
+struct IpWhitelistEntry: Identifiable, Equatable {
+    var cidr: String
+    var remark: String
+    var createdAt: String
+    var id: String { cidr }
+}
+
+struct IpWhitelistBlockedEvent: Identifiable, Equatable {
+    let id = UUID()
+    var ip: String
+    var method: String
+    var path: String
+    var blockedAt: String
+}
+
+struct IpWhitelistSnapshot: Equatable {
+    var enabled: Bool = false
+    var effectiveEnabled: Bool = false
+    var allowLoopback: Bool = true
+    var emergencyBypassed: Bool = false
+    var currentIp: String = ""
+    var currentIpAllowed: Bool = false
+    var entries: [IpWhitelistEntry] = []
+    var blockedTotal: Int = 0
+    var recentBlocked: [IpWhitelistBlockedEvent] = []
+}
+
+extension SecuritySettingsJSON {
+    static func parseIpWhitelist(_ data: Data) throws -> IpWhitelistSnapshot {
+        guard let root = obj(data) else {
+            throw APIError.serverMessage("白名单数据解析失败")
+        }
+        if let success = root["success"] as? Bool, !success {
+            throw APIError.serverMessage(firstNonEmpty(str(root["message"]), str(root["msg"]), "读取 IP 白名单失败"))
+        }
+        let payload = (root["data"] as? [String: Any]) ?? root
+        let rawEntries = (payload["entries"] as? [[String: Any]]) ?? []
+        let entries: [IpWhitelistEntry] = rawEntries.map { row in
+            IpWhitelistEntry(
+                cidr: str(row["cidr"]),
+                remark: str(row["remark"]),
+                createdAt: str(row["createdAt"])
+            )
+        }
+        let rawBlocked = (payload["recentBlocked"] as? [[String: Any]]) ?? []
+        let blocked: [IpWhitelistBlockedEvent] = rawBlocked.map { row in
+            IpWhitelistBlockedEvent(
+                ip: str(row["ip"]),
+                method: str(row["method"]),
+                path: str(row["path"]),
+                blockedAt: str(row["blockedAt"])
+            )
+        }
+        return IpWhitelistSnapshot(
+            enabled: bool(payload["enabled"]),
+            effectiveEnabled: bool(payload["effectiveEnabled"]),
+            allowLoopback: payload["allowLoopback"] == nil ? true : bool(payload["allowLoopback"]),
+            emergencyBypassed: bool(payload["emergencyBypassed"]),
+            currentIp: str(payload["currentIp"]),
+            currentIpAllowed: bool(payload["currentIpAllowed"]),
+            entries: entries,
+            blockedTotal: intVal(payload["blockedTotal"], fallback: 0),
+            recentBlocked: blocked
+        )
+    }
+}
+
+struct TelegramRecoveryStatus: Equatable {
+    var telegramEnabled: Bool = false
+    var telegramPrivateChatValid: Bool = false
+    var boundChatIdMasked: String = ""
+    var hasActiveCode: Bool = false
+    var issuedAt: String = ""
+    var issuedSource: String = ""
+    var rateLimited: Bool = false
+    var remainingLockSeconds: Int = 0
+}
+
+struct TelegramRecoveryIssueResult: Equatable {
+    var recoveryCode: String
+    var telegramDelivered: Bool
+    var status: TelegramRecoveryStatus
+}
+
+extension SecuritySettingsJSON {
+    static func parseTelegramRecoveryStatus(_ data: Data) throws -> TelegramRecoveryStatus {
+        guard let root = obj(data) else {
+            throw APIError.serverMessage("读取登录恢复状态失败")
+        }
+        if let success = root["success"] as? Bool, !success {
+            throw APIError.serverMessage(firstNonEmpty(str(root["message"]), str(root["msg"]), "读取登录恢复状态失败"))
+        }
+        let payload = (root["data"] as? [String: Any]) ?? root
+        return decodeRecoveryStatus(payload)
+    }
+
+    static func parseTelegramRecoveryIssue(_ data: Data) throws -> TelegramRecoveryIssueResult {
+        guard let root = obj(data) else {
+            throw APIError.serverMessage("生成恢复码失败")
+        }
+        if let success = root["success"] as? Bool, !success {
+            throw APIError.serverMessage(firstNonEmpty(str(root["message"]), str(root["msg"]), "生成恢复码失败"))
+        }
+        let payload = (root["data"] as? [String: Any]) ?? root
+        let statusObj = (payload["status"] as? [String: Any]) ?? [:]
+        return TelegramRecoveryIssueResult(
+            recoveryCode: str(payload["recoveryCode"]),
+            telegramDelivered: bool(payload["telegramDelivered"]),
+            status: decodeRecoveryStatus(statusObj)
+        )
+    }
+
+    private static func decodeRecoveryStatus(_ payload: [String: Any]) -> TelegramRecoveryStatus {
+        TelegramRecoveryStatus(
+            telegramEnabled: bool(payload["telegramEnabled"]),
+            telegramPrivateChatValid: bool(payload["telegramPrivateChatValid"]),
+            boundChatIdMasked: str(payload["boundChatIdMasked"]),
+            hasActiveCode: bool(payload["hasActiveCode"]),
+            issuedAt: str(payload["issuedAt"]),
+            issuedSource: str(payload["issuedSource"]),
+            rateLimited: bool(payload["rateLimited"]),
+            remainingLockSeconds: intVal(payload["remainingLockSeconds"], fallback: 0)
+        )
+    }
+}
+
+

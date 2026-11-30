@@ -29,6 +29,19 @@ class ClientIpResolverTest {
     }
 
     @Test
+    void usesTheEarliestHopWhenEveryProxyAddressIsTrusted() {
+        ClientIpResolver resolver = new ClientIpResolver("172.16.0.0/12");
+        MockHttpServletRequest forwarded = new MockHttpServletRequest();
+        forwarded.setRemoteAddr("172.19.0.4");
+        forwarded.addHeader("X-Forwarded-For", "172.19.0.1");
+        assertEquals("172.19.0.1", resolver.resolve(forwarded));
+
+        MockHttpServletRequest direct = new MockHttpServletRequest();
+        direct.setRemoteAddr("172.19.0.1");
+        assertEquals("172.19.0.1", resolver.resolve(direct));
+    }
+
+    @Test
     void rejectsInvalidForwardedHop() {
         ClientIpResolver resolver = new ClientIpResolver("127.0.0.1");
         MockHttpServletRequest request = new MockHttpServletRequest();

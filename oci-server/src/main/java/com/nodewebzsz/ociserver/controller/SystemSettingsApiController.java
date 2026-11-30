@@ -406,6 +406,8 @@ public class SystemSettingsApiController  extends BaseController{
     public ResponseEntity<?> updateProxyConfig(@RequestBody ProxyConfigRequest request) {
         try {
             systemConfigService.updateProxyConfig(request);
+            // 代理变更后异步重启 Telegram 机器人，确保立即热加载最新代理选项
+            CompletableFuture.runAsync(() -> telegramBotConfig.restartBot());
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             log.error("更新代理配置失败", e);

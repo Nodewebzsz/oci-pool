@@ -351,6 +351,7 @@ final class WorldMapData: ObservableObject {
 
 struct RegionWorldMapView: View {
     @ObservedObject private var appearance = AppearanceController.shared
+    @ObservedObject private var i18n = AppI18n.shared
     @ObservedObject var world: WorldMapData
     let nodes: [RegionMapNode]
     var dark: Bool
@@ -398,7 +399,7 @@ struct RegionWorldMapView: View {
                 }
 
                 if world.countryRings.isEmpty {
-                    Text("Loading world map...")
+                    Text(L("正在加载世界地图..."))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(fg3)
                 }
@@ -514,6 +515,10 @@ struct RegionWorldMapView: View {
         return codes
     }
 
+    private func mapPinLabel(for node: RegionMapNode) -> String {
+        RegionCnName.table[node.code] ?? L(node.name)
+    }
+
     // MARK: 节点（脉冲光晕 + 主圆 + hover）
 
     private func nodeView(_ node: RegionMapNode, scale: CGFloat, showLinkedLabel: Bool) -> some View {
@@ -537,9 +542,11 @@ struct RegionWorldMapView: View {
                     .frame(width: r * 2, height: r * 2)
                     .shadow(color: color.opacity(0.8), radius: 3)
                 if showLinkedLabel && !isHover {
-                    Text(node.name)
+                    Text(mapPinLabel(for: node))
                         .font(.system(size: max(8.5, 9.5 * scale), weight: .semibold))
                         .foregroundColor(fg0)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(
@@ -595,14 +602,14 @@ struct RegionWorldMapView: View {
     private func tooltip(_ node: RegionMapNode, scale: CGFloat) -> some View {
         let px = node.position.x * scale
         let py = node.position.y * scale
-        let viewWidth: CGFloat = 248
+        let viewWidth: CGFloat = 272
         let showRight = px / max(WorldMapData.mapW * scale, 1) < 0.7
         let tipX = showRight ? px + 30 : px - viewWidth - 30
         let tipY = max(4, py - 40)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(node.name)
+                Text(L(node.name))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(fg0)
                     .lineLimit(1)
@@ -614,47 +621,51 @@ struct RegionWorldMapView: View {
                 .foregroundColor(fg3)
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("历史开机").font(.system(size: 10.5)).foregroundColor(fg3)
+                    Text(L("历史开机")).font(.system(size: 10.5)).foregroundColor(fg3)
                     Text("\(node.totalGrabs)")
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundColor(fg0)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("今日新增").font(.system(size: 10.5)).foregroundColor(fg3)
+                    Text(L("今日新增")).font(.system(size: 10.5)).foregroundColor(fg3)
                     Text(node.todayGrabs > 0 ? "+\(node.todayGrabs)" : "0")
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundColor(node.todayGrabs > 0 ? AppTheme.orange : fg1.opacity(0.7))
                 }
             }
-            Divider().overlay(Color(hex: dark ? "363e45" : "d9dfe3"))
+            Divider().overlay(AppTheme.border(dark))
             switch node.coverageKind {
             case .linkedActive:
                 HStack(spacing: 4) {
                     Circle().fill(AppTheme.sidebarActive).frame(width: 5, height: 5)
-                    Text("已关联账号覆盖 · 首次放货 \(node.firstAt)")
+                    Text(L("已关联账号覆盖 · 首次放货 \(node.firstAt)"))
                         .font(.system(size: 10))
                         .foregroundColor(AppTheme.sidebarActive)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             case .linkedIdle:
                 HStack(spacing: 4) {
                     Circle().fill(AppTheme.info).frame(width: 5, height: 5)
-                    Text("已关联账号覆盖 · 暂未监测到放货")
+                    Text(L("已关联账号覆盖 · 暂未监测到放货"))
                         .font(.system(size: 10))
                         .foregroundColor(AppTheme.info)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             case .unlinkedReleased:
                 HStack(spacing: 4) {
                     Circle()
                         .stroke(AppTheme.cyan, lineWidth: 1.2)
                         .frame(width: 6, height: 6)
-                    Text("官方曾放货 · 尚未关联覆盖（可订阅开拓）")
+                    Text(L("官方曾放货 · 尚未关联覆盖（可订阅开拓）"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(AppTheme.cyan)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             case .unlinkedUnreleased:
-                Text("未关联 · 尚未放货")
+                Text(L("未关联 · 尚未放货"))
                     .font(.system(size: 10))
                     .foregroundColor(fg3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(12)
@@ -664,7 +675,7 @@ struct RegionWorldMapView: View {
                 .fill(bg2)
                 .shadow(color: Color.black.opacity(dark ? 0.45 : 0.12), radius: 8, y: 3)
         )
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: dark ? "363e45" : "bfc5ca"), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppTheme.borderStrong(dark), lineWidth: 1))
         .position(x: min(max(tipX + viewWidth / 2, viewWidth / 2 + 4), WorldMapData.mapW * scale - viewWidth / 2 - 4),
                   y: min(tipY + 60, WorldMapData.mapH * scale - 70))
         .allowsHitTesting(false)

@@ -102,6 +102,10 @@ public class InstanceDetailsRes {
     @Column(name = "last_heartbeat")
     private Date lastHeartbeat;
 
+    private String resourceProbeState;
+
+    private Long lastAuthenticatedReportAt;
+
     @Transient
     private String regionCode;
 

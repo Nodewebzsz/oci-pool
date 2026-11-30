@@ -69,7 +69,7 @@ OCI-Pool 提供完整的 Oracle Cloud (OCI) 资源生命周期管理、自动化
 
 ### 2. 🖥️ 实例全生命周期与高级运维
 - **全生命周期管控**：支持实例秒级启动、停止、重启、终止及批量状态异步同步。
-- **原生 VNC / CloudShell 直连**：集成 WebSocket 动态端口中继（websockify），无需实例公网 IP，即可在浏览器中直连远程终端与救援控制台。
+- **原生 VNC / CloudShell 直连**：通过面板的固定 WebSocket 入口连接远程终端与救援控制台，无需实例公网 IP。
 - **急救与故障恢复**：一键触发系统救援模式（Rescue Mode），支持网络引导挂载与离线系统修复。
 - **弹性网络与质量检测**：支持一键创建/解绑附属 VNIC、IPv4 / IPv6 灵活切换；内置原生 IP 质量检测（纯净度/流媒体解锁/欺诈分），支持坏 IP 自动释放换新。
 - **VPS 探针网络质量**：为实例配置 ICMP、TCP、HTTP 探测任务，持续采样并查看最近 7 天的历史趋势；Web 和 Mac 均提供网络质量页面。
@@ -85,8 +85,8 @@ OCI-Pool 提供完整的 Oracle Cloud (OCI) 资源生命周期管理、自动化
 - **自定义 OCI 账号权限**：在 Web 和 Mac 端按需选择专用账号权限，并限定密码重置的用户或用户管理的用户组范围。
 - **密码策略管理**：弹窗中查看全部密码策略及其强度、优先级和可编辑状态，支持调整密码过期策略。
 
-### 4. 🛡️ 军工级数据安全与多因子防护
-- **敏感数据 100% 本地化**：租户 API 私钥与配置全部加密存储于本地 H2 数据库，**绝不上传任何外部服务器**。
+### 4. 🛡️ 数据存储与多因子防护
+- **由部署方保管租户凭据**：后端将 API 私钥保存为 PEM 文件，H2 保存租户配置和密钥路径。Web 与 Mac 远程模式在导入时将密钥发送到所连接的后端。默认存储未启用应用层静态加密。
 - **自适应多因子认证 (MFA)**：支持 Google Authenticator (TOTP 动态密码) 与消息二次验证（Telegram / 钉钉 / Bark 自适应二阶段验证，开箱即用）。
 - **代理池防封与隔离**：Web 和 Mac 均提供独立代理池工作台，支持 HTTP / SOCKS5 节点、延迟与健康状态检测、租户绑定；OCI SDK 请求经绑定代理转发，代理不可用时不会悄悄改走直连。
 - **登录与封禁治理**：支持客户端真实 IP 识别、登录失败防爆破、IP 封禁记录查看及手动封禁/解封；敏感数据导出使用 8 位字母数字验证码并限制连续错误尝试。
@@ -159,7 +159,7 @@ chmod +x oci-pool.sh
 ./oci-pool.sh uninstall --purge  # 彻底卸载(额外清理 .env 与 .env.example)
 ```
 
-首次启动时，脚本会自动补齐 `.env`、生成 24 位数据库密码 `DB_PASSWORD` 与 16 位初始管理员密码 `ADMIN_PASSWORD`，并在终端打印管理入口与初始凭据（也可在 `.env` 查看）。浏览器访问 `http://your-ip:9856` 直接登录即可；默认端口 `9856`，可通过环境变量覆盖:
+首次启动时，脚本会自动补齐 `.env`、生成 24 位数据库密码 `DB_PASSWORD` 与 16 位初始管理员密码 `ADMIN_PASSWORD`，并在终端打印管理入口与初始凭据（也可在 `.env` 查看）。单机脚本默认以 `OCI_PORT_BIND=127.0.0.1` 启动。在部署主机上通过 `http://127.0.0.1:9856` 登录。远程访问应经 [HTTPS 入口](#nginx-反向代理)，并在防火墙限制后端端口。默认端口可通过环境变量覆盖。
 
 ```bash
 OCI_PORT=9860 ./oci-pool.sh start
@@ -183,29 +183,21 @@ chmod +x install.sh update.sh
 ./install.sh
 ```
 
-脚本会自动拉取 `zszken/oci-pool` 最新镜像并启动 Redis + 应用,无需在服务器上编译。首次安装会自动生成 24 位 `DB_PASSWORD` 与 16 位 `ADMIN_PASSWORD` 并打印在终端。启动后浏览器访问 `http://your-ip:9857`（Nginx 统一入口，含 VNC WebSocket；`9856` 默认仅绑定 `127.0.0.1`）使用管理员账号登录即可。
+脚本会自动拉取 `zszken/oci-pool` 最新镜像并启动 Redis + 应用,无需在服务器上编译。首次安装会自动生成 24 位 `DB_PASSWORD` 与 16 位 `ADMIN_PASSWORD` 并打印在终端。在部署主机上访问 `http://127.0.0.1:9857`（包含 VNC 的 Nginx 统一入口）并以管理员账号登录。Compose 默认将 `9857` 和 `9856` 绑定到回环地址。先在本机完成管理员初始化，再开放 [HTTPS 入口](#nginx-反向代理)。
 
 #### 端口与环境变量
 
-在 `oci-pool/` 下创建 `.env`(参考 `.env.example`,`install.sh` 会自动下载到该目录):
-
-```bash
-cd oci-pool
-cp .env.example .env
-```
+在部署目录编辑安装脚本生成的 `.env`。手动使用 Compose 时从 `.env.example` 创建并保护 `.env`（权限 `0600`），在首次对外开放前设置随机 `ADMIN_PASSWORD` 或在回环入口注册首个管理员，并登录确认。
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `OCI_PORT` | `9856` | 后端应用对外端口 |
-| `OCI_WEB_PORT` | `9857` | Nginx 统一入口对外端口(浏览器访问入口) |
+| `OCI_PORT` | `9856` | 后端应用宿主端口 |
+| `OCI_PORT_BIND` | `127.0.0.1` | 后端绑定地址 |
+| `OCI_WEB_PORT` | `9857` | Nginx 入口宿主端口 |
+| `OCI_WEB_PORT_BIND` | `127.0.0.1` | Nginx 入口绑定地址。远端 TLS 代理使用其可达的指定接口 IP |
 | `TZ` | `Asia/Shanghai` | 容器时区（默认北京时间 UTC+8；海外服务器或境外用户可设为 `America/New_York`、`UTC` 等） |
 | `MODERN_UI_ENABLED` | `true` | 是否启用 React Modern UI |
-| `DB_PASSWORD` | 自动生成 24 位强密码 | **核心安全项**：H2 本地数据库密码，保护租户 API 私钥防脱库 |
-
-> 🔒 **数据安全强烈建议（DB_PASSWORD）**：
-> OCI-Pool 采用本地 H2 数据库保存租户配置与私钥，**绝不上传云端**。
-> - 使用 `install.sh` 全新安装时，脚本会自动生成 24 位高强度字母数字随机密码写入 `.env`；
-> - 若手动配置部署，**强烈建议务必设置 16 位以上的高强度随机密码**（包含大小写字母与数字），严禁留空！这能确保即使 VPS 宿主机发生意外泄露，数据库文件（`vps_db.mv.db`）依然处于密码加密保护之下。
+| `DB_PASSWORD` | 自动生成 24 位强密码 | H2 登录密码，升级时保留原值 |
 
 临时覆盖:
 
@@ -228,6 +220,8 @@ docker compose down     # 停止(保留 data/ logs/ redis-data/ 数据)
 ```
 
 #### 更新
+
+升级前备份数据并安排探针迁移窗口。更新顺序、验收和恢复步骤见 [公开部署与安全升级指南](./docs/public-deployment-upgrade.md#公开部署与安全升级)。
 
 ```bash
 cd oci-pool && ./update.sh
@@ -262,12 +256,13 @@ docker compose up -d
 
 ### 基础配置
 
-默认端口为 `9856`,如需修改:
+直接启动 JAR 时可显式绑定回环地址。初始化并验证管理员账号后，再通过反向代理对外提供服务。
 
-```yaml
-server:
-  port: 9856
+```bash
+java -jar oci-server/target/oci-pool-release.jar --server.address=127.0.0.1
 ```
+
+后端默认端口为 `9856`，可通过 `--server.port` 修改。
 
 ### 环境变量
 
@@ -275,7 +270,10 @@ server:
 
 | 变量 | 说明 |
 | --- | --- |
-| `DB_PASSWORD` | H2 数据库密码。**旧实例升级务必与原有 H2 密码保持一致**,否则无法打开已有 `data/vps_db` |
+| `DB_PASSWORD` | H2 登录密码。升级及恢复时保留与现有数据库配套的密码 |
+| `PANEL_COOKIE_SECURE` | HTTPS 入口设为 `true`。仅本地 HTTP 使用默认值 `false` |
+| `PANEL_ALLOWED_ORIGINS` | 默认留空。用逗号分隔精确的 HTTP(S) 来源，包含非默认端口；例如 `https://panel.example.com,https://admin.example.com:8443` |
+| `CLIENT_IP_TRUSTED_PROXIES` | 能向后端设置可信转发头的代理 IP 或 CIDR，使用逗号分隔 |
 
 示例 `deploy/.env`:
 
@@ -287,20 +285,7 @@ DB_PASSWORD=your-own-h2-pass
 
 ### Nginx 反向代理
 
-如需通过域名访问,Nginx 需配置 WebSocket 转发(用于 VNC 控制台):
-
-```nginx
-location ~ ^/websockify/(\d+)$ {
-    proxy_pass http://your-backend-ip:$1;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_read_timeout 86400;
-}
-```
+公网入口应使用 HTTPS。反代保留原始 `Host`（含端口），把普通请求、`/ws/` 和精确路径 `/log/ws` 转到同一固定上游。`/ws/vnc` 使用一次性票据，各级代理的访问日志只记录路径等必要字段。请移除旧的 `/websockify/{port}` 转发。Nginx 示例、可信代理配置和现有探针迁移步骤见 [公开部署与安全升级指南](./docs/public-deployment-upgrade.md#公开部署与安全升级)。
 
 #### 常见问题：忘记管理员密码 / 重装提示「已保留数据库中原密码」
 
@@ -355,8 +340,6 @@ location ~ ^/websockify/(\d+)$ {
        ```
        *(注：开启 Websockets 支持后已内置 http 1.1，切勿在此重复写入 `proxy_http_version`，避免触发 Nginx 冲突报错)*。
   * **原生 Nginx 配置文件用户**：在对应的 `location /` 或 `/system/streamLogs` 中加入上述 5 行 `proxy_buffering off;` 等指令即可。
-
-> 旧版本升级时,除 `security` 配置需完全删除外,其他配置项保持不变即可。
 
 ---
 

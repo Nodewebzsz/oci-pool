@@ -145,6 +145,9 @@ struct TenantUserManageView: View {
             model.showAddUser = false
             model.showAddNotify = false
             model.showPasswordPolicy = false
+            if tab != .users {
+                model.closeUserApiKeys()
+            }
             guard let t = tenant else { return }
             switch tab {
             case .users: break
@@ -188,8 +191,127 @@ struct TenantUserManageView: View {
                 passwordPolicyForm
             }
             usersTable
+            if let targetUser = model.apiKeysUser {
+                userApiKeysPanel(user: targetUser)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func userApiKeysPanel(user: TenantOracleUser) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "key.viewfinder")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppTheme.sidebarActive)
+                Text(L("API 密钥 · ") + user.username)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(primaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(user.id)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(mutedText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
+                    guard let t = tenant else { return }
+                    Task { await model.loadUserApiKeys(for: t, user: user) }
+                }
+                AppButton(title: "收起", systemImage: "xmark", kind: .secondary) {
+                    model.closeUserApiKeys()
+                }
+            }
+
+            if model.apiKeysLoading {
+                HStack(spacing: 8) {
+                    ProgressView().scaleEffect(0.75)
+                    Text(L("正在从 OCI 读取 API 密钥列表…"))
+                        .font(.system(size: 12))
+                        .foregroundColor(mutedText)
+                }
+                .padding(.vertical, 10)
+            } else if let err = model.apiKeysError, !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.danger)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.danger.opacity(0.08))
+                    .cornerRadius(6)
+            } else if model.apiKeys.isEmpty {
+                Text(L("该用户当前没有配置任何 API 密钥"))
+                    .font(.system(size: 12))
+                    .foregroundColor(mutedText)
+                    .padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(model.apiKeys) { key in
+                            userApiKeyRow(user: user, key: key)
+                        }
+                    }
+                }
+                .frame(maxHeight: 200)
+            }
+        }
+        .padding(14)
+        .background(panelBg)
+        .overlay(Rectangle().frame(height: 1).foregroundColor(border.opacity(0.5)), alignment: .top)
+    }
+
+    private func userApiKeyRow(user: TenantOracleUser, key: TenantOciUserApiKey) -> some View {
+        let isRevoking = model.revokingApiKeyFingerprint == key.fingerprint
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(key.fingerprint)
+                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(primaryText)
+                    StatusBadge.state(key.lifecycleState)
+                    if key.currentPanelKey {
+                        Text(L("当前面板使用中"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(AppTheme.sidebarActive)
+                            .cornerRadius(4)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Text(L("创建时间: ") + (key.timeCreated.isEmpty ? "—" : key.timeCreated))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(mutedText)
+                    if !key.protectedReason.isEmpty {
+                        Text(L(key.protectedReason))
+                            .font(.system(size: 11))
+                            .foregroundColor(AppTheme.orange)
+                    }
+                }
+            }
+            Spacer()
+            AppButton(title: "复制", systemImage: "doc.on.doc", kind: .secondary) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(key.fingerprint, forType: .string)
+                ToastCenter.shared.success("已复制指纹")
+            }
+            AppButton(title: isRevoking ? "吊销中…" : "吊销", kind: .danger) {
+                guard let t = tenant else { return }
+                model.deleteUserApiKey(for: t, user: user, key: key)
+            }
+            .disabled(!key.deletable || isRevoking)
+            .opacity((!key.deletable || isRevoking) ? 0.45 : 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(dark ? Color.white.opacity(0.035) : Color.white.opacity(0.85))
+        .cornerRadius(7)
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(key.currentPanelKey ? AppTheme.sidebarActive.opacity(0.8) : border.opacity(0.45), lineWidth: 1)
+        )
     }
 
     private var addUserForm: some View {
@@ -294,7 +416,7 @@ struct TenantUserManageView: View {
                     let wStatus: CGFloat = 88
                     let wCreatedBase: CGFloat = 130
                     let wLoginBase: CGFloat = 130
-                    let wAction: CGFloat = 130
+                    let wAction: CGFloat = 200
                     let wUserBase: CGFloat = 120
                     let hPad: CGFloat = 16
                     let fixed = wDomain + wStatus + wAction + hPad * 2
@@ -359,6 +481,10 @@ struct TenantUserManageView: View {
             cell(user.timeCreated.isEmpty ? "—" : user.timeCreated, wCreated, muted: true)
             cell(user.lastSuccessfulLoginTime.isEmpty ? "—" : user.lastSuccessfulLoginTime, wLogin, muted: true)
             HStack(spacing: 4) {
+                AppButton(title: "密钥", kind: .secondary) {
+                    guard let t = tenant else { return }
+                    model.openUserApiKeys(for: t, user: user)
+                }
                 if user.canManage {
                     AppButton(title: user.isDomainActive ? "冻结" : "激活", kind: .secondary) {
                         guard let t = tenant else { return }

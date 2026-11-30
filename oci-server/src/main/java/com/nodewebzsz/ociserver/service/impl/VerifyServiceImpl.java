@@ -30,8 +30,8 @@ import javax.annotation.PostConstruct;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Optional;
-import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
 import static com.nodewebzsz.ocicommon.template.MessageTemplate.MESSAGE_CONFIG_STOP_INSTANCE_TEMPLATE;
@@ -114,15 +114,13 @@ public class VerifyServiceImpl implements VerifyService {
 
 
     /**
-     * 生成验证码
-     * @return
+     * 使用密码学安全随机数生成 6 位数字验证码
      */
     @Override
     public String generateVerificationCode() {
-        Random random = new Random();
-        StringBuilder code = new StringBuilder();
+        StringBuilder code = new StringBuilder(6);
         for (int i = 0; i < 6; i++) {
-            code.append(random.nextInt(10));
+            code.append(SECURE_RANDOM.nextInt(10));
         }
         return code.toString();
     }
@@ -537,22 +535,23 @@ public class VerifyServiceImpl implements VerifyService {
     }
 
     /**
-     * 生成重置token
+     * 使用密码学安全随机数生成密码重置 token
      */
     private String generateResetToken() {
-        return java.util.UUID.randomUUID().toString().replace("-", "");
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     /**
-     * 生成安全的随机密码
+     * 使用密码学安全随机数生成随机密码
      */
     private String generateSecurePassword() {
         String chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-        Random random = new Random();
-        StringBuilder password = new StringBuilder();
+        StringBuilder password = new StringBuilder(12);
 
         for (int i = 0; i < 12; i++) {
-            password.append(chars.charAt(random.nextInt(chars.length())));
+            password.append(chars.charAt(SECURE_RANDOM.nextInt(chars.length())));
         }
 
         return password.toString();

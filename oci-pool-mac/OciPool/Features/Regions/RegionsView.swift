@@ -256,43 +256,44 @@ struct RegionsView: View {
             .aspectRatio(2, contentMode: .fit)
 
             // Web 双层覆盖图例：已关联有货 · 已关联待货 · 官方有货未覆盖(空心圆) · 今日新增 · 未放货
-            HStack(spacing: 20) {
+            HStack(spacing: 14) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(AppTheme.sidebarActive)
                         .frame(width: 10, height: 10)
                         .shadow(color: AppTheme.sidebarActive, radius: 4)
-                    Text(L("我已关联 · 有放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75))
+                    Text(L("我已关联 · 有放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Circle()
                         .fill(AppTheme.info)
                         .frame(width: 8, height: 8)
                         .overlay(Circle().stroke(AppTheme.info.opacity(0.5), lineWidth: 2))
-                    Text(L("我已关联 · 待放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75))
+                    Text(L("我已关联 · 待放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Circle()
                         .fill(AppTheme.sidebarHover(dark))
                         .frame(width: 10, height: 10)
                         .overlay(Circle().stroke(AppTheme.cyan, lineWidth: 1.4))
-                    Text(L("有货未覆盖")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75))
+                    Text(L("有货未覆盖")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Circle()
                         .fill(AppTheme.orange)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().stroke(AppTheme.orange.opacity(0.25), lineWidth: 4))
-                    Text(L("今日新放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75))
+                    Text(L("今日新放货")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Circle().fill(RegionsTheme.muted(dark)).frame(width: 5, height: 5)
-                    Text(L("未放货区域")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75))
+                    Text(L("未放货区域")).font(.system(size: 11)).foregroundColor(RegionsTheme.text(dark).opacity(0.75)).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Text(L("点击上方胶囊过滤覆盖层 · 悬停或点击节点查看详情"))
                     .font(.system(size: 10.5))
                     .foregroundColor(RegionsTheme.muted(dark))
+                    .lineLimit(1)
             }
             .padding(.top, 12)
             .overlay(Rectangle().fill(RegionsTheme.border(dark)).frame(height: 1), alignment: .top)
@@ -315,6 +316,8 @@ struct RegionsView: View {
                 Button(action: { model.coverageFilter = item.filter }) {
                     Text(L(item.label))
                         .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundColor(active ? appearance.accent.accentFg(dark) : RegionsTheme.text(dark).opacity(0.86))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)

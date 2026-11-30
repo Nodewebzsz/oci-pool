@@ -329,6 +329,36 @@ struct TenantOracleUser: Decodable, Identifiable, Equatable {
     }
 }
 
+struct TenantOciUserApiKey: Decodable, Identifiable, Equatable {
+    var keyId: String = ""
+    var fingerprint: String = ""
+    var userId: String = ""
+    var lifecycleState: String = ""
+    var timeCreated: String = ""
+    var currentPanelKey: Bool = false
+    var deletable: Bool = true
+    var protectedReason: String = ""
+
+    var id: String { fingerprint.isEmpty ? keyId : fingerprint }
+
+    enum CodingKeys: String, CodingKey {
+        case keyId, fingerprint, userId, lifecycleState, timeCreated
+        case currentPanelKey, deletable, protectedReason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        keyId = (try? c.decode(String.self, forKey: .keyId)) ?? ""
+        fingerprint = (try? c.decode(String.self, forKey: .fingerprint)) ?? ""
+        userId = (try? c.decode(String.self, forKey: .userId)) ?? ""
+        lifecycleState = (try? c.decode(String.self, forKey: .lifecycleState)) ?? ""
+        timeCreated = (try? c.decode(String.self, forKey: .timeCreated)) ?? ""
+        currentPanelKey = (try? c.decode(Bool.self, forKey: .currentPanelKey)) ?? false
+        deletable = (try? c.decode(Bool.self, forKey: .deletable)) ?? !currentPanelKey
+        protectedReason = (try? c.decode(String.self, forKey: .protectedReason)) ?? ""
+    }
+}
+
 struct TenantOciGroup: Decodable, Identifiable, Equatable {
     var id: String = ""
     var name: String = ""

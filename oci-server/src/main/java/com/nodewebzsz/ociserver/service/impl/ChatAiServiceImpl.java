@@ -237,7 +237,6 @@ public class ChatAiServiceImpl implements ChatAiService {
         response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("Connection", "keep-alive");
-        response.setHeader("Access-Control-Allow-Origin", "*");
         PrintWriter writer = null;
         try {
             writer = response.getWriter();
@@ -610,7 +609,6 @@ public class ChatAiServiceImpl implements ChatAiService {
                 response.setCharacterEncoding("UTF-8");
                 response.setHeader("Cache-Control", "no-cache");
                 response.setHeader("Connection", "keep-alive");
-                response.setHeader("Access-Control-Allow-Origin", "*");
 
                 PrintWriter writer = response.getWriter();
 

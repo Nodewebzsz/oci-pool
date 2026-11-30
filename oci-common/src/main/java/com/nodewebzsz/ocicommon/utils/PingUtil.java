@@ -26,33 +26,79 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PingUtil {
 
+    // 仅允许合法的 IPv4 / IPv6 地址或主机名字符，且禁止以 '-' 开头防止参数注入
+    private static final Pattern VALID_PING_TARGET = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9.:_-]{0,252}$");
+
+    /**
+     * 校验 ping 目标是否为合法 IP 或主机名，拦截命令注入与参数注入载荷
+     */
+    public static boolean isValidPingTarget(String host) {
+        if (host == null) {
+            return false;
+        }
+        String trimmed = host.trim();
+        if (trimmed.isEmpty() || trimmed.contains("..")) {
+            return false;
+        }
+        return VALID_PING_TARGET.matcher(trimmed).matches();
+    }
+
+    /**
+     * 构造参数化的 ping 命令列表（避免经由 shell 解析或字符串拆分执行）
+     */
+    public static List<String> buildPingCommand(String host, int timeout, String osName) {
+        if (!isValidPingTarget(host)) {
+            throw new IllegalArgumentException("Invalid ping target");
+        }
+        int count = 5;
+        int safeTimeoutMs = Math.max(1000, timeout);
+        String trimmedHost = host.trim();
+        String os = osName == null ? "" : osName.toLowerCase();
+
+        List<String> command = new ArrayList<>();
+        command.add("ping");
+        if (os.contains("win")) {
+            command.add("-n");
+            command.add(String.valueOf(count));
+            command.add("-w");
+            command.add(String.valueOf(safeTimeoutMs));
+        } else {
+            command.add("-c");
+            command.add(String.valueOf(count));
+            command.add("-W");
+            command.add(String.valueOf(Math.max(1, safeTimeoutMs / 1000)));
+        }
+        command.add(trimmedHost);
+        return command;
+    }
+
     /**
      * 使用操作系统的 ping 命令检查目标 IP 地址是否可达
      *
      * @param ip 目标 IP 地址
      * @param timeout 超时时间，单位毫秒
-     * @return 如果 IP 可达返回 true，否则返回 false
+     * @return PingResult
      */
     public static PingResult ping(String ip, int timeout) {
-        int count = 5;
-        String os = System.getProperty("os.name").toLowerCase();
-        String command;
-
-        if (os.contains("win")) {
-            command = "ping -n " + count + " -w " + timeout + " " + ip;
-        } else {
-            command = "ping -c " + count + " -W " + (timeout / 1000) + " " + ip;
+        if (!isValidPingTarget(ip)) {
+            log.warn("拒绝非法的 ping 目标地址: {}", ip);
+            return new PingResult(ip, false, "Error: Invalid host", null);
         }
 
+        String os = System.getProperty("os.name", "").toLowerCase();
+        List<String> command = buildPingCommand(ip, timeout, os);
+
         try {
-            Process process = Runtime.getRuntime().exec(command);
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
 
-            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             StringBuilder output = new StringBuilder();
-            String line;
-
-            while ((line = reader.readLine()) != null) {
-                output.append(line).append("\n");
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line).append("\n");
+                }
             }
 
             int exitCode = process.waitFor();
@@ -76,6 +122,9 @@ public class PingUtil {
             return new PingResult(ip, reachable, outputStr, stats);
 
         } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             return new PingResult(ip, false, "Error: " + e.getMessage(), null);
         }
     }

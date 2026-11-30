@@ -23,14 +23,14 @@
 
 ## About This Project & Acknowledgments
 
-This project is a **secondary-development fork** based on the excellent open-source project **[doubleDimple/oci-start](https://github.com/doubleDimple/oci-start)**. While retaining the core capabilities of the original project, it brings a modern Web UI (React 18 SPA), native cross-platform desktop clients (macOS / Windows), enterprise-grade security hardening, and operational improvements.
+This project is a **secondary-development fork** based on the excellent open-source project **[doubleDimple/oci-start](https://github.com/doubleDimple/oci-start)**. While retaining the core capabilities of the original project, it brings a modern Web UI (React 18 SPA), native cross-platform desktop clients (macOS / Windows), deployment security controls, and operational improvements.
 
 ### 🙏 Tribute to the Original Author
 
 We would like to express our deepest gratitude and highest respect to the original author **[@doubleDimple](https://github.com/doubleDimple)** and all upstream contributors!
 
 - 🌟 **Outstanding Foundation**: The original project `oci-start` laid an incredible groundwork with its deep Oracle Cloud (OCI) API integration, robust SDK encapsulation, multi-tenant snatching algorithms, and extensive troubleshooting on cloud infrastructure automation.
-- 🤝 **Carrying Forward Open Source**: Without the author's selfless open-source spirit and visionary architecture, this project (OCI-Pool) would not have been possible. OCI-Pool aims to stand on the shoulders of giants, focusing on modern cross-platform experience, zero-exposure public security, and streamlined DevOps automation.
+- 🤝 **Carrying Forward Open Source**: Without the author's selfless open-source spirit and visionary architecture, this project (OCI-Pool) would not have been possible. OCI-Pool aims to stand on the shoulders of giants, focusing on modern cross-platform experience, public deployment security, and streamlined DevOps automation.
 - ⭐ **Support the Original Work**: If you find OCI-Pool helpful, **we strongly encourage you to visit the original repository first and star ⭐ the upstream project to honor the original creation!**
 
 > 💡 **Original Project**: <https://github.com/doubleDimple/oci-start>  
@@ -69,7 +69,7 @@ OCI-Pool delivers comprehensive Oracle Cloud (OCI) resource lifecycle management
 
 ### 2. 🖥️ Full Lifecycle Instance Operations
 - **Lifecycle Control**: Instant launch, start, stop, restart, terminate, and batch asynchronous status synchronization.
-- **Native VNC / CloudShell**: Integrated WebSocket dynamic port relay (`websockify`) to connect directly to the remote terminal without requiring a public IP.
+- **Native VNC / CloudShell**: Connect to the remote terminal through the panel’s fixed WebSocket endpoint without requiring a public IP on the instance.
 - **Disaster Recovery**: One-click system Rescue Mode with network boot support and offline disk inspection.
 - **Elastic Networking**: One-click secondary VNIC attachment, IPv4 / IPv6 dual-stack switching, and built-in IP quality detection (fraud score, streaming unlock, purity) with auto-replacement.
 - **VPS Network Probes**: Configure ICMP, TCP, and HTTP probe tasks for instances, collect ongoing samples, and view seven-day trends in the Web and Mac clients.
@@ -85,8 +85,8 @@ OCI-Pool delivers comprehensive Oracle Cloud (OCI) resource lifecycle management
 - **Custom OCI Account Permissions**: Choose permissions for dedicated accounts in the Web and Mac clients, with optional scopes for password-reset users and managed user groups.
 - **Password Policies**: View all policies, strength, priority, and editability in one dialog, and manage password expiry policies.
 
-### 4. 🛡️ Enterprise Security & Privacy
-- **100% Localized Storage**: Tenant private keys and credentials are encrypted in the local H2 database — **never uploaded to external servers**.
+### 4. 🛡️ Data Storage & Account Security
+- **Self-hosted tenant credentials**. The backend stores API private keys as PEM files and saves tenant configuration and key paths in H2. The Web and Mac Remote clients send imported keys to their configured backend. The default storage has no application-level encryption at rest.
 - **Adaptive Multi-Factor Authentication (MFA)**: Supports Google Authenticator (TOTP 6-digit codes) and adaptive 2FA message verification (Telegram, DingTalk, Bark).
 - **Proxy Pool Protection**: Dedicated Web and Mac workbenches for HTTP / SOCKS5 nodes, latency and health checks, and tenant bindings. Bound OCI SDK requests use the proxy and do not silently fall back to direct access when it fails.
 - **Login and IP Ban Controls**: Resolve real client IPs, guard against repeated login failures, review ban records, and manually ban or unban IPs. Sensitive exports use eight-character alphanumeric verification codes with limits on repeated failures.
@@ -132,14 +132,14 @@ Several deployment methods are available — pick whichever suits your environme
 
 ### Option 1: Docker Compose (Recommended)
 
-The in-repo `deploy/` installer builds the backend image and starts Redis and the app for you.
+Run the installer from the repository’s `deploy/` directory to start Redis, the app and the Nginx entry point.
 
 ```bash
 cd deploy
 ./install.sh
 ```
 
-Once running, open `http://your-ip:9856` and register an admin account. The default port is `9856`; override it with an environment variable:
+The installer generates the initial admin credentials for a fresh database. Compose binds ports `9857` and `9856` to loopback by default. Sign in on the deployment host at `http://127.0.0.1:9857` to verify the administrator before opening the [HTTPS entry point](#nginx-reverse-proxy). To change the backend port, set `OCI_PORT`.
 
 ```bash
 OCI_PORT=9860 ./install.sh
@@ -147,13 +147,14 @@ OCI_PORT=9860 ./install.sh
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OCI_PORT` | `9856` | Backend application port |
-| `OCI_WEB_PORT` | `9857` | Nginx unified entry port (browser access) |
+| `OCI_PORT` | `9856` | Backend application host port |
+| `OCI_PORT_BIND` | `127.0.0.1` | Backend bind address |
+| `OCI_WEB_PORT` | `9857` | Nginx entry host port |
+| `OCI_WEB_PORT_BIND` | `127.0.0.1` | Nginx entry bind address. For a separate TLS proxy, use the intended interface IP reachable by that proxy |
 | `MODERN_UI_ENABLED` | `true` | Enable React Modern UI |
-| `DB_PASSWORD` | Auto-generated (24 chars) | **Critical Security**: H2 local database password protecting tenant API private keys |
+| `DB_PASSWORD` | Auto-generated (24 chars) | H2 login password. Keep the existing value when upgrading |
 
-> 🔒 **Security Notice (DB_PASSWORD)**:
-> OCI-Pool stores API credentials locally in an H2 database and never uploads them. Fresh installations via `install.sh` automatically generate a strong 24-character alphanumeric password in `.env`. If deploying manually, **it is strongly recommended to set a high-strength password** to prevent offline database dumps if the VPS host is compromised.
+For manual Compose deployments, create `.env` from `.env.example` and keep it at mode `0600`. Set a random `ADMIN_PASSWORD` or register the first administrator through the loopback entry point, then verify sign-in before exposing the panel.
 
 Container operations:
 
@@ -168,12 +169,16 @@ docker compose down       # Stop
 ./uninstall.sh --purge    # Full purge (also removes .env)
 ```
 
+Before upgrading an existing Docker deployment, back up its data and schedule the probe migration. See the [Public deployment and security upgrade guide](./docs/public-deployment-upgrade.md#public-deployment-and-security-upgrade) for the upgrade order, verification, and recovery.
+
 ### Option 2: Manual Build (JDK 17 + Maven 3.9 + Redis)
 
 ```bash
 mvn -pl oci-server -am package -DskipTests
-java -jar oci-server/target/oci-pool-release.jar
+java -jar oci-server/target/oci-pool-release.jar --server.address=127.0.0.1
 ```
+
+Use the loopback entry point to initialize and verify the administrator before exposing a manual JAR deployment through a proxy. The single-host installer (`./oci-pool.sh start`) defaults to `OCI_PORT_BIND=127.0.0.1`.
 
 ---
 
@@ -181,29 +186,27 @@ java -jar oci-server/target/oci-pool-release.jar
 
 ### Basic
 
-The default port is `9856`. To change it:
+The default backend port is `9856`. To change it:
 
 ```yaml
 server:
   port: 9856
 ```
 
+### Environment Variables
+
+Set these in the deployment `.env` for Docker Compose or export them when launching the standalone JAR.
+
+| Variable | Description |
+| --- | --- |
+| `DB_PASSWORD` | H2 login password. Keep the value that belongs to the database during an upgrade or restore |
+| `PANEL_COOKIE_SECURE` | Set to `true` for an HTTPS entry point. Use the default `false` for local HTTP |
+| `PANEL_ALLOWED_ORIGINS` | Empty by default. Comma-separated exact HTTP(S) origins, including any nondefault port, such as `https://panel.example.com,https://admin.example.com:8443` |
+| `CLIENT_IP_TRUSTED_PROXIES` | Comma-separated proxy IPs or CIDRs whose forwarding headers the backend can trust |
+
 ### Nginx Reverse Proxy
 
-To expose the dashboard via a domain, Nginx must forward WebSocket traffic (used by the VNC console):
-
-```nginx
-location ~ ^/websockify/(\d+)$ {
-    proxy_pass http://your-backend-ip:$1;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_read_timeout 86400;
-}
-```
+Use HTTPS for the public entry point. Preserve the original `Host` header, including its port, and forward regular requests, `/ws/` and the exact `/log/ws` path to the same fixed upstream. Log only the path and required metadata for `/ws/vnc` at every proxy so its one-time ticket stays out of access logs. Remove the old `/websockify/{port}` forwarding rule. See the [Public deployment and security upgrade guide](./docs/public-deployment-upgrade.md#public-deployment-and-security-upgrade) for an Nginx example, trusted proxy configuration, and probe migration.
 
 #### FAQ: Boot Logs stuck on "Connecting..." in Remote mode
 
@@ -221,8 +224,6 @@ location ~ ^/websockify/(\d+)$ {
        ```
        *(Note: Websockets Support already injects `proxy_http_version 1.1`. Do not duplicate it here to avoid syntax conflict)*.
   * **Standard Nginx**: Add the above 5 `proxy_buffering off;` directives into `location /` or `location /system/streamLogs`.
-
-> When upgrading from older versions, remove the `security` block entirely. All other configuration entries can be kept as-is.
 
 #### FAQ: Forgot Admin Password / Reinstall shows `[Retained existing database password]`
 

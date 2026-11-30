@@ -5104,6 +5104,11 @@ function useUserManageModal() {
       formMode: 'closed',                        // closed | add (真实后端仅支持新增)
       editingId: null,
       form: { username: '', email: '', password: '', groupId: '' },
+      apiKeysUser: null,
+      apiKeys: [],
+      apiKeysLoading: false,
+      apiKeysError: '',
+      revokingFingerprint: '',
     };
 
     const fmtDate = (v) => {
@@ -5149,6 +5154,72 @@ function useUserManageModal() {
         state.users = [];
       }
       state.loading = false; render();
+    };
+
+    const loadUserApiKeys = async (user) => {
+      if (!user) return;
+      state.apiKeysUser = user;
+      state.apiKeysLoading = true;
+      state.apiKeysError = '';
+      render();
+      try {
+        const url = '/tenants/oracle-users/api-keys?tenantId='
+          + encodeURIComponent(getTenantDbId(tenant))
+          + '&userId=' + encodeURIComponent(user.id);
+        const r = await window.ociApi.request(url);
+        if (r && r.success === false) {
+          throw new Error(r.message || tr('tenantApiKey.loadError'));
+        }
+        state.apiKeys = Array.isArray(r?.data) ? r.data : [];
+      } catch (e) {
+        state.apiKeys = [];
+        state.apiKeysError = (e && (e.message || String(e))) || tr('tenantApiKey.loadError');
+      }
+      state.apiKeysLoading = false;
+      render();
+    };
+
+    const revokeUserApiKey = (user, keyItem) => {
+      if (!user || !keyItem || !keyItem.deletable) return;
+      shell.openConfirm({
+        title: tr('tenantApiKey.revokeConfirmTitle').replace('{0}', user.username),
+        body: (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>{tr('tenantApiKey.revokeConfirmBody').replace('{0}', user.username)}</div>
+            <div className="mono" style={{
+              padding: '6px 10px', borderRadius: 6, background: 'var(--bg-2)',
+              border: '1px solid var(--border)', fontSize: 11, wordBreak: 'break-all',
+            }}>{keyItem.fingerprint}</div>
+          </div>
+        ),
+        danger: true,
+        confirmLabel: tr('tenantApiKey.confirmRevoke'),
+        onConfirm: async () => {
+          state.revokingFingerprint = keyItem.fingerprint;
+          render();
+          try {
+            const r = await window.ociApi.request('/tenants/oracle-users/api-keys/delete', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                tenantId: String(getTenantDbId(tenant)),
+                userId: user.id,
+                fingerprint: keyItem.fingerprint,
+              }),
+            });
+            if (r && r.success === false) {
+              throw new Error(r.message || tr('tenantApiKey.revokeError').replace('{0}', ''));
+            }
+            shell.showToast(tr('tenantApiKey.revokeOk'), { kind: 'success' });
+            await loadUserApiKeys(user);
+          } catch (e) {
+            shell.showToast(tr('tenantApiKey.revokeError').replace('{0}', (e && (e.message || e)) || tr('tenant.netError')), { kind: 'error' });
+          } finally {
+            state.revokingFingerprint = '';
+            render();
+          }
+        },
+      });
     };
 
     const loadGroups = async () => {
@@ -5486,7 +5557,7 @@ function useUserManageModal() {
                             </td>
                             <td style={{ padding: '8px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
                               {(() => {
-                                const hasActions = Boolean(u.canManage || u.canResetPassword || u.canDelete);
+                                const hasActions = true;
                                 const isOpen = state.menuFor === u.id;
                                 return (
                                   <button type="button"
@@ -5504,11 +5575,10 @@ function useUserManageModal() {
                                       background: isOpen ? 'var(--accent)' : 'var(--bg-2)',
                                       border: '1px solid ' + (isOpen ? 'var(--accent)' : 'var(--border)'),
                                       color: isOpen ? 'var(--accent-fg)' : 'var(--fg-1)',
-                                      cursor: hasActions ? 'pointer' : 'not-allowed',
-                                      opacity: hasActions ? 1 : 0.4,
+                                      cursor: 'pointer',
                                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                     }}
-                                    title={hasActions ? tr('tenant.2b6bc0') : '当前凭据无权操作该用户'}
+                                    title={tr('tenant.2b6bc0')}
                                   ><Icon name="more-horizontal" size={13} /></button>
                                 );
                               })()}
@@ -5520,11 +5590,116 @@ function useUserManageModal() {
                   </table>
                 </div>
 
-                {/* 行操作菜单 · 按当前凭据权限展示 启用禁用 / 重置密码 / 删除用户 */}
+                {/* OCI IAM 用户 API 密钥查看与一键吊销面板 */}
+                {state.apiKeysUser && (
+                  <div style={{
+                    marginTop: 12,
+                    padding: 14,
+                    background: 'var(--bg-2)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 8,
+                    flexShrink: 0,
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                      <Icon name="shield" size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                        {tr('tenantApiKey.panelTitle').replace('{0}', state.apiKeysUser.username)}
+                      </span>
+                      <span className="mono" title={state.apiKeysUser.id} style={{
+                        fontSize: 10.5, color: 'var(--fg-3)', flex: 1, minWidth: 0,
+                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                      }}>
+                        {state.apiKeysUser.id}
+                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        <Button size="sm" variant="ghost" icon="refresh-cw"
+                          disabled={state.apiKeysLoading}
+                          onClick={() => loadUserApiKeys(state.apiKeysUser)}
+                        >{tr('tenantApiKey.refresh')}</Button>
+                        <Button size="sm" variant="ghost" icon="x"
+                          onClick={() => { state.apiKeysUser = null; state.apiKeys = []; state.apiKeysError = ''; render(); }}
+                        >{tr('tenantApiKey.collapse')}</Button>
+                      </div>
+                    </div>
+
+                    {state.apiKeysLoading ? (
+                      <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-2)' }}>
+                        {tr('tenantApiKey.loading')}
+                      </div>
+                    ) : state.apiKeysError ? (
+                      <div style={{
+                        padding: '10px 12px', borderRadius: 6,
+                        background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12,
+                      }}>{state.apiKeysError}</div>
+                    ) : state.apiKeys.length === 0 ? (
+                      <div style={{ padding: '14px 0', textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>
+                        {tr('tenantApiKey.empty')}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflowY: 'auto' }}>
+                        {state.apiKeys.map((k) => {
+                          const isCurrent = Boolean(k.currentPanelKey);
+                          const isRevoking = state.revokingFingerprint === k.fingerprint;
+                          const stateUpper = String(k.lifecycleState || '').toUpperCase();
+                          const stateColor = stateUpper === 'ACTIVE'
+                            ? { bg: 'var(--accent-soft)', color: 'var(--accent)' }
+                            : { bg: 'var(--bg-3)', color: 'var(--fg-2)' };
+                          const protectedHint = isCurrent ? tr('tenantApiKey.protectedCurrent') : k.protectedReason;
+                          return (
+                            <div key={k.fingerprint || k.keyId} style={{
+                              display: 'flex', alignItems: 'center', gap: 10,
+                              padding: '9px 12px', borderRadius: 6,
+                              background: 'var(--bg-1)',
+                              border: '1px solid ' + (isCurrent ? 'var(--accent)' : 'var(--border)'),
+                            }}>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--fg-0)', fontWeight: 500, wordBreak: 'break-all' }}>
+                                    {k.fingerprint}
+                                  </span>
+                                  <span style={{
+                                    padding: '1px 6px', borderRadius: 3, fontSize: 10.5, fontWeight: 600,
+                                    background: stateColor.bg, color: stateColor.color,
+                                  }}>{stateUpper || 'UNKNOWN'}</span>
+                                  {isCurrent && (
+                                    <span style={{
+                                      padding: '1px 7px', borderRadius: 3, fontSize: 10.5, fontWeight: 600,
+                                      background: 'var(--accent)', color: 'var(--accent-fg)',
+                                    }}>{tr('tenantApiKey.currentPanelBadge')}</span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 3 }}>
+                                  {tr('tenantApiKey.createdAt')} <span className="mono">{k.timeCreated || '-'}</span>
+                                  {protectedHint && (
+                                    <span style={{ marginLeft: 10, color: 'var(--orange)' }}>{protectedHint}</span>
+                                  )}
+                                </div>
+                              </div>
+                              <Button size="sm" variant="ghost" icon="copy"
+                                onClick={() => {
+                                  if (navigator.clipboard) navigator.clipboard.writeText(k.fingerprint || '');
+                                  shell.showToast(tr('tenantApiKey.copied'), { kind: 'success' });
+                                }}
+                              >{tr('tenantApiKey.copy')}</Button>
+                              <Button size="sm" variant="danger" icon="trash-2"
+                                disabled={!k.deletable || isRevoking}
+                                title={protectedHint || tr('tenantApiKey.revokeTooltip')}
+                                onClick={() => revokeUserApiKey(state.apiKeysUser, k)}
+                              >{isRevoking ? tr('tenantApiKey.revoking') : tr('tenantApiKey.revoke')}</Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 行操作菜单 · 按当前凭据权限展示 API 密钥 / 启用禁用 / 重置密码 / 删除用户 */}
                 {state.menuFor && state.menuAnchor && (() => {
                   const u = state.users.find(x => x.id === state.menuFor);
                   if (!u) return null;
                   const actionItems = [
+                    { id: 'api-keys', label: tr('tenantApiKey.menuLabel'), icon: 'shield', color: 'var(--accent)' },
                     ...(u.canManage ? [{
                       id: 'toggle-state',
                       label: u.domainActive === false ? '启用用户' : '禁用用户',
@@ -5554,7 +5729,9 @@ function useUserManageModal() {
                       items={actionItems}
                       onClose={() => { state.menuFor = null; state.menuAnchor = null; render(); }}
                       onAction={(id) => {
-                        if (id === 'toggle-state') {
+                        if (id === 'api-keys') {
+                          loadUserApiKeys(u);
+                        } else if (id === 'toggle-state') {
                           const targetActive = u.domainActive === false;
                           const actionText = targetActive ? '启用' : '禁用';
                           shell.openConfirm({

@@ -595,7 +595,7 @@ function AboutVersionPanel({ initialInfo = null }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
         {[
           { href: 'https://github.com/Nodewebzsz/oci-pool', label: '开源仓库', icon: 'code' },
-          { href: 'https://t.me/+M7XhteVCMMU5ZDhh', label: 'Telegram', icon: 'send' },
+          { href: 'https://t.me/xcwebThree', label: 'Telegram', icon: 'send' },
           { href: 'https://github.com/Nodewebzsz/oci-pool/releases', label: '更新日志', icon: 'file-text' },
         ].map((item) => (
           <a

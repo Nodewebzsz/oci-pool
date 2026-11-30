@@ -1,6 +1,7 @@
 package com.nodewebzsz.ociserver.config;
 
 import cn.dev33.satoken.SaManager;
+import cn.dev33.satoken.config.SaCookieConfig;
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.spring.SaTokenContextForSpring;
 import cn.dev33.satoken.stp.StpUtil;
@@ -10,6 +11,7 @@ import com.nodewebzsz.ociserver.controller.ModernUiController;
 import com.nodewebzsz.ociserver.service.impl.system.SystemConfigService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +43,21 @@ public class SaTokenConfig implements WebMvcConfigurer {
     @PostConstruct
     public void initSaTokenContext() {
         SaManager.setSaTokenContext(new SaTokenContextForSpring());
+    }
+
+    @Bean
+    ApplicationRunner sessionCookieAttributes(cn.dev33.satoken.config.SaTokenConfig config) {
+        return args -> {
+            applySessionCookie(config);
+            applySessionCookie(SaManager.getConfig());
+        };
+    }
+
+    private static void applySessionCookie(cn.dev33.satoken.config.SaTokenConfig config) {
+        SaCookieConfig cookie = config.getCookie();
+        cookie.setHttpOnly(Boolean.TRUE);
+        cookie.setSameSite("Lax");
+        cookie.setSecure(Boolean.parseBoolean(System.getenv("PANEL_COOKIE_SECURE")));
     }
 
     @Bean
@@ -86,6 +103,9 @@ public class SaTokenConfig implements WebMvcConfigurer {
         })
                 .addPathPatterns("/**")
                 .excludePathPatterns(
+                        // These upgrade endpoints authenticate in their handshake interceptors.
+                        "/ws/aiChat", "/ws/console", "/log/ws", "/ws/monitor",
+                        "/ws/rescue", "/ws/ssh", "/ws/vnc",
                         "/login",
                         "/register",
                         "/forgot-password",

@@ -20,6 +20,20 @@ final class SecuritySettingsViewModel: ObservableObject {
     @Published var channelNotifyEnabled = false
     @Published var isMfaSheetPresented = false
 
+    // Telegram Private Login Recovery (/unlock_login)
+    @Published var telegramRecovery = TelegramRecoveryStatus()
+    @Published private(set) var telegramRecoveryLoading = false
+    @Published private(set) var revealedRecoveryCode: String?
+    @Published private(set) var revealedRecoveryDelivered = false
+
+    // Stealth IP Whitelist
+    @Published var ipWhitelist = IpWhitelistSnapshot()
+    @Published var whitelistNewCidr: String = ""
+    @Published var whitelistNewRemark: String = ""
+    @Published var showWhitelistBlockedLogs: Bool = false
+    @Published private(set) var ipWhitelistLoading = false
+    @Published private(set) var ipWhitelistError: String?
+
     // IP Ban Management (P0)
     @Published private(set) var ipBans: [IpBanRecord] = []
     @Published private(set) var ipBanTotal: Int = 0
@@ -58,6 +72,8 @@ final class SecuritySettingsViewModel: ObservableObject {
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
+        await loadTelegramRecovery()
+        await loadIpWhitelist()
         await loadIpBans(page: ipBanPage)
     }
 
@@ -507,5 +523,158 @@ final class SecuritySettingsViewModel: ObservableObject {
         } catch {
             ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
         }
+    }
+
+    // MARK: - Stealth IP Whitelist
+
+    func loadIpWhitelist() async {
+        ipWhitelistLoading = true
+        ipWhitelistError = nil
+        defer { ipWhitelistLoading = false }
+        do {
+            ipWhitelist = try await service.fetchIpWhitelist()
+        } catch {
+            ipWhitelistError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func saveIpWhitelistToggle() {
+        Task { await performSaveIpWhitelist(entries: ipWhitelist.entries, successMsg: ipWhitelist.enabled ? "隐身白名单已启用并生效" : "白名单配置已保存") }
+    }
+
+    func addWhitelistEntry() {
+        let cidr = whitelistNewCidr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cidr.isEmpty else {
+            ToastCenter.shared.error("请输入要放行的 IP 或 CIDR")
+            return
+        }
+        if ipWhitelist.entries.contains(where: { $0.cidr.lowercased() == cidr.lowercased() }) {
+            ToastCenter.shared.warn("该 IP / CIDR 已存在于白名单中")
+            return
+        }
+        let remark = whitelistNewRemark.trimmingCharacters(in: .whitespacesAndNewlines)
+        var nextEntries = ipWhitelist.entries
+        nextEntries.append(IpWhitelistEntry(cidr: cidr, remark: remark, createdAt: ""))
+        Task {
+            let ok = await performSaveIpWhitelist(entries: nextEntries, successMsg: "已添加白名单规则")
+            if ok {
+                whitelistNewCidr = ""
+                whitelistNewRemark = ""
+            }
+        }
+    }
+
+    func removeWhitelistEntry(_ entry: IpWhitelistEntry) {
+        let message = ipWhitelist.enabled
+            ? "当前白名单处于启用状态，移除「\(entry.cidr)」后对应来源将被静默拦截（系统仍会保护当前访问 IP 防止误锁）。确认移除？"
+            : "确认从白名单移除「\(entry.cidr)」？"
+        guard AppAlert.confirm(title: "移除白名单规则", message: message, confirmTitle: "移除") else { return }
+        let nextEntries = ipWhitelist.entries.filter { $0.cidr != entry.cidr }
+        Task {
+            _ = await performSaveIpWhitelist(entries: nextEntries, successMsg: "已移除白名单规则")
+        }
+    }
+
+    func addCurrentIpToWhitelist() {
+        Task {
+            savingKey = "whitelistAddCurrent"
+            defer { savingKey = nil }
+            do {
+                ipWhitelist = try await service.addCurrentIpToWhitelist()
+                ToastCenter.shared.success("已将当前 IP 加入白名单")
+            } catch {
+                ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    func clearWhitelistLogs() {
+        Task {
+            do {
+                ipWhitelist = try await service.clearIpWhitelistLogs()
+                ToastCenter.shared.success("拦截记录已清空")
+            } catch {
+                ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    @discardableResult
+    private func performSaveIpWhitelist(entries: [IpWhitelistEntry], successMsg: String) async -> Bool {
+        savingKey = "whitelistSave"
+        defer { savingKey = nil }
+        do {
+            ipWhitelist = try await service.saveIpWhitelist(
+                enabled: ipWhitelist.enabled,
+                allowLoopback: ipWhitelist.allowLoopback,
+                entries: entries
+            )
+            ToastCenter.shared.success(successMsg)
+            return true
+        } catch {
+            ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+            return false
+        }
+    }
+
+    // MARK: - Telegram Private Login Recovery (/unlock_login)
+
+    func loadTelegramRecovery() async {
+        telegramRecoveryLoading = true
+        defer { telegramRecoveryLoading = false }
+        do {
+            telegramRecovery = try await service.fetchTelegramRecoveryStatus()
+        } catch {
+            // 静默回退，避免未升级后端阻塞页面加载
+        }
+    }
+
+    func rotateTelegramRecovery() {
+        Task {
+            savingKey = "tgRecoveryRotate"
+            defer { savingKey = nil }
+            do {
+                let res = try await service.rotateTelegramRecoveryCode(sendToTelegram: true)
+                telegramRecovery = res.status
+                revealedRecoveryCode = res.recoveryCode
+                revealedRecoveryDelivered = res.telegramDelivered
+                ToastCenter.shared.success(L("已生成新的一次性恢复码"))
+            } catch {
+                ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    func revokeTelegramRecovery() {
+        guard AppAlert.confirm(
+            title: L("作废登录恢复码"),
+            message: L("确认立即作废当前已签发的一次性恢复码？作废后需重新生成（或等待锁定自动下发）方可使用 /unlock_login。"),
+            confirmTitle: L("确认作废"),
+            style: .critical
+        ) else { return }
+        Task {
+            savingKey = "tgRecoveryRevoke"
+            defer { savingKey = nil }
+            do {
+                telegramRecovery = try await service.revokeTelegramRecoveryCode()
+                revealedRecoveryCode = nil
+                revealedRecoveryDelivered = false
+                ToastCenter.shared.success(L("已作废当前恢复码"))
+            } catch {
+                ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    func copyRevealedRecoveryCode() {
+        guard let code = revealedRecoveryCode, !code.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        ToastCenter.shared.success(L("已复制恢复码"))
+    }
+
+    func dismissRevealedRecoveryCode() {
+        revealedRecoveryCode = nil
+        revealedRecoveryDelivered = false
     }
 }

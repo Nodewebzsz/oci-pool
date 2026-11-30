@@ -25,9 +25,10 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.nodewebzsz.ociserver.utils.DesktopUtils.isMobileRequest;
@@ -51,9 +52,12 @@ public class GithubLoginController extends BaseController {
 
     @Resource
     private LoginUserService loginUserService;
+    private static final int MAX_STATE_CACHE_SIZE = 1024;
+    private static final long STATE_TTL_MS = 5 * 60 * 1000L;
     private static final Map<String, StateInfo> STATE_CACHE = new ConcurrentHashMap<>();
+    private final SecureRandom secureRandom = new SecureRandom();
 
-    private static class StateInfo {
+    static final class StateInfo {
         final long expireTime;
         final boolean rememberMe;
 
@@ -61,6 +65,32 @@ public class GithubLoginController extends BaseController {
             this.expireTime = expireTime;
             this.rememberMe = rememberMe;
         }
+    }
+
+    String issueState(boolean rememberMe) {
+        cleanExpiredStates();
+        if (STATE_CACHE.size() >= MAX_STATE_CACHE_SIZE) {
+            STATE_CACHE.clear();
+        }
+        byte[] bytes = new byte[32];
+        secureRandom.nextBytes(bytes);
+        String state = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        STATE_CACHE.put(state, new StateInfo(System.currentTimeMillis() + STATE_TTL_MS, rememberMe));
+        return state;
+    }
+
+    /**
+     * 原子消费 GitHub OAuth state，防止并发重放
+     */
+    StateInfo consumeState(String state) {
+        if (StringUtils.isBlank(state)) {
+            return null;
+        }
+        StateInfo stateInfo = STATE_CACHE.remove(state);
+        if (stateInfo == null || System.currentTimeMillis() > stateInfo.expireTime) {
+            return null;
+        }
+        return stateInfo;
     }
 
     private static boolean parseRememberMe(String value) {
@@ -83,9 +113,7 @@ public class GithubLoginController extends BaseController {
                 return ResponseEntity.badRequest().body("GitHub登录未启用");
             }
             boolean isRememberMe = parseRememberMe(rememberMe);
-            String state = UUID.randomUUID().toString();
-            STATE_CACHE.put(state, new StateInfo(System.currentTimeMillis() + 5 * 60 * 1000, isRememberMe));
-            cleanExpiredStates();
+            String state = issueState(isRememberMe);
             log.info("Generated GitHub login state, rememberMe={}", isRememberMe);
             String url = String.format(
                     "https://github.com/login/oauth/authorize?client_id=%s&redirect_uri=%s&scope=read:user&state=%s",
@@ -111,14 +139,11 @@ public class GithubLoginController extends BaseController {
                                HttpServletRequest request,
                                HttpServletResponse response) throws IOException {
         try {
-            log.info("Receiving GitHub callback. Code len: {}, State: {}", code.length(), state);
-            StateInfo stateInfo = STATE_CACHE.remove(state);
+            log.info("Receiving GitHub callback. Code len: {}", code.length());
+            StateInfo stateInfo = consumeState(state);
             if (stateInfo == null) {
-                log.warn("非法登录请求：State 不存在或已被使用. State: {}", state);
+                log.warn("非法登录请求：GitHub OAuth State 无效、已过期或已被消费");
                 throw new RuntimeException("请求无效或页面已过期，请刷新后重试");
-            }
-            if (System.currentTimeMillis() > stateInfo.expireTime) {
-                throw new RuntimeException("登录请求已超时，请重新登录");
             }
 
             GithubConfig config = systemConfigService.getGithubConfig();

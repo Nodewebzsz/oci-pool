@@ -22,7 +22,6 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static com.nodewebzsz.ocicommon.utils.IpUtils.getPublicIp2;
 
@@ -43,25 +42,37 @@ public class MonitorCoreService {
     @Resource
     private Environment environment;
 
-    private final Map<String, Date> HEARTBEAT_BUFFER = new ConcurrentHashMap<>();
-
-    private final Map<String, Long> ALERT_COOLDOWN = new ConcurrentHashMap<>();
-
-    public String generateInstallScript(String token, int interval) {
-        return generateResourceScript(token, interval, getPublicServerUrl());
+    public String generateInstallScript(String instanceId, String resourceCredential, int interval) {
+        return generateResourceScript(instanceId, resourceCredential, interval, getPublicServerUrl());
     }
 
-    /** Anonymous resource-script download never issues or embeds network credentials. */
-    private String generateResourceScript(String token, int interval, String serverUrl) {
-        if (token == null || token.length() > 4096 || interval < 1 || interval > 3600) {
+    public Map<String, String> legacyConfig(String instanceId, String resourceCredential) {
+        Map<String, String> config = new LinkedHashMap<>();
+        config.put("serverId", instanceId);
+        config.put("reportUrl", getPublicServerUrl() + "/api/metrics/reportMetrics");
+        config.put("credential", resourceCredential);
+        return config;
+    }
+
+    private String generateResourceScript(String instanceId, String credential, int interval, String serverUrl) {
+        if (instanceId == null || instanceId.isEmpty() || !credential.matches("[A-Za-z0-9_-]{43}")
+                || interval < 1 || interval > 3600) {
             throw new IllegalArgumentException("监控脚本参数无效");
         }
         try {
-            String content = readScript("scripts/monitor_agent.sh");
-            String reportUrl = serverUrl + "/api/monitor/report";
-            return content.replace("{{SERVER_URL}}", shellQuote(reportUrl))
-                    .replace("{{TOKEN}}", shellQuote(token))
-                    .replace("{{INTERVAL}}", String.valueOf(interval));
+            String payload = Base64.getEncoder().encodeToString(
+                    readScript("scripts/monitor_agent.sh").getBytes(StandardCharsets.UTF_8));
+            String config = "SERVER_URL=" + shellQuote(serverUrl + "/api/monitor/report") + "\n"
+                    + "INSTANCE_ID=" + shellQuote(instanceId) + "\n"
+                    + "REPORT_CREDENTIAL=" + shellQuote(credential) + "\n"
+                    + "INTERVAL=" + interval + "\n";
+            return "#!/bin/bash\nset -eu\numask 077\n"
+                    + "[ \"$(id -u)\" -eq 0 ] || { echo 'Run the installer as root.' >&2; exit 1; }\n"
+                    + "WORK_DIR=$(mktemp -d /tmp/vps-resource-install.XXXXXX)\n"
+                    + "trap 'rm -rf -- \"$WORK_DIR\"' EXIT\n"
+                    + "printf %s " + shellQuote(payload) + " | base64 -d > \"$WORK_DIR/agent.sh\"\n"
+                    + "printf %s " + shellQuote(config) + " > \"$WORK_DIR/monitor.conf\"\n"
+                    + "bash \"$WORK_DIR/agent.sh\" install \"$WORK_DIR/monitor.conf\"\n";
         } catch (Exception e) {
             log.error("生成监控脚本失败", e);
             throw new IllegalStateException("生成监控脚本失败，请检查后端日志", e);
@@ -69,18 +80,18 @@ public class MonitorCoreService {
     }
 
     /** Only the authenticated install service supplies the one-time random credential. */
-    public String generateNetworkInstallScript(String instanceToken, String credential, int interval) {
-        if (credential == null || !credential.matches("[A-Za-z0-9_-]{32,256}")) {
+    public String generateNetworkInstallScript(String instanceId, String resourceCredential, String networkCredential, int interval) {
+        if (networkCredential == null || !networkCredential.matches("[A-Za-z0-9_-]{32,256}")) {
             throw new IllegalArgumentException("网络探针凭据无效");
         }
         try {
             String serverUrl = getPublicServerUrl();
             Map<String, Object> config = new LinkedHashMap<>();
             config.put("serverUrl", serverUrl);
-            config.put("credential", credential);
+            config.put("credential", networkCredential);
             Map<String, String> bundle = new LinkedHashMap<>();
             bundle.put("monitor.sh", Base64.getEncoder().encodeToString(
-                    generateResourceScript(instanceToken, interval, serverUrl).getBytes(StandardCharsets.UTF_8)));
+                    generateResourceScript(instanceId, resourceCredential, interval, serverUrl).getBytes(StandardCharsets.UTF_8)));
             bundle.put("network_probe.py", Base64.getEncoder().encodeToString(
                     readScript("scripts/network_probe.py").getBytes(StandardCharsets.UTF_8)));
             bundle.put("config.json", Base64.getEncoder().encodeToString(
@@ -112,10 +123,9 @@ public class MonitorCoreService {
                     "[Service]\nType=notify\nNotifyAccess=main\nExecStart=/usr/bin/env python3 /usr/local/bin/vps-network-agent.py /etc/vps-network-agent/config.json\n" +
                     "Restart=on-failure\nRestartSec=10\nTimeoutStartSec=15\nTimeoutStopSec=15\nKillMode=control-group\nUMask=0077\nUser=root\n\n" +
                     "[Install]\nWantedBy=multi-user.target\nVPS_NETWORK_SERVICE\n" +
-                    "bash \"$VPS_INSTALL_DIR/monitor.sh\" install\n" +
                     "systemctl daemon-reload\nsystemctl enable vps-network-agent.service\nsystemctl restart vps-network-agent.service\n" +
-                    "systemctl is-enabled --quiet vps-agent.service\nsystemctl is-active --quiet vps-agent.service\n" +
                     "systemctl is-enabled --quiet vps-network-agent.service\nsystemctl is-active --quiet vps-network-agent.service\n" +
+                    "bash \"$VPS_INSTALL_DIR/monitor.sh\"\n" +
                     "echo '资源与网络探针已启动，请等待真实数据上报。'\n";
         } catch (Exception e) {
             log.error("生成网络探针安装包失败: {}", e.getClass().getSimpleName());
@@ -161,15 +171,11 @@ public class MonitorCoreService {
     public ApiResponse processReportData(MonitorReportDTO reportDto) {
         MonitorAlert monitorAlert = null;
         try {
-            String instanceId = reportDto.getToken();
-            HEARTBEAT_BUFFER.put(instanceId, new Date());
             log.debug("收到上报: Host={}, CPU={}%, MemUsed={}MB",
                     reportDto.getHost().getName(),
                     reportDto.getCpu().getUsage(),
                     reportDto.getMemory().getUsed());
             monitorAlert = checkResourceThresholds(reportDto);
-        } catch (NumberFormatException e) {
-            log.error("上报 Token 格式错误，非数字 ID: {}", reportDto.getToken());
         } catch (Exception e) {
             log.error("处理监控数据异常", e);
         }
@@ -193,33 +199,6 @@ public class MonitorCoreService {
         }
         String finalMsg = String.join(" | ", warningDetails);
         return new MonitorAlert(dto.getToken(), "RESOURCE_OVERLOAD", finalMsg);
-    }
-
-    /**
-     * 触发告警 (带冷却机制)
-     */
-    private void triggerAlert(String instanceId, String alertType, String message) {
-        String key = instanceId + ":" + alertType;
-        long now = System.currentTimeMillis();
-        long lastAlert = ALERT_COOLDOWN.getOrDefault(key, 0L);
-        // 冷却时间 5 分钟 (300000 毫秒)
-        if (now - lastAlert > 300000) {
-            log.warn("【发送告警】实例ID: {}, 内容: {}", instanceId, message);
-            ALERT_COOLDOWN.put(key, now);
-        }
-    }
-
-    // 2. 定时任务调用：把内存里的时间刷进数据库 (每 15 秒)
-    public void flushHeartbeatToDB() {
-        if (HEARTBEAT_BUFFER.isEmpty()) return;
-        HEARTBEAT_BUFFER.forEach((id, time) -> {
-            try {
-                oracleInstanceDetailRepository.updateHeartbeat(id, time);
-            } catch (Exception e) {
-                log.error("更新心跳失败: {}", id);
-            }
-        });
-        HEARTBEAT_BUFFER.clear();
     }
 
     // 3. 定时任务调用：检查离线 (每 1 分钟)

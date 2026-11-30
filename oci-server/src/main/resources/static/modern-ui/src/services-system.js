@@ -303,6 +303,10 @@
   }, 'POST', '/api/network-quality/tasks/{id}/run', 'application/json');
 
   // Monitor Agent Install / Uninstall
+  S.monitorProbeStatus = mark(function monitorProbeStatus(vpsId) {
+    return api.request(queryPath('/api/monitor/status', { vpsId }));
+  }, 'GET', '/api/monitor/status', 'query-string');
+
   S.monitorInstallAgent = mark(function monitorInstallAgent(vpsId) {
     return api.request('/api/monitor/install?vpsId=' + encodeURIComponent(String(vpsId)), { method: 'POST' });
   }, 'POST', '/api/monitor/install', 'query-string');
@@ -323,6 +327,47 @@
   S.vpsManualPing = mark(function vpsManualPing() {
     return api.request('/vps/instances/ping', { method: 'POST' });
   }, 'POST', '/vps/instances/ping', 'query-string');
+
+  // Stealth IP Whitelist
+  S.ipWhitelistGet = mark(function ipWhitelistGet() {
+    return api.request('/api/security/ip-whitelist');
+  }, 'GET', '/api/security/ip-whitelist', 'query-string');
+
+  S.ipWhitelistSave = mark(function ipWhitelistSave(input) {
+    const o = input || {};
+    return api.request('/api/security/ip-whitelist/save', jsonBody({
+      enabled: !!o.enabled,
+      allowLoopback: o.allowLoopback !== false,
+      entries: Array.isArray(o.entries) ? o.entries : [],
+    }));
+  }, 'POST', '/api/security/ip-whitelist/save', 'application/json');
+
+  S.ipWhitelistAddCurrent = mark(function ipWhitelistAddCurrent(input) {
+    const o = input || {};
+    return api.request('/api/security/ip-whitelist/add-current', jsonBody({
+      remark: o.remark || '',
+    }));
+  }, 'POST', '/api/security/ip-whitelist/add-current', 'application/json');
+
+  S.ipWhitelistClearLogs = mark(function ipWhitelistClearLogs() {
+    return api.request('/api/security/ip-whitelist/clear-logs', { method: 'POST' });
+  }, 'POST', '/api/security/ip-whitelist/clear-logs', 'query-string');
+
+  // Telegram Private Login Recovery (/unlock_login)
+  S.telegramRecoveryStatus = mark(function telegramRecoveryStatus() {
+    return api.request('/api/security/telegram-recovery/status');
+  }, 'GET', '/api/security/telegram-recovery/status', 'query-string');
+
+  S.telegramRecoveryRotate = mark(function telegramRecoveryRotate(input) {
+    const o = input || {};
+    return api.request('/api/security/telegram-recovery/rotate', jsonBody({
+      sendToTelegram: o.sendToTelegram !== false,
+    }));
+  }, 'POST', '/api/security/telegram-recovery/rotate', 'application/json');
+
+  S.telegramRecoveryRevoke = mark(function telegramRecoveryRevoke() {
+    return api.request('/api/security/telegram-recovery/revoke', { method: 'POST' });
+  }, 'POST', '/api/security/telegram-recovery/revoke', 'query-string');
 
   global.ociServices = global.ociServices || {};
   global.ociServices.system = Object.freeze(S);

@@ -1,28 +1,29 @@
 package com.nodewebzsz.ociserver.controller;
 
-import com.nodewebzsz.dao.entity.InstanceDetails;
-import com.nodewebzsz.dao.repository.OracleInstanceDetailRepository;
 import com.nodewebzsz.ocicommon.param.ApiResponse;
-import com.nodewebzsz.ocicommon.param.monitor.MonitorAlert;
 import com.nodewebzsz.ocicommon.param.monitor.MonitorReportDTO;
 import com.nodewebzsz.ocimonitor.service.MonitorCoreService;
 import com.nodewebzsz.ocimonitor.service.MonitorDeployService;
+import com.nodewebzsz.ocimonitor.service.ResourceProbeAuthorizationException;
+import com.nodewebzsz.ocimonitor.service.ResourceProbeService;
 import com.nodewebzsz.ociserver.config.socker.MonitorWebSocketHandler;
 import com.nodewebzsz.ociserver.service.AlertService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.env.Environment;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
-
-import java.util.List;
-
-import static com.nodewebzsz.ocicommon.utils.IpUtils.getPublicIp2;
 
 /**
  * @version 1.0.0
@@ -46,19 +47,41 @@ public class MonitorApiController extends BaseController{
     private MonitorWebSocketHandler monitorWebSocketHandler;
 
     @Resource
-    private OracleInstanceDetailRepository oracleInstanceDetailRepository;
+    private ResourceProbeService resourceProbeService;
 
     @Resource
     AlertService alertService;
 
-    /**
-     * 接口 1: 脚本下载接口 todo 不需要验证登录
-     * VPS 执行 curl 时会访问这里
-     * URL: GET /api/monitor/download?token=xxxx
-     */
-    @GetMapping(value = "/download", produces = "text/plain;charset=UTF-8")
-    public String downloadScript(@RequestParam String token) {
-        return monitorCoreService.generateInstallScript(token, 5);
+    @PostMapping("/install-token")
+    public ResponseEntity<ApiResponse> issueInstallTicket(@RequestParam Long vpsId,
+                                                        @RequestParam(defaultValue = ResourceProbeService.AGENT) String format) {
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(ApiResponse.success(resourceProbeService.issueInstallTicket(vpsId, format)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(ApiResponse.error(400, e.getMessage()));
+        }
+    }
+
+    @PostMapping("/download")
+    public ResponseEntity<?> downloadScript(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        return resourceProbeService.redeemInstallTicket(authorization, (format, instanceId, credential) -> {
+            ResponseEntity.BodyBuilder response = ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .header("X-Content-Type-Options", "nosniff");
+            if (ResourceProbeService.LEGACY.equals(format)) {
+                return response.contentType(MediaType.APPLICATION_JSON)
+                        .body(monitorCoreService.legacyConfig(instanceId, credential));
+            }
+            return response.contentType(MediaType.parseMediaType("text/x-shellscript;charset=UTF-8"))
+                    .body(monitorCoreService.generateInstallScript(instanceId, credential, 5));
+        });
+    }
+
+    @ExceptionHandler(ResourceProbeAuthorizationException.class)
+    public ResponseEntity<ApiResponse> rejectCredential() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                .body(ApiResponse.error(401, "Invalid resource probe credential"));
     }
 
     /**
@@ -69,10 +92,27 @@ public class MonitorApiController extends BaseController{
     * @Date: 2/5/26 2:20 PM
     */
     @PostMapping("/report")
-    public ApiResponse receiveReport(@RequestBody MonitorReportDTO reportDto) {
+    public ResponseEntity<ApiResponse> receiveReport(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestBody MonitorReportDTO reportDto) {
+        ResourceProbeService.ProbeStatus status;
+        try {
+            status = resourceProbeService.acceptReport(authorization, reportDto.getToken(), ResourceProbeService.AGENT, () -> {
+                if (reportDto.getHost() == null || reportDto.getCpu() == null || reportDto.getCpu().getUsage() == null
+                        || reportDto.getMemory() == null || reportDto.getMemory().getTotal() == null
+                        || reportDto.getMemory().getUsed() == null) {
+                    throw new IllegalArgumentException("Incomplete resource report");
+                }
+                return null;
+            }).getStatus();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(ApiResponse.error(400, e.getMessage()));
+        }
+        reportDto.setResourceProbeState(status.getState());
+        reportDto.setLastAuthenticatedReportAt(status.getLastAuthenticatedReportAt());
         monitorWebSocketHandler.broadcast(reportDto);
         alertService.sendAlertAsync(reportDto);
-        return ApiResponse.success("ok");
+        return ResponseEntity.ok(ApiResponse.success("ok"));
     }
 
     /**
@@ -102,6 +142,22 @@ public class MonitorApiController extends BaseController{
         } catch (Exception e) {
             log.error("卸载探针失败", e);
             return ApiResponse.error("卸载失败: " + e.getMessage());
+        }
+    }
+
+    @PostMapping("/revoke")
+    public ApiResponse revokeManualAgent(@RequestParam Long vpsId) {
+        resourceProbeService.revoke(vpsId);
+        return ApiResponse.success();
+    }
+
+    @GetMapping("/status")
+    public ResponseEntity<ApiResponse> getProbeStatus(@RequestParam Long vpsId) {
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(ApiResponse.success(resourceProbeService.statusFor(vpsId)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.error(404, e.getMessage()));
         }
     }
 }

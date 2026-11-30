@@ -158,6 +158,14 @@ load_port_from_env() {
     set -a; . "$APP_ROOT/.env"; set +a
     PORT="${OCI_PORT:-$PORT}"
   fi
+  local host="${OCI_PORT_BIND:-127.0.0.1}"
+  case "$host" in
+    0.0.0.0) host=127.0.0.1 ;;
+    ::|'[::]') host='[::1]' ;;
+    '['*']') ;;
+    *:*) host="[$host]" ;;
+  esac
+  LOCAL_BASE_URL="http://$host:$PORT"
 }
 
 clean_redis_keys() {
@@ -180,7 +188,7 @@ clean_redis_keys() {
 
 verify_port_released() {
   local remaining_pids; remaining_pids="$(find_port_pids "$PORT" || true)"
-  if [ -z "$remaining_pids" ] && ! curl -sf "http://127.0.0.1:$PORT/actuator/health" >/dev/null 2>&1; then
+  if [ -z "$remaining_pids" ] && ! curl -sf "$LOCAL_BASE_URL/actuator/health" >/dev/null 2>&1; then
     ok "端口 $PORT 已释放"
     return 0
   fi
@@ -212,21 +220,22 @@ load_env() {
     fi
 
     if [ -f "$APP_ROOT/.env.example" ]; then
-      cp "$APP_ROOT/.env.example" "$APP_ROOT/.env"
+      (umask 077; cp "$APP_ROOT/.env.example" "$APP_ROOT/.env")
     else
-      cat > "$APP_ROOT/.env" <<EOF
+      (umask 077; cat > "$APP_ROOT/.env" <<EOF
 OCI_PORT=${PORT}
 DB_PASSWORD=
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=
 EOF
+      )
     fi
 
     if [ ! -f "$DATA_DIR/vps_db.mv.db" ]; then
       local rand_pass; rand_pass="$(gen_random_alnum 24)"
       if [ -n "$rand_pass" ]; then
         sed -i.bak "s|^DB_PASSWORD=.*|DB_PASSWORD=${rand_pass}|" "$APP_ROOT/.env" 2>/dev/null && rm -f "$APP_ROOT/.env.bak" || true
-        ok "已自动生成 24 位高强度 DB_PASSWORD 并存入 .env（保护本地租户私钥）"
+        ok "已自动生成 24 位 H2 连接密码并存入 .env"
       fi
       local admin_pass; admin_pass="$(gen_random_alnum 16)"
       if [ -n "$admin_pass" ]; then
@@ -251,7 +260,7 @@ cmd_start() {
   mkdir -p "$DATA_DIR" "$LOG_DIR"
   load_env
   local existing_pids; existing_pids="$(find_port_pids "$PORT" || true)"
-  if [ -n "$existing_pids" ] || curl -sf "http://127.0.0.1:$PORT/actuator/health" >/dev/null 2>&1; then
+  if [ -n "$existing_pids" ] || curl -sf "$LOCAL_BASE_URL/actuator/health" >/dev/null 2>&1; then
     err "端口 $PORT 已被占用${existing_pids:+ (pid: $(echo "$existing_pids" | tr '\n' ' '))}，未启动新实例（防止健康检查误判到旧进程）。"
     warn "请先停止占用端口的旧进程或 Docker 容器（例如: ./oci-pool.sh stop、docker ps、ss -ltnp | grep :$PORT），再重新启动。"
     exit 1
@@ -264,13 +273,11 @@ cmd_start() {
       -Duser.timezone=Asia/Shanghai \
       -Dspring.profiles.active=release \
       -Dserver.port="$PORT" \
-      -DDB_PASSWORD="${DB_PASSWORD:-}" \
-      -DADMIN_USERNAME="${ADMIN_USERNAME:-admin}" \
-      -DADMIN_PASSWORD="${ADMIN_PASSWORD:-}" \
+      -Dserver.address="${OCI_PORT_BIND:-127.0.0.1}" \
       -jar "$JAR_TO_RUN" > "$LOG_DIR/console.log" 2>&1 < /dev/null &
     echo $! > "$PID_FILE"
   )
-  ok "已启动（pid $(cat "$PID_FILE")）· http://localhost:$PORT"
+  ok "已启动（pid $(cat "$PID_FILE")）· $LOCAL_BASE_URL"
   info "等待健康检查（最多 60s）..."
   for i in $(seq 1 20); do
     if ! is_running; then
@@ -279,7 +286,7 @@ cmd_start() {
       rm -f "$PID_FILE"
       exit 1
     fi
-    if curl -sf "http://127.0.0.1:$PORT/actuator/health" >/dev/null 2>&1; then
+    if curl -sf "$LOCAL_BASE_URL/actuator/health" >/dev/null 2>&1; then
       if [ -n "${ADMIN_PASSWORD:-}" ] && [ -f "$LOG_DIR/application.log" ]; then
         for _ in $(seq 1 10); do
           grep -qE "首次部署自动初始化管理员账号成功|Started OciServerApplication" "$LOG_DIR/application.log" 2>/dev/null && break
@@ -291,7 +298,7 @@ cmd_start() {
       echo -e "${G}===================================================================${N}"
       echo -e "${G}🎉 OCI-Pool 启动成功！请妥善保存您的初始管理凭据：${N}"
       echo -e "${G}===================================================================${N}"
-      echo -e "  管理入口:   ${C}http://localhost:${PORT}/${N}"
+      echo -e "  管理入口:   ${C}$LOCAL_BASE_URL/${N}"
       echo -e "  管理员账号: ${Y}${ADMIN_USERNAME:-admin}${N}"
       if [ -n "${ADMIN_PASSWORD:-}" ] && [ "$had_existing_db" -eq 0 ]; then
         echo -e "  初始强密码: ${Y}${ADMIN_PASSWORD}${N}"
@@ -304,7 +311,7 @@ cmd_start() {
         echo -e "  ${Y}💡 如忘记密码: 执行 ${C}./oci-pool.sh reset-password${Y} 一键重置，或在登录页点「忘记密码」后查看日志：${N}"
         echo -e "  ${C}   ./oci-pool.sh reset-password --logs${N}"
       else
-        echo -e "  初始密码:   [未设置 ADMIN_PASSWORD，请访问 http://localhost:${PORT}/register 注册首个管理员]"
+        echo -e "  初始密码:   [未设置 ADMIN_PASSWORD，请访问 $LOCAL_BASE_URL/register 注册首个管理员]"
       fi
       echo -e "${G}===================================================================${N}"
       echo ""
@@ -345,7 +352,7 @@ cmd_status() {
   load_port_from_env
   if is_running; then
     local pid; pid="$(cat "$PID_FILE")"
-    ok "运行中（pid $pid）· http://localhost:$PORT"
+    ok "运行中（pid $pid）· $LOCAL_BASE_URL"
   else
     warn "未运行"
   fi
@@ -443,17 +450,17 @@ cmd_reset_password() {
   fi
 
   command -v curl >/dev/null 2>&1 || { err "缺少 curl，无法调用本机重置接口"; exit 1; }
-  if ! curl -sf "http://127.0.0.1:$PORT/actuator/health" >/dev/null 2>&1; then
+  if ! curl -sf "$LOCAL_BASE_URL/actuator/health" >/dev/null 2>&1; then
     if [ ! -f "$DATA_DIR/vps_db.mv.db" ]; then
       warn "服务未运行且尚未初始化数据库，直接执行 ./oci-pool.sh start 即可生成全新初始密码"
     else
-      err "服务未运行（无法连接 http://127.0.0.1:$PORT），请先执行 ./oci-pool.sh start 启动后再重置密码。"
+      err "服务未运行（无法连接 $LOCAL_BASE_URL），请先执行 ./oci-pool.sh start 启动后再重置密码。"
       note "如果不保留任何旧数据，也可直接执行: ./oci-pool.sh uninstall --purge && ./oci-pool.sh start"
     fi
     exit 1
   fi
 
-  local base_url="http://127.0.0.1:$PORT"
+  local base_url="$LOCAL_BASE_URL"
   local send_resp
   send_resp="$(curl -sS -X POST "${base_url}/api/send-reset-code" \
     -H 'Content-Type: application/json' \
@@ -537,7 +544,7 @@ cmd_reset_password() {
   echo -e "${G}===================================================================${N}"
   echo -e "${G}🔑 OCI-Pool 管理员密码重置成功！${N}"
   echo -e "${G}===================================================================${N}"
-  echo -e "  管理入口:   ${C}http://localhost:${PORT}/${N}"
+  echo -e "  管理入口:   ${C}$LOCAL_BASE_URL/${N}"
   echo -e "  管理员账号: ${Y}${target_user}${N}"
   if [ -n "$new_pass" ]; then
     if [ -f "$APP_ROOT/.env" ]; then

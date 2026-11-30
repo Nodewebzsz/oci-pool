@@ -185,13 +185,13 @@ HAD_EXISTING_DB=0
 
 # 首次安装自动生成 .env（默认值即可运行；已有 .env 则绝不动用户配置）
 if [ ! -f .env ] && [ -f "$ENV_EXAMPLE" ]; then
-  cp "$ENV_EXAMPLE" .env
+  (umask 077; cp "$ENV_EXAMPLE" .env)
   # 若为全新部署（不存在已有数据库），自动生成 24 位高强度字母数字密码，保护 H2 数据库
   if [ ! -f "./data/vps_db.mv.db" ]; then
     RAND_PASS="$(gen_random_alnum 24)"
     if [ -n "$RAND_PASS" ]; then
       sed -i.bak "s|^DB_PASSWORD=.*|DB_PASSWORD=${RAND_PASS}|" .env 2>/dev/null && rm -f .env.bak || true
-      ok "已自动生成 24 位高强度 DB_PASSWORD 并存入 .env（保护本地租户私钥）"
+      ok "已自动生成 24 位 H2 连接密码并存入 .env"
     fi
     # 自动生成 16 位高强度初始管理员密码，杜绝公网抢注
     ADMIN_PASS="$(gen_random_alnum 16)"
@@ -200,13 +200,22 @@ if [ ! -f .env ] && [ -f "$ENV_EXAMPLE" ]; then
       ok "已自动生成初始管理员随机密码并存入 .env（0 秒公网抢注窗口）"
     fi
   else
-    warn "检测到已有数据库 ./data/vps_db.mv.db 但缺少 .env：若原库启用过 DB_PASSWORD 加密，请先在 .env 中补回原 DB_PASSWORD 后再启动"
+    warn "检测到已有数据库 ./data/vps_db.mv.db 但缺少 .env：请在 .env 中恢复原有 DB_PASSWORD 后再启动"
   fi
   warn "已从模板生成 .env（如需修改 OCI_PORT/OCI_WEB_PORT 等配置，可编辑 .env 后重跑本脚本）"
 fi
 
 # 读取 .env 里的 OCI_WEB_PORT，供健康检查使用（web 反代为统一入口）
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+
+WEB_HEALTH_HOST="${OCI_WEB_PORT_BIND:-127.0.0.1}"
+case "$WEB_HEALTH_HOST" in
+  0.0.0.0) WEB_HEALTH_HOST=127.0.0.1 ;;
+  ::|'[::]') WEB_HEALTH_HOST='[::1]' ;;
+  '['*']') ;;
+  *:*) WEB_HEALTH_HOST="[$WEB_HEALTH_HOST]" ;;
+esac
+WEB_LOCAL_URL="http://$WEB_HEALTH_HOST:${OCI_WEB_PORT:-9857}"
 
 check_port_conflict "${OCI_PORT:-9856}" "oci-pool-modern"
 check_port_conflict "${OCI_WEB_PORT:-9857}" "oci-pool-web"
@@ -221,7 +230,7 @@ for i in $(seq 1 30); do
     err "容器 oci-pool-modern 已退出，请查看日志：docker compose -f $COMPOSE_PULL logs app"
     exit 1
   fi
-  curl -sf "http://localhost:${OCI_WEB_PORT:-9857}/actuator/health" >/dev/null 2>&1 && { ok "healthy"; break; }
+  curl -sf "$WEB_LOCAL_URL/actuator/health" >/dev/null 2>&1 && { ok "healthy"; break; }
   sleep 3
   [[ $i -eq 30 ]] && { err "timeout · docker compose -f $COMPOSE_PULL logs app"; exit 1; }
 done
@@ -234,7 +243,7 @@ echo ""
 echo -e "${G}===================================================================${N}"
 echo -e "${G}🎉 OCI-Pool 部署完成！请妥善保存您的初始管理凭据：${N}"
 echo -e "${G}===================================================================${N}"
-echo -e "  管理入口:   ${C}http://localhost:${OCI_WEB_PORT:-9857}/${N}"
+echo -e "  管理入口:   ${C}$WEB_LOCAL_URL/${N}"
 echo -e "  管理员账号: ${Y}${ADMIN_USERNAME:-admin}${N}"
 if [ -n "${ADMIN_PASSWORD:-}" ] && [ "$HAD_EXISTING_DB" -eq 0 ]; then
   echo -e "  初始强密码: ${Y}${ADMIN_PASSWORD}${N}"
@@ -250,5 +259,5 @@ else
   echo -e "  初始密码:   [未设置 ADMIN_PASSWORD，请访问页面 /register 注册首个管理员]"
 fi
 echo -e "${G}===================================================================${N}"
-echo -e "  健康检查:   http://localhost:${OCI_WEB_PORT:-9857}/actuator/health"
+echo -e "  健康检查:   $WEB_LOCAL_URL/actuator/health"
 echo ""

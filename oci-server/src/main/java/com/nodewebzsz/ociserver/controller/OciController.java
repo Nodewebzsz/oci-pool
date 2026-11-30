@@ -3,6 +3,7 @@ package com.nodewebzsz.ociserver.controller;
 import cn.hutool.json.JSONUtil;
 import com.nodewebzsz.dao.entity.CloudSshConn;
 import com.nodewebzsz.dao.entity.InstanceDetails;
+import com.nodewebzsz.dao.entity.ResourceProbeCredential;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.CloudSshConnRepository;
 import com.nodewebzsz.dao.repository.OracleInstanceDetailRepository;
@@ -18,6 +19,7 @@ import com.nodewebzsz.ociserver.pojo.request.UpdateNameRequest;
 import com.nodewebzsz.ociserver.pojo.request.UpdateRemarkRequest;
 import com.nodewebzsz.ociserver.pojo.request.UpdateVolumeDefRequest;
 import com.nodewebzsz.ocicommon.param.ApiResponse;
+import com.nodewebzsz.ocimonitor.service.ResourceProbeService;
 import com.nodewebzsz.ociserver.pojo.response.InstanceDetailsRes;
 import com.nodewebzsz.ociserver.service.MetricsService;
 import com.nodewebzsz.ociserver.service.VerifyService;
@@ -40,6 +42,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static com.nodewebzsz.ociserver.utils.DesktopUtils.isMobileRequest;
 
@@ -62,6 +65,9 @@ public class OciController  extends BaseController{
 
     @Resource
     MetricsService metricsService;
+
+    @Resource
+    ResourceProbeService resourceProbeService;
 
     @Resource
     VerifyService verifyService;
@@ -123,6 +129,15 @@ public class OciController  extends BaseController{
             result.put("size", size);
             return ResponseEntity.ok(result);
         }
+        List<Long> instanceIds = userPage.getContent().stream()
+                .map(instance -> Long.valueOf(instance.getId())).collect(Collectors.toList());
+        Map<Long, ResourceProbeCredential> probes = resourceProbeService.credentialsFor(instanceIds);
+        userPage.forEach(instance -> {
+            ResourceProbeService.ProbeStatus status = ResourceProbeService.status(instance.getMonitorInstalled(),
+                    instance.getInstanceId(), probes.get(Long.valueOf(instance.getId())));
+            instance.setResourceProbeState(status.getState());
+            instance.setLastAuthenticatedReportAt(status.getLastAuthenticatedReportAt());
+        });
         result.put("content", userPage.getContent());
         result.put("currentPage", page);
         result.put("totalPages", userPage.getTotalPages());

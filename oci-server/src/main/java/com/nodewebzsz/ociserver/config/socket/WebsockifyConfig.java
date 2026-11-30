@@ -14,137 +14,83 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Websockify 进程管理：把本机 VNC(TCP) 转成 WebSocket，供 noVNC 使用。
- * <p>
- * 注意：探测端口必须用 {@code 127.0.0.1}，不要用 {@code localhost}
- * （部分环境 localhost 解析到 IPv6 ::1，而 SSH -L 只监听 IPv4）。
- * <p>
- * 若配置了反代，需类似：
- * <pre>
- * location ~ ^/websockify/(\d+)$ {
- *     proxy_pass http://127.0.0.1:$1;
- *     proxy_http_version 1.1;
- *     proxy_set_header Upgrade $http_upgrade;
- *     proxy_set_header Connection "upgrade";
- *     proxy_read_timeout 86400;
- * }
- * </pre>
- */
+/** Starts loopback-only Websockify relays for the application VNC WebSocket. */
 @Slf4j
 @Service
 public class WebsockifyConfig {
 
     private static final String LOOPBACK = "127.0.0.1";
 
-    private final ConcurrentHashMap<String, Process> websockifyProcesses = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Integer> sessionPorts = new ConcurrentHashMap<>();
+    private final Map<String, RunningProxy> websockifyProcesses = new ConcurrentHashMap<>();
+    private final Set<Integer> reservedPorts = ConcurrentHashMap.newKeySet();
 
-    /**
-     * 启动 websockify：0.0.0.0:wsPort → 127.0.0.1:vncPort
-     *
-     * @param sessionId 会话 ID
-     * @param vncPort   本机 VNC/SSH 隧道端口（通常 5900 或动态端口）
-     * @return websockify 监听端口；失败返回 -1
-     */
     public int startWebsockifyProxy(String sessionId, int vncPort) {
-        try {
-            log.info("开始检测本机 VNC 端口 127.0.0.1:{}", vncPort);
-
-            // ① 等待 SSH 隧道 / VNC 在 IPv4 回环上可连（避免 localhost→::1）
-            if (!waitPortConnectable(LOOPBACK, vncPort, 15000)) {
-                log.error("❌ 等待 15 秒后 127.0.0.1:{} 仍不可连接，放弃启动 Websockify（检查 SSH -L 是否绑到 127.0.0.1）", vncPort);
-                return -1;
-            }
-            log.info("✅ VNC 端口 127.0.0.1:{} 可连接，准备启动 Websockify", vncPort);
-
-            int websockifyPort = findAvailableHighPort();
-            if (websockifyPort == -1) {
-                log.error("❌ 无可用 Websockify 端口");
-                return -1;
-            }
-
-            String binary = resolveWebsockifyBinary();
-            if (binary == null) {
-                log.error("❌ 未找到 websockify 命令（请安装: pip3 install websockify / apt install websockify）");
-                return -1;
-            }
-
-            // 目标固定 127.0.0.1，与 SSH -L 127.0.0.1:port 对齐；监听 0.0.0.0 供本机/反代接入
-            String command = String.format(
-                    "%s --web=/tmp 0.0.0.0:%d %s:%d",
-                    shellQuote(binary), websockifyPort, LOOPBACK, vncPort
-            );
-            log.info("会话 {}: 启动 Websockify {} → {}:{}  cmd={}", sessionId, websockifyPort, LOOPBACK, vncPort, command);
-
-            ProcessBuilder pb = new ProcessBuilder("bash", "-c", command);
-            pb.redirectErrorStream(true);
-            enrichPath(pb);
-
-            Process process = pb.start();
-            websockifyProcesses.put(sessionId, process);
-
-            final AtomicBoolean started = new AtomicBoolean(false);
-            final StringBuilder bootLog = new StringBuilder();
-            Thread reader = new Thread(() -> {
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        log.info("Websockify[{}]: {}", sessionId, line);
-                        if (bootLog.length() < 2000) {
-                            bootLog.append(line).append('\n');
-                        }
-                        if (line.contains("WebSocket server settings")
-                                || line.contains("listening on")
-                                || line.contains("Accepting connections")
-                                || line.contains("proxying from")) {
-                            started.set(true);
-                        }
-                        if (line.toLowerCase().contains("error")
-                                || line.contains("failed")
-                                || line.contains("Address already in use")
-                                || line.contains("No such file")) {
-                            log.error("❌ Websockify 错误: {}", line);
-                        }
-                    }
-                } catch (Exception e) {
-                    log.error("读取 Websockify 输出失败: {}", e.getMessage());
-                }
-            }, "websockify-out-" + sessionId);
-            reader.setDaemon(true);
-            reader.start();
-
-            // 最长等 10 秒就绪
-            for (int i = 0; i < 20; i++) {
-                Thread.sleep(500);
-                if (!process.isAlive()) {
-                    break;
-                }
-                if (started.get() || isPortConnectable(LOOPBACK, websockifyPort)) {
-                    break;
-                }
-            }
-
-            if (process.isAlive() && isPortConnectable(LOOPBACK, websockifyPort)) {
-                sessionPorts.put(sessionId, websockifyPort);
-                log.info("Websockify 启动成功: session={}, port={}", sessionId, websockifyPort);
-                return websockifyPort;
-            }
-
-            log.error("❌ Websockify 启动失败 session={} exitAlive={} portOpen={} log=\n{}",
-                    sessionId, process.isAlive(), isPortConnectable(LOOPBACK, websockifyPort), bootLog);
-            process.destroyForcibly();
-            websockifyProcesses.remove(sessionId);
-            return -1;
-
-        } catch (Exception e) {
-            log.error("启动 Websockify 失败: {}", e.getMessage(), e);
+        String binary = resolveWebsockifyBinary();
+        if (binary == null) {
             return -1;
         }
+        int proxyPort = allocateLocalVncPort();
+        if (proxyPort < 0) {
+            return -1;
+        }
+
+        String command = String.format("exec %s %s:%d %s:%d",
+                shellQuote(binary), LOOPBACK, proxyPort, LOOPBACK, vncPort);
+        RunningProxy proxy = null;
+        boolean ready = false;
+        try {
+            ProcessBuilder builder = new ProcessBuilder("bash", "-c", command);
+            builder.redirectErrorStream(true);
+            enrichPath(builder);
+            Process process = builder.start();
+            proxy = new RunningProxy(proxyPort, process);
+            RunningProxy previous = websockifyProcesses.putIfAbsent(sessionId, proxy);
+            if (previous != null) {
+                return -1;
+            }
+            readProcessOutput(sessionId, process);
+
+            for (int attempt = 0; attempt < 20 && process.isAlive(); attempt++) {
+                Thread.sleep(250);
+                if (process.isAlive() && isPortConnectable(LOOPBACK, proxyPort)) {
+                    ready = true;
+                    return proxyPort;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("Unable to start the local VNC relay for session {}", sessionId, e);
+        } finally {
+            if (!ready) {
+                if (proxy == null) {
+                    releaseLocalVncPort(proxyPort);
+                } else {
+                    websockifyProcesses.remove(sessionId, proxy);
+                    proxy.close();
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void readProcessOutput(String sessionId, Process process) {
+        Thread reader = new Thread(() -> {
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = lines.readLine()) != null) {
+                    log.debug("Websockify[{}]: {}", sessionId, line);
+                }
+            } catch (Exception e) {
+                log.debug("Websockify output closed for session {}", sessionId);
+            }
+        }, "websockify-out-" + sessionId);
+        reader.setDaemon(true);
+        reader.start();
     }
 
     /** 本机是否已安装可用的 websockify。 */
@@ -438,23 +384,6 @@ public class WebsockifyConfig {
         return "'" + s.replace("'", "'\\''") + "'";
     }
 
-    public boolean waitPortConnectable(String host, int port, int timeoutMs) {
-        int elapsed = 0;
-        while (elapsed < timeoutMs) {
-            if (isPortConnectable(host, port)) {
-                return true;
-            }
-            try {
-                Thread.sleep(300);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-            elapsed += 300;
-        }
-        return false;
-    }
-
     public boolean isPortConnectable(String host, int port) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), 500);
@@ -464,86 +393,59 @@ public class WebsockifyConfig {
         }
     }
 
-    /** 分配本机可用的本地 VNC 转发端口（避免多会话抢 5900）。 */
+    /** Lets the OS select an available loopback port for a new listener. */
     public int allocateLocalVncPort() {
-        // 优先 5900，再 5901…，再高位随机
-        for (int port = 5900; port <= 5920; port++) {
-            if (isPortAvailable(port) && !isPortConnectable(LOOPBACK, port)) {
-                return port;
-            }
-        }
-        return findAvailableHighPort();
-    }
-
-    private int findAvailableHighPort() {
-        int basePort = 10000 + (int) (Math.random() * 50000);
-        for (int i = 0; i < 200; i++) {
-            int port = basePort + i;
-            if (port > 65535) {
-                port = 10000 + (port % 50000);
-            }
-            if (isPortAvailable(port)) {
-                return port;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try (ServerSocket socket = new ServerSocket()) {
+                socket.bind(new InetSocketAddress(LOOPBACK, 0));
+                int port = socket.getLocalPort();
+                if (reservedPorts.add(port)) {
+                    return port;
+                }
+            } catch (Exception e) {
+                return -1;
             }
         }
         return -1;
     }
 
+    public void releaseLocalVncPort(int port) {
+        reservedPorts.remove(port);
+    }
+
     public void stopWebsockifyProxy(String sessionId) {
-        try {
-            Process process = websockifyProcesses.remove(sessionId);
-            Integer port = sessionPorts.remove(sessionId);
-
-            if (process != null) {
-                log.info("停止websockify代理: 会话={}, 端口={}", sessionId, port);
-                process.destroyForcibly();
-                if (process.waitFor(5, TimeUnit.SECONDS)) {
-                    log.info("Websockify代理已停止: {}", sessionId);
-                } else {
-                    log.warn("Websockify代理停止超时: {}", sessionId);
-                }
-            }
-        } catch (Exception e) {
-            log.error("停止websockify失败: sessionId={}, error={}", sessionId, e.getMessage());
-        }
-    }
-
-    public int getWebsockifyPort(String sessionId) {
-        return sessionPorts.getOrDefault(sessionId, -1);
-    }
-
-    private boolean isPortAvailable(int port) {
-        // 绑定所有接口探测占用，避免 0.0.0.0 已被占仍判可用
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.setReuseAddress(true);
-            socket.bind(new InetSocketAddress(port));
-            return true;
-        } catch (Exception e) {
-            return false;
+        RunningProxy proxy = websockifyProcesses.remove(sessionId);
+        if (proxy != null) {
+            proxy.close();
         }
     }
 
     @PreDestroy
     public void cleanup() {
-        log.debug("清理所有websockify进程...");
-        websockifyProcesses.forEach((sessionId, process) -> {
-            try {
-                process.destroyForcibly();
-                process.waitFor(3, TimeUnit.SECONDS);
-            } catch (Exception e) {
-                log.error("清理websockify进程失败: sessionId={}, error={}", sessionId, e.getMessage());
-            }
-        });
-        websockifyProcesses.clear();
-        sessionPorts.clear();
-    }
-
-    public int getActiveSessionCount() {
-        return websockifyProcesses.size();
+        websockifyProcesses.keySet().forEach(this::stopWebsockifyProxy);
     }
 
     public boolean isWebsockifyRunning(String sessionId) {
-        Process process = websockifyProcesses.get(sessionId);
-        return process != null && process.isAlive();
+        RunningProxy proxy = websockifyProcesses.get(sessionId);
+        return proxy != null && proxy.process.isAlive();
+    }
+
+    private final class RunningProxy {
+        private final int port;
+        private final Process process;
+        private boolean closed;
+
+        private RunningProxy(int port, Process process) {
+            this.port = port;
+            this.process = process;
+        }
+
+        private synchronized void close() {
+            if (!closed) {
+                closed = true;
+                process.destroyForcibly();
+                releaseLocalVncPort(port);
+            }
+        }
     }
 }
