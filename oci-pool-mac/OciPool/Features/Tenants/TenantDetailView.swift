@@ -35,34 +35,39 @@ struct TenantDetailView: View {
     }
 
     var body: some View {
-        ScrollView([.vertical], showsIndicators: true) {
-            VStack(spacing: 12) {
-                // 1. 面包屑与返回栏
-                breadcrumbsBar
+        GeometryReader { proxy in
+            let contentWidth = max(0, proxy.size.width - 32)
+            ScrollView([.vertical], showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 12) {
+                    // 1. 面包屑与返回栏
+                    breadcrumbsBar
 
-                // 2. 租户信息卡片
-                headerCard
+                    // 2. 租户信息卡片
+                    headerCard
 
-                // 错误横幅（如有）
-                if let err = model.detailError, !err.isEmpty {
-                    errorBanner(err)
+                    // 错误横幅（如有）
+                    if let err = model.detailError, !err.isEmpty {
+                        errorBanner(err)
+                    }
+
+                    // 3. 4 项核心指标卡片（移动到区域操作上方）
+                    metricsGrid
+
+                    // 4. 区域操作按钮组卡片（自适应自动折行，避免超宽撑破整页布局）
+                    actionsBar
+
+                    // 5. 核心表格卡片
+                    tableCard(minWidth: contentWidth)
                 }
-
-                // 3. 4 项核心指标卡片（移动到区域操作上方）
-                metricsGrid
-
-                // 4. 区域操作按钮组卡片（7 项核心操作）
-                actionsBar
-
-                // 5. 核心表格卡片
-                tableCard
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+                // NOTE: 显式锁定纵向滚动内容宽度为容器宽度，防止任何子视图撑宽 ScrollView 造成整页左右裁切
+                .frame(width: max(0, proxy.size.width), alignment: .topLeading)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 20)
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .background(dark ? Color(hex: "13161a") : Color(hex: "f4f6f8"))
+        .background(AppTheme.pageBg(dark))
         .appLoading(model.detailLoading && model.detailRows.isEmpty)
     }
 
@@ -261,10 +266,10 @@ struct TenantDetailView: View {
         .menuStyle(BorderlessButtonMenuStyle())
     }
 
-    // MARK: - 3. 区域操作 7 项按钮组卡片
+    // MARK: - 3. 区域操作按钮组卡片（对齐 Web flexWrap: wrap）
 
     private var actionsBar: some View {
-        HStack(spacing: 8) {
+        AdaptivePageToolbar {
             HStack(spacing: 6) {
                 Image(systemName: "gearshape.2")
                     .font(.system(size: 12, weight: .semibold))
@@ -328,9 +333,8 @@ struct TenantDetailView: View {
             AppButton(title: "镜像仓库", systemImage: "shippingbox", kind: .secondary) {
                 if let target = activeRow { NavigationState.shared.openRegistry(tenantId: target.id) }
             }
-
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(cardBackground)
@@ -338,48 +342,56 @@ struct TenantDetailView: View {
 
     // MARK: - 4. 核心表格卡片
 
-    private var tableCard: some View {
-        VStack(spacing: 0) {
-            // 表头
-            HStack(spacing: 0) {
-                headerCol("#", width: 44)
-                headerCol("租户名", width: 140)
-                headerCol("自定义名称", width: 130)
-                headerCol("开机任务", width: 90)
-                headerCol("区域", width: 140)
-                headerCol("主区域", width: 70)
-                headerCol("实例同步", width: 96)
-                headerCol("创建时间", width: 150)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(AppTheme.sidebarHover(dark).opacity(0.6))
-            .overlay(
-                Rectangle().frame(height: 1).foregroundColor(AppTheme.border(dark).opacity(0.4)),
-                alignment: .bottom
-            )
-
-            // 数据行
-            if model.detailRows.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Text(L("暂无区域数据"))
-                        .font(.system(size: 12))
-                        .foregroundColor(mutedText)
-                    Spacer()
+    private func tableCard(minWidth: CGFloat) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            VStack(spacing: 0) {
+                // 表头
+                HStack(spacing: 0) {
+                    headerCol("#", width: 44)
+                    headerCol("租户名", width: 140)
+                    headerCol("自定义名称", width: 130)
+                    headerCol("开机任务", width: 90)
+                    headerCol("区域", width: 140)
+                    headerCol("主区域", width: 70)
+                    headerCol("实例同步", width: 96)
+                    headerCol("创建时间", width: 150)
+                    Spacer(minLength: 0)
                 }
-                .frame(height: 120)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(model.detailRows.enumerated()), id: \.offset) { idx, row in
-                        rowView(index: idx, item: row)
-                            .id("region-row-\(row.id)")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(AppTheme.sidebarHover(dark).opacity(0.6))
+                .overlay(
+                    Rectangle().frame(height: 1).foregroundColor(AppTheme.border(dark).opacity(0.4)),
+                    alignment: .bottom
+                )
+
+                // 数据行
+                if model.detailRows.isEmpty {
+                    VStack(spacing: 8) {
+                        Spacer()
+                        Text(L("暂无区域数据"))
+                            .font(.system(size: 12))
+                            .foregroundColor(mutedText)
+                        Spacer()
+                    }
+                    .frame(height: 120)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.detailRows.enumerated()), id: \.offset) { idx, row in
+                            rowView(index: idx, item: row)
+                                .id("region-row-\(row.id)")
+                        }
                     }
                 }
             }
+            .frame(minWidth: minWidth, alignment: .leading)
         }
-        .background(cardBackground)
+        .background(AppTheme.sidebarBg(dark))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(AppTheme.border(dark).opacity(0.55), lineWidth: 1)
+        )
     }
 
     private func headerCol(_ text: String, width: CGFloat) -> some View {
