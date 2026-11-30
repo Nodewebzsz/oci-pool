@@ -22,10 +22,14 @@ import javax.servlet.http.HttpServletRequest;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Optional;
 
 import static com.nodewebzsz.ocicommon.template.MessageTemplate.LEGACY_MESSAGE_TEMPLATE;
@@ -98,22 +102,115 @@ public class TelegramMessageService implements MessageService {
 
     @Override
     public void sendMessageTemplate(String message) {
-        log.info("发送消息的内容为:{}",message);
+        // 避免将通知正文（可能含验证码、临时密码或恢复码）写入磁盘日志
+        log.info("发送通知消息");
         doSend(message);
     }
 
     @Override
     public void sendMessageTemplateText(String message) {
-        log.info("发送消息的内容为:{}",message);
+        log.info("发送通知消息");
         doSendHtml(message);
     }
 
     @Override
     public void sendMessageTemplateText(String message, Boolean consoleFlag) {
-        if (consoleFlag){
-            log.info("发送消息的内容为:{}",message);
+        if (Boolean.TRUE.equals(consoleFlag)) {
+            log.info("发送通知消息");
         }
         doSendHtml(message);
+    }
+
+    /**
+     * 仅向当前绑定的 Telegram 私聊发送恢复相关通知，不抄送钉钉/飞书/Bark/站内信，且不记录正文日志
+     *
+     * @param message              HTML 格式通知正文
+     * @param expectedChatId       预期私聊 chatId（必须为正数且与当前配置完全一致）
+     * @param expectedBotTokenHash 预期 Bot Token 的 SHA-256 十六进制摘要
+     * @return 是否成功送达 Telegram API
+     */
+    public boolean sendPrivateRecoveryMessage(String message, long expectedChatId, String expectedBotTokenHash) {
+        try {
+            TelegramConfig config = getTelegramConfig();
+            if (!isTelegramAvailable(config) || !config.isEnabled() || expectedChatId <= 0
+                    || config.getChatId() == null || !config.getChatId().trim().matches("[1-9][0-9]{0,18}")
+                    || Long.parseLong(config.getChatId().trim()) != expectedChatId
+                    || expectedBotTokenHash == null || expectedBotTokenHash.isEmpty()) {
+                return false;
+            }
+            String currentHash = sha256Hex(config.getBotToken());
+            if (!MessageDigest.isEqual(currentHash.getBytes(StandardCharsets.US_ASCII),
+                    expectedBotTokenHash.getBytes(StandardCharsets.US_ASCII))) {
+                return false;
+            }
+            return sendPrivateTelegramRequest(config.getBotToken(), expectedChatId, message);
+        } catch (Exception failure) {
+            log.warn("Telegram 私聊恢复通知失败，异常类型：{}", failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * 通过 POST 表单发送私聊消息，防止敏感恢复信息出现在 URL 查询参数或日志中
+     */
+    protected boolean sendPrivateTelegramRequest(String botToken, long chatId, String message) throws Exception {
+        URL endpoint = new URL("https://api.telegram.org/bot" + botToken + "/sendMessage");
+        HttpURLConnection connection = openTelegramConnection(endpoint);
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
+            byte[] body = ("chat_id=" + chatId + "&parse_mode=HTML&text="
+                    + URLEncoder.encode(message, StandardCharsets.UTF_8.name())).getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) {
+                log.warn("Telegram 私聊恢复通知未送达，HTTP状态码：{}", status);
+                return false;
+            }
+            return true;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private HttpURLConnection openTelegramConnection(URL endpoint) throws Exception {
+        try {
+            if (systemConfigRepository != null) {
+                boolean enabled = systemConfigRepository.findByKey("proxy.enabled")
+                        .map(SystemConfig::isEnabled).orElse(false);
+                if (enabled) {
+                    String host = systemConfigRepository.findByKey("proxy.host")
+                            .map(SystemConfig::getValue).orElse("");
+                    String type = systemConfigRepository.findByKey("proxy.type")
+                            .map(SystemConfig::getValue).orElse("HTTP");
+                    int port = systemConfigRepository.findByKey("proxy.port")
+                            .map(SystemConfig::getValue).map(Integer::parseInt).orElse(0);
+                    if (StringUtils.isNotBlank(host) && port > 0 && port <= 65535) {
+                        Proxy.Type proxyType = "SOCKS5".equalsIgnoreCase(type) ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+                        return (HttpURLConnection) endpoint.openConnection(
+                                new Proxy(proxyType, new InetSocketAddress(host.trim(), port)));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("解析 Telegram 代理配置失败，回退直连，异常类型：{}", e.getClass().getSimpleName());
+        }
+        return (HttpURLConnection) endpoint.openConnection();
+    }
+
+    private static String sha256Hex(String value) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : digest) {
+            hex.append(String.format("%02x", b & 0xff));
+        }
+        return hex.toString();
     }
 
     @Override
@@ -132,13 +229,16 @@ public class TelegramMessageService implements MessageService {
                     botToken, chatId, encodedMessage);
 
             URL url = new URL(urlString);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            HttpURLConnection connection = openTelegramConnection(url);
             connection.setRequestMethod("GET");
             connection.connect();
 
             int responseCode = connection.getResponseCode();
-        }  catch (Exception e) {
-            log.error("消息发送失败:{}",e.getMessage(),e);
+            if (responseCode < 200 || responseCode >= 300) {
+                log.warn("TG 测试消息发送失败，HTTP状态码：{}", responseCode);
+            }
+        } catch (Exception e) {
+            log.error("消息发送失败，异常类型:{}", e.getClass().getSimpleName());
         }
     }
 
@@ -193,8 +293,8 @@ public class TelegramMessageService implements MessageService {
                         TG_URL + "&parse_mode=Markdown",
                         telegramConfig.getBotToken(), telegramConfig.getChatId(), encodedMessage);
                 sendTelegramRequest(urlString, "Markdown");
-            }  catch (Exception e) {
-                log.warn("send message error,reason:{}",e.getMessage());
+            } catch (Exception e) {
+                log.warn("发送 Markdown 消息失败，异常类型:{}", e.getClass().getSimpleName());
             }
         }
 
@@ -221,8 +321,8 @@ public class TelegramMessageService implements MessageService {
                         TG_URL + "&parse_mode=HTML",
                         telegramConfig.getBotToken(), telegramConfig.getChatId(), encodedMessage);
                 sendTelegramRequest(urlString, "HTML");
-            }  catch (Exception e) {
-                log.warn("send message error,reason:{}",e.getMessage());
+            } catch (Exception e) {
+                log.warn("发送 HTML 消息失败，异常类型:{}", e.getClass().getSimpleName());
             }
         }
 
@@ -247,7 +347,7 @@ public class TelegramMessageService implements MessageService {
                         telegramConfig.getBotToken(), telegramConfig.getChatId(), encodedMessage);
                 sendTelegramRequest(urlString, "plain text");
             } catch (Exception e) {
-                log.warn("send message error,reason:{}", e.getMessage());
+                log.warn("发送纯文本消息失败，异常类型:{}", e.getClass().getSimpleName());
             }
         }
 
@@ -273,16 +373,19 @@ public class TelegramMessageService implements MessageService {
 
     private void sendTelegramRequest(String urlString, String mode) throws Exception {
         URL url = new URL(urlString);
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setRequestMethod("GET");
-        connection.setConnectTimeout(5000);
-        connection.setReadTimeout(5000);
-        connection.connect();
+        HttpURLConnection connection = openTelegramConnection(url);
+        try {
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.connect();
 
-        int responseCode = connection.getResponseCode();
-        if (responseCode < 200 || responseCode >= 300) {
-            log.warn("TG 消息发送失败, mode:{}, responseCode:{}, response:{}",
-                    mode, responseCode, readResponseBody(connection));
+            int responseCode = connection.getResponseCode();
+            if (responseCode < 200 || responseCode >= 300) {
+                log.warn("TG 消息发送失败, mode:{}, responseCode:{}", mode, responseCode);
+            }
+        } finally {
+            connection.disconnect();
         }
     }
 
@@ -385,9 +488,8 @@ public class TelegramMessageService implements MessageService {
      */
     public void sendVerificationCodeMessage(String userName, String verificationCode) {
         String message = formatVerificationCodeMessage(userName, verificationCode);
-        log.info("发送验证码消息: {}", message);
-        //doSend(message);  // 调用原来的消息发送方法
-        doSendHtml(message);  // 调用原来的消息发送方法
+        log.info("发送登录验证码消息");
+        doSendHtml(message);
     }
 
 

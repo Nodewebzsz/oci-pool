@@ -58,34 +58,42 @@ public class TelegramBotConfig {
     }
 
     /**
-     * 停止机器人
+     * 停止机器人（容错模式，异常仅告警）
      */
     public synchronized void stopBot() {
         try {
-            if (botSession != null && botSession.isRunning()){
-                botSession.stop();
-            }
-            // 关闭bot会话
-            if (currentBot != null){
-                currentBot.clearWebhook();
-            }
-
-
-            // 清理资源
+            stopBotStrict();
+        } catch (Exception e) {
+            log.warn("停止机器人时出错: {}", e.getMessage());
             botsApi = null;
             currentBot = null;
             botRunning = false;
-            botSession = null;
-            log.info("Telegram机器人已停止");
-
-        } catch (Exception e) {
-            log.warn("停止机器人时出错: {}", e.getMessage());
             botSession = null;
         }
     }
 
     /**
-     * 停止旧会话并用当前配置重新注册机器人（仅保留一个运行实例）。
+     * 严格停止机器人会话并清理状态，便于重启流程感知异常
+     */
+    public synchronized void stopBotStrict() throws Exception {
+        try {
+            if (botSession != null && botSession.isRunning()) {
+                botSession.stop();
+            }
+            if (currentBot != null) {
+                currentBot.clearWebhook();
+            }
+            log.info("Telegram机器人已停止");
+        } finally {
+            botsApi = null;
+            currentBot = null;
+            botRunning = false;
+            botSession = null;
+        }
+    }
+
+    /**
+     * 停止旧会话并用当前配置重新注册机器人（仅保留一个运行实例，绕过 @Bean 单例缓存热加载最新代理配置）。
      */
     public synchronized void restartBot() {
         stopBot();
@@ -93,15 +101,36 @@ public class TelegramBotConfig {
     }
 
     /**
-     * 配置机器人选项，根据配置启用代理
+     * 配置机器人选项，根据配置启用代理（供 Spring Bean 注入使用）
      */
     @Bean
     @Primary
     public DefaultBotOptions botOptions() {
+        return createBotOptions(false);
+    }
+
+    /**
+     * 严格模式构建最新的机器人代理选项（显式重启/校验时使用，不使用 @Bean 单例缓存）
+     */
+    public DefaultBotOptions prepareExplicitBotOptions() {
+        return createBotOptions(true);
+    }
+
+    /**
+     * 每次调用均从数据库读取最新代理配置并构建全新 DefaultBotOptions，
+     * 避免 Spring @Configuration 对 @Bean 方法的代理返回启动期缓存单例导致代理热更新失效。
+     */
+    DefaultBotOptions createBotOptions(boolean strict) {
         DefaultBotOptions options = new DefaultBotOptions();
 
         try {
             ProxyConfig proxyConfig = systemConfigService.getProxyConfig();
+            if (strict && proxyConfig != null && proxyConfig.isEnabled()
+                    && (StringUtils.isBlank(proxyConfig.getHost())
+                    || proxyConfig.getPort() < 1 || proxyConfig.getPort() > 65535
+                    || (!"HTTP".equals(proxyConfig.getType()) && !"SOCKS5".equals(proxyConfig.getType())))) {
+                throw new IllegalStateException("Telegram 代理配置无效");
+            }
 
             options.setMaxThreads(3);
 
@@ -114,17 +143,18 @@ public class TelegramBotConfig {
             options.setRequestConfig(requestConfig);
 
             // 设置获取更新的参数
-            options.setGetUpdatesTimeout(30);     // 长轮询超时50秒
+            options.setGetUpdatesTimeout(30);     // 长轮询超时30秒
             options.setGetUpdatesLimit(100);      // 每次最多获取100条更新
 
             // 设置Webhook连接数（如果使用webhook模式）
             options.setMaxWebhookConnections(40);
 
             // 配置代理
-            if (proxyConfig.isEnabled() && StringUtils.isNotEmpty(proxyConfig.getHost())) {
+            if (proxyConfig != null && proxyConfig.isEnabled() && StringUtils.isNotBlank(proxyConfig.getHost())
+                    && proxyConfig.getPort() >= 1 && proxyConfig.getPort() <= 65535) {
                 DefaultBotOptions.ProxyType type = DefaultBotOptions.ProxyType.valueOf(proxyConfig.getType());
                 options.setProxyType(type);
-                options.setProxyHost(proxyConfig.getHost());
+                options.setProxyHost(proxyConfig.getHost().trim());
                 options.setProxyPort(proxyConfig.getPort());
 
                 // 可选认证:用户名/密码任一为空则视为无认证(透明代理)
@@ -134,14 +164,14 @@ public class TelegramBotConfig {
                     // 走 setHttpContext —— Apache HttpClient 执行请求时会从 context 里取凭证
                     BasicCredentialsProvider credsProvider = new BasicCredentialsProvider();
                     credsProvider.setCredentials(
-                            new AuthScope(proxyConfig.getHost(), proxyConfig.getPort()),
+                            new AuthScope(proxyConfig.getHost().trim(), proxyConfig.getPort()),
                             new UsernamePasswordCredentials(proxyConfig.getUsername(), proxyConfig.getPassword())
                     );
                     HttpClientContext httpContext = HttpClientContext.create();
                     httpContext.setCredentialsProvider(credsProvider);
                     options.setHttpContext(httpContext);
-                    log.debug("已启用Telegram代理(带认证): {} {}:{} user={}",
-                            proxyConfig.getType(), proxyConfig.getHost(), proxyConfig.getPort(), proxyConfig.getUsername());
+                    log.debug("已启用Telegram代理(带认证): {} {}:{}",
+                            proxyConfig.getType(), proxyConfig.getHost(), proxyConfig.getPort());
                 } else {
                     log.debug("已启用Telegram代理(无认证): {} {}:{}",
                             proxyConfig.getType(), proxyConfig.getHost(), proxyConfig.getPort());
@@ -151,23 +181,31 @@ public class TelegramBotConfig {
                 options.setProxyType(DefaultBotOptions.ProxyType.NO_PROXY);
             }
 
+        } catch (IllegalStateException e) {
+            if (strict) {
+                throw e;
+            }
+            applyDefaultOptions(options);
         } catch (Exception e) {
+            if (strict) {
+                throw new IllegalStateException("构建 Telegram 代理配置失败: " + e.getMessage(), e);
+            }
             log.warn("获取代理配置失败，使用默认设置: {}", e.getMessage());
-
-            // 默认配置
-            options.setMaxThreads(3);
-            options.setProxyType(DefaultBotOptions.ProxyType.NO_PROXY);
-
-            // 设置默认的RequestConfig
-            RequestConfig defaultConfig = RequestConfig.custom()
-                    .setConnectTimeout(15000)
-                    .setSocketTimeout(30000)
-                    .setConnectionRequestTimeout(10000)
-                    .build();
-            options.setRequestConfig(defaultConfig);
+            applyDefaultOptions(options);
         }
 
         return options;
+    }
+
+    private void applyDefaultOptions(DefaultBotOptions options) {
+        options.setMaxThreads(3);
+        options.setProxyType(DefaultBotOptions.ProxyType.NO_PROXY);
+        RequestConfig defaultConfig = RequestConfig.custom()
+                .setConnectTimeout(15000)
+                .setSocketTimeout(30000)
+                .setConnectionRequestTimeout(10000)
+                .build();
+        options.setRequestConfig(defaultConfig);
     }
 
     /**
@@ -185,15 +223,15 @@ public class TelegramBotConfig {
         }
     }
 
-    public synchronized void startBot(){
+    public synchronized void startBot() {
         if (!isTelegramConfigValid()) {
             log.debug("Telegram配置未启用或配置不完整，跳过机器人注册");
             return;
         }
         try {
-            // 获取配置
+            // 获取配置（每次重建 DefaultBotOptions，确保热加载最新代理配置）
             TelegramConfig telegramConfig = systemConfigService.getTelegramConfig();
-            DefaultBotOptions botOptions = botOptions();
+            DefaultBotOptions botOptions = createBotOptions(false);
 
             // 创建机器人实例
             TelegramBotCus bot = new TelegramBotCus(botOptions);
@@ -207,16 +245,15 @@ public class TelegramBotConfig {
                     Long botId = Long.parseLong(tokenParts[0]);
                     bot.setBotId(botId);
                 } catch (NumberFormatException e) {
-                    log.warn("无法解析Bot ID: {}", tokenParts[0]);
+                    log.warn("无法解析Bot ID");
                 }
             }
 
             bot.setBotToken(botToken);
             bot.setBotUsername("OCI_POOL_Bot");
 
-            log.debug("正在启动 Telegram 机器人...");
-            log.debug("Bot Username: {}", bot.getBotUsername());
-            log.debug("Bot Token: {}...", bot.getBotToken().substring(0, Math.min(5, bot.getBotToken().length())));
+            log.debug("正在启动 Telegram 机器人，username={}，proxyType={}",
+                    bot.getBotUsername(), botOptions.getProxyType());
 
             // 创建并注册机器人
             registerBotWithRetry(bot);
@@ -225,7 +262,6 @@ public class TelegramBotConfig {
             // 捕获所有其他异常，避免影响应用启动
             log.warn("注册Telegram机器人时发生未知错误，但不会影响应用启动: {}", e.getMessage());
         }
-
     }
 
     /**
@@ -233,51 +269,10 @@ public class TelegramBotConfig {
      */
     @Bean
     public CommandLineRunner registerTelegramBot() {
-        return args -> {
-            // 检查配置是否有效
-            if (!isTelegramConfigValid()) {
-                log.debug("Telegram配置未启用或配置不完整，跳过机器人注册");
-                return;
-            }
-
-            try {
-                // 获取配置
-                TelegramConfig telegramConfig = systemConfigService.getTelegramConfig();
-                DefaultBotOptions botOptions = botOptions();
-
-                // 创建机器人实例
-                TelegramBotCus bot = new TelegramBotCus(botOptions);
-                bot.setApplicationContext(applicationContext);
-
-                // 配置机器人参数
-                String botToken = telegramConfig.getBotToken();
-                String[] tokenParts = botToken.split(":");
-                if (tokenParts.length >= 2) {
-                    try {
-                        Long botId = Long.parseLong(tokenParts[0]);
-                        bot.setBotId(botId);
-                    } catch (NumberFormatException e) {
-                        log.warn("无法解析Bot ID: {}", tokenParts[0]);
-                    }
-                }
-
-                bot.setBotToken(botToken);
-                bot.setBotUsername("OCI_POOL_Bot");
-
-                log.debug("正在启动 Telegram 机器人...");
-                log.debug("Bot Username: {}", bot.getBotUsername());
-                log.debug("Bot Token: {}...", bot.getBotToken().substring(0, Math.min(5, bot.getBotToken().length())));
-
-                // 创建并注册机器人
-                registerBotWithRetry(bot);
-
-            } catch (Exception e) {
-                log.warn("注册Telegram机器人时发生未知错误，但不会影响应用启动: {}", e.getMessage());
-            }
-        };
+        return args -> startBot();
     }
 
-    private void registerBotWithRetry(TelegramBotCus bot) {
+    private synchronized void registerBotWithRetry(TelegramBotCus bot) {
         if (botRunning) {
             log.debug("Telegram 机器人已在运行，跳过重复注册");
             return;
@@ -290,6 +285,7 @@ public class TelegramBotConfig {
                 TelegramBotsApi botsApi = new TelegramBotsApi(DefaultBotSession.class);
                 botSession = (DefaultBotSession) botsApi.registerBot(bot);
                 setBotsApi(botsApi);
+                currentBot = bot;
 
                 log.info("Telegram 机器人启动成功!");
                 botRunning = true;
@@ -363,7 +359,6 @@ public class TelegramBotConfig {
     }
 
     public void reStart() {
-        stopBot();
-        registerTelegramBot();
+        restartBot();
     }
 }

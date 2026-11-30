@@ -5,6 +5,8 @@ import com.google.common.cache.CacheBuilder;
 import com.nodewebzsz.ociserver.config.exception.RateLimitException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.PostConstruct;
@@ -22,6 +24,8 @@ public class AuthSecurityService {
     public static final int LOGIN_LOCK_MINUTES = 15;
 
     public static final int MAX_VERIFY_FAIL_COUNT = 5;
+    public static final int MAX_MFA_FAIL_COUNT = 5;
+    public static final int MFA_LOCK_MINUTES = 15;
 
     public static final int SEND_RATE_LIMIT_SECONDS = 60;
     public static final int ALERT_THROTTLE_MINUTES = 10;
@@ -34,6 +38,10 @@ public class AuthSecurityService {
     // 验证码输错计数缓存 (5分钟)
     private Cache<String, AtomicInteger> verifyFailCountCache;
 
+    // MFA 校验失败计数与锁定缓存 (15分钟)
+    private Cache<String, AtomicInteger> mfaFailCountCache;
+    private Cache<String, Long> mfaLockCache;
+
     // 发送验证码 IP 限流缓存 (60秒)
     private Cache<String, Long> sendRateLimitCache;
 
@@ -41,6 +49,15 @@ public class AuthSecurityService {
     private Cache<String, Long> alertThrottleCache;
     // 冷却期间被抑制的告警计数 (10分钟)
     private Cache<String, AtomicInteger> alertSuppressedCountCache;
+
+    // 账号触发临时锁定时，可选地通过 Telegram 私聊自动下发一次性登录恢复码
+    @Autowired(required = false)
+    @Lazy
+    private TelegramLoginRecoveryService telegramLoginRecoveryService;
+
+    void setTelegramLoginRecoveryService(TelegramLoginRecoveryService telegramLoginRecoveryService) {
+        this.telegramLoginRecoveryService = telegramLoginRecoveryService;
+    }
 
     @PostConstruct
     public void init() {
@@ -54,6 +71,14 @@ public class AuthSecurityService {
 
         verifyFailCountCache = CacheBuilder.newBuilder()
                 .expireAfterWrite(5, TimeUnit.MINUTES)
+                .build();
+
+        mfaFailCountCache = CacheBuilder.newBuilder()
+                .expireAfterWrite(MFA_LOCK_MINUTES, TimeUnit.MINUTES)
+                .build();
+
+        mfaLockCache = CacheBuilder.newBuilder()
+                .expireAfterWrite(MFA_LOCK_MINUTES, TimeUnit.MINUTES)
                 .build();
 
         sendRateLimitCache = CacheBuilder.newBuilder()
@@ -118,6 +143,9 @@ public class AuthSecurityService {
             if (userFails >= MAX_LOGIN_FAIL_COUNT) {
                 loginLockCache.put("user:" + username, lockUntil);
                 log.warn("【安全防御】用户 [{}] 连续登录失败达 {} 次，已被锁定 {} 分钟", username, userFails, LOGIN_LOCK_MINUTES);
+                if (userFails == MAX_LOGIN_FAIL_COUNT) {
+                    notifyRecoveryOnAccountLocked(username, "连续登录密码验证失败");
+                }
             }
         }
 
@@ -137,10 +165,14 @@ public class AuthSecurityService {
         if (StringUtils.isNotBlank(ip)) {
             loginFailCountCache.invalidate("ip:" + ip);
             loginLockCache.invalidate("ip:" + ip);
+            mfaFailCountCache.invalidate("ip:" + ip);
+            mfaLockCache.invalidate("ip:" + ip);
         }
         if (StringUtils.isNotBlank(username)) {
             loginFailCountCache.invalidate("user:" + username);
             loginLockCache.invalidate("user:" + username);
+            mfaFailCountCache.invalidate("user:" + username);
+            mfaLockCache.invalidate("user:" + username);
         }
     }
 
@@ -151,6 +183,83 @@ public class AuthSecurityService {
         if (StringUtils.isNotBlank(ip)) {
             loginFailCountCache.invalidate("ip:" + ip);
             loginLockCache.invalidate("ip:" + ip);
+            mfaFailCountCache.invalidate("ip:" + ip);
+            mfaLockCache.invalidate("ip:" + ip);
+        }
+    }
+
+    // ==================== 1.5 MFA 验证码防爆破 ====================
+
+    /**
+     * 检查当前 IP 或主体是否因连续 MFA 验证失败被临时锁定
+     */
+    public void checkMfaLock(String ip, String principal) {
+        if (isWhitelistedIp(ip)) {
+            return;
+        }
+        if (StringUtils.isNotBlank(ip)) {
+            Long ipLockUntil = mfaLockCache.getIfPresent("ip:" + ip);
+            if (ipLockUntil != null) {
+                long remainingMinutes = Math.max(1, (ipLockUntil - System.currentTimeMillis()) / (60 * 1000));
+                throw new IllegalStateException("MFA 验证失败次数过多，已被临时锁定，请 " + remainingMinutes + " 分钟后再试");
+            }
+        }
+        if (StringUtils.isNotBlank(principal)) {
+            Long userLockUntil = mfaLockCache.getIfPresent("user:" + principal);
+            if (userLockUntil != null) {
+                long remainingMinutes = Math.max(1, (userLockUntil - System.currentTimeMillis()) / (60 * 1000));
+                throw new IllegalStateException("该账号 MFA 验证失败次数过多，已被临时锁定，请 " + remainingMinutes + " 分钟后再试");
+            }
+        }
+    }
+
+    /**
+     * 记录一次 MFA 验证失败，达到上限后锁定 15 分钟
+     */
+    public String recordMfaFailure(String ip, String principal) {
+        long lockUntil = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(MFA_LOCK_MINUTES);
+        boolean whitelisted = isWhitelistedIp(ip);
+
+        int ipFails = 0;
+        if (!whitelisted && StringUtils.isNotBlank(ip)) {
+            ipFails = incrementCache(mfaFailCountCache, "ip:" + ip);
+            if (ipFails >= MAX_MFA_FAIL_COUNT) {
+                mfaLockCache.put("ip:" + ip, lockUntil);
+                log.warn("【安全防御】IP [{}] 连续 MFA 验证失败达 {} 次，已被锁定 {} 分钟", ip, ipFails, MFA_LOCK_MINUTES);
+            }
+        }
+
+        int userFails = 0;
+        if (StringUtils.isNotBlank(principal)) {
+            userFails = incrementCache(mfaFailCountCache, "user:" + principal);
+            if (userFails >= MAX_MFA_FAIL_COUNT) {
+                mfaLockCache.put("user:" + principal, lockUntil);
+                log.warn("【安全防御】账号 [{}] 连续 MFA 验证失败达 {} 次，已被锁定 {} 分钟", principal, userFails, MFA_LOCK_MINUTES);
+                if (userFails == MAX_MFA_FAIL_COUNT) {
+                    notifyRecoveryOnAccountLocked(principal, "连续 MFA 验证码验证失败");
+                }
+            }
+        }
+
+        int maxFails = Math.max(ipFails, userFails);
+        if (maxFails >= MAX_MFA_FAIL_COUNT) {
+            return "MFA 验证失败次数已达上限，请 " + MFA_LOCK_MINUTES + " 分钟后再试";
+        }
+        int remaining = MAX_MFA_FAIL_COUNT - maxFails;
+        return "MFA验证码错误，还可尝试 " + remaining + " 次";
+    }
+
+    /**
+     * MFA 验证成功后清除失败计数与锁定
+     */
+    public void clearMfaFailure(String ip, String principal) {
+        if (StringUtils.isNotBlank(ip)) {
+            mfaFailCountCache.invalidate("ip:" + ip);
+            mfaLockCache.invalidate("ip:" + ip);
+        }
+        if (StringUtils.isNotBlank(principal)) {
+            mfaFailCountCache.invalidate("user:" + principal);
+            mfaLockCache.invalidate("user:" + principal);
         }
     }
 
@@ -158,12 +267,34 @@ public class AuthSecurityService {
      * 密码重置成功后，解除该账号及登录失败锁定状态，确保用户可立即使用新密码登录
      */
     public void clearLoginLockAfterPasswordReset(String username) {
+        clearLoginAndMfaLock(username);
+    }
+
+    /**
+     * 解除登录与 MFA 临时锁定（用于密码重置或 Telegram 私聊恢复解锁，不改动数据库 IP 封禁记录）
+     */
+    public void clearLoginAndMfaLock(String username) {
         if (StringUtils.isNotBlank(username)) {
             loginFailCountCache.invalidate("user:" + username);
             loginLockCache.invalidate("user:" + username);
+            mfaFailCountCache.invalidate("user:" + username);
+            mfaLockCache.invalidate("user:" + username);
         }
         loginFailCountCache.invalidateAll();
         loginLockCache.invalidateAll();
+        mfaFailCountCache.invalidateAll();
+        mfaLockCache.invalidateAll();
+    }
+
+    private void notifyRecoveryOnAccountLocked(String username, String reason) {
+        if (telegramLoginRecoveryService == null || StringUtils.isBlank(username)) {
+            return;
+        }
+        try {
+            telegramLoginRecoveryService.onAccountLockedAsync(username, reason);
+        } catch (Exception e) {
+            log.warn("触发 Telegram 账号锁定恢复通知失败，异常类型：{}", e.getClass().getSimpleName());
+        }
     }
 
     // ==================== 2. 验证码输错熔断作废 ====================

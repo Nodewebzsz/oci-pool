@@ -5,17 +5,27 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
+import javax.persistence.LockModeType;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface OracleInstanceDetailRepository extends JpaRepository<InstanceDetails, Long>, JpaSpecificationExecutor<InstanceDetails> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from InstanceDetails i where i.id = :id")
+    Optional<InstanceDetails> lockById(@Param("id") Long id);
+
+    @Modifying
+    @Query("update InstanceDetails i set i.monitorInstalled = :installed, i.lastHeartbeat = :heartbeat where i.id = :id")
+    void updateProbeState(@Param("id") Long id, @Param("installed") boolean installed, @Param("heartbeat") Date heartbeat);
+
     // Additional query methods can be added here if needed
 
     List<InstanceDetails> findByTenantId(Long tenantId);
@@ -62,14 +72,6 @@ public interface OracleInstanceDetailRepository extends JpaRepository<InstanceDe
     @Modifying
     @Query("UPDATE InstanceDetails i SET i.enablePing = :enablePing WHERE i.cloudType = :cloudType")
     int updateEnablePingByCloudType(@Param("cloudType") int cloudType, @Param("enablePing") int enablePing);
-
-    /**
-     * 只更新心跳时间
-     */
-    @Modifying
-    @Transactional
-    @Query("update InstanceDetails i set i.lastHeartbeat = ?2 where i.instanceId = ?1")
-    void updateHeartbeat(String instanceId, Date time);
 
     /**
      * 查找离线机器

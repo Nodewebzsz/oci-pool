@@ -35,6 +35,7 @@ import org.telegram.telegrambots.bots.DefaultBotOptions;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
@@ -81,7 +82,7 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
     private static final String BTN_BACK = "↩️ 返回";
 
     private static final String URL_GITHUB = "https://github.com/Nodewebzsz/oci-pool";
-    private static final String URL_COMMUNITY = "https://t.me/+M7XhteVCMMU5ZDhh";
+    private static final String URL_COMMUNITY = "https://t.me/xcwebThree";
 
     private static final int PAGE_SIZE_TENANT = 10;
     private static final int PAGE_SIZE_BOOT_LOG = 5;
@@ -242,14 +243,14 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
                 log.info("已发送欢迎消息到聊天: chatId:{}", chatId);
             }
         } catch (TelegramApiException e) {
-            if (e.getMessage().contains("Connection refused") ||
-                    e.getMessage().contains("timeout")) {
-                log.warn("网络连接问题，欢迎消息发送失败: {}", e.getMessage());
+            String errMsg = e.getMessage() != null ? e.getMessage() : "";
+            if (errMsg.contains("Connection refused") || errMsg.contains("timeout")) {
+                log.warn("网络连接问题，欢迎消息发送失败，异常类型：{}", e.getClass().getSimpleName());
             } else {
-                log.error("发送欢迎消息失败: {}", e.getMessage());
+                log.error("发送欢迎消息失败，异常类型：{}", e.getClass().getSimpleName());
             }
         } catch (Exception e) {
-            log.warn("发送欢迎消息时发生未知错误: {}", e.getMessage());
+            log.warn("发送欢迎消息时发生未知错误，异常类型：{}", e.getClass().getSimpleName());
         }
     }
 
@@ -279,7 +280,7 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
                 handleCallbackQuery(update.getCallbackQuery());
             }
         } catch (Exception e) {
-            log.error("处理更新时出错: {}", e.getMessage(), e);
+            log.error("处理更新时出错，异常类型：{}", e.getClass().getSimpleName());
         }
     }
 
@@ -287,11 +288,16 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
      * 处理文本消息
      */
     private void handleTextMessage(Message message) {
+        // 最高优先级拦截 /unlock_login 与含 LGR- 恢复码的私聊消息，严禁流入日志、pending 输入或 AI 对话
+        if (handleLoginRecoveryIfNeeded(message)) {
+            return;
+        }
+
         Long chatId = message.getChatId();
         String text = message.getText();
         User user = message.getFrom();
 
-        log.debug("收到消息: {} 来自: {}", text, chatId);
+        log.debug("收到 Telegram 文本消息，messageId: {}，chatId: {}", message.getMessageId(), chatId);
 
         try {
             TelegramUserService telegramUserService = getTelegramUserService();
@@ -383,8 +389,42 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
                 }
             }
         } catch (Exception e) {
-            log.error("处理文本消息时出错: {}", e.getMessage(), e);
+            log.error("处理文本消息时出错，异常类型：{}", e.getClass().getSimpleName());
             sendTextMessage(chatId, "处理消息时出现错误，请稍后重试。");
+        }
+    }
+
+    private boolean handleLoginRecoveryIfNeeded(Message message) {
+        if (message == null || !TelegramLoginRecoveryHandler.isRecoveryText(message.getText())) {
+            return false;
+        }
+        try {
+            if (applicationContext == null) {
+                return true;
+            }
+            TelegramLoginRecoveryHandler handler = applicationContext.getBean(TelegramLoginRecoveryHandler.class);
+            return handler.handle(message, this.botToken, new TelegramLoginRecoveryHandler.Messenger() {
+                @Override
+                public void reply(long targetChatId, String replyText) throws Exception {
+                    SendMessage response = SendMessage.builder()
+                            .chatId(String.valueOf(targetChatId))
+                            .text(replyText)
+                            .build();
+                    execute(response);
+                }
+
+                @Override
+                public void delete(long targetChatId, int targetMessageId) throws Exception {
+                    DeleteMessage deletion = DeleteMessage.builder()
+                            .chatId(String.valueOf(targetChatId))
+                            .messageId(targetMessageId)
+                            .build();
+                    execute(deletion);
+                }
+            });
+        } catch (Exception e) {
+            log.warn("调用 Telegram 登录恢复处理器失败，异常类型：{}", e.getClass().getSimpleName());
+            return true;
         }
     }
 
@@ -1187,6 +1227,7 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
                 "▪️ <code>/active</code> — 激活账号\n" +
                 "▪️ <code>/banIp 1.2.3.4</code> — 封禁 IP\n" +
                 "▪️ <code>/unbanIp 1.2.3.4</code> — 解除封禁\n" +
+                "▪️ <code>/unlock_login</code> — 私聊登录恢复解锁\n" +
                 "▪️ 直接发送消息 — 与 AI 助手对话 🤖\n" +
                 DIVIDER_THIN + "\n" +
                 "⭐ <b>项目地址</b>\n" +

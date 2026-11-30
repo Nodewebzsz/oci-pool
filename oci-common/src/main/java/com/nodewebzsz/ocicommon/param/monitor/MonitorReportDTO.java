@@ -15,8 +15,11 @@ import java.util.List;
  */
 @Data
 public class MonitorReportDTO implements Serializable {
-    /** 机器身份凭证(机器实例id也就是instanceId) */
+    /** 供客户端匹配实例的标识，鉴权凭据通过 HTTP Authorization 发送。 */
     private String token;
+
+    private String resourceProbeState;
+    private Long lastAuthenticatedReportAt;
 
     /** 上报时间戳 (可选，如果脚本没发可以用后端接收时间) */
     private Long timestamp;

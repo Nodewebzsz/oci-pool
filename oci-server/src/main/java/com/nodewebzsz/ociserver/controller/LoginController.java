@@ -23,7 +23,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -44,7 +43,6 @@ import static com.nodewebzsz.ocicommon.constant.Constants.RSA_PUBLIC_KEY;
 import static com.nodewebzsz.ociserver.utils.DesktopUtils.isMobileRequest;
 
 @Controller
-@CrossOrigin
 @Slf4j
 public class LoginController {
 
@@ -125,9 +123,14 @@ public class LoginController {
             com.nodewebzsz.dao.entity.LoginUser user = credentialResult.getUser();
 
             // 验证额外因子（MFA / 消息验证码）
-            String factorError = validateAdditionalFactors(request, username);
-            if (factorError != null) {
-                redirectError(response, request, isAjax, mobile, factorError);
+            FactorValidationResult factorResult = validateAdditionalFactors(request, clientIp, username);
+            if (!factorResult.passed) {
+                if (factorResult.submittedCode) {
+                    // 仅在用户实际提交了错误验证码 / MFA 码时计入防爆破失败，避免破坏两步登录首次弹窗提示
+                    loginFailureGuard.failed(clientIp, username, false);
+                    authSecurityService.recordLoginFailure(clientIp, username);
+                }
+                redirectError(response, request, isAjax, mobile, factorResult.errorMessage);
                 return;
             }
 
@@ -165,46 +168,80 @@ public class LoginController {
         }
     }
 
-    private String validateAdditionalFactors(HttpServletRequest request, String username) {
+    private static final class FactorValidationResult {
+        final boolean passed;
+        final boolean submittedCode;
+        final String errorMessage;
+
+        private FactorValidationResult(boolean passed, boolean submittedCode, String errorMessage) {
+            this.passed = passed;
+            this.submittedCode = submittedCode;
+            this.errorMessage = errorMessage;
+        }
+
+        static FactorValidationResult ok() {
+            return new FactorValidationResult(true, false, null);
+        }
+
+        static FactorValidationResult missing(String msg) {
+            return new FactorValidationResult(false, false, msg);
+        }
+
+        static FactorValidationResult invalid(String msg) {
+            return new FactorValidationResult(false, true, msg);
+        }
+    }
+
+    private FactorValidationResult validateAdditionalFactors(HttpServletRequest request, String clientIp, String username) {
         boolean messageEnabled = isMessageEnabled();
         MfaConfig mfaConfig = systemConfigService.getMfaConfig();
         boolean mfaEnabled = mfaConfig != null && mfaConfig.isEnabled();
 
         if (!messageEnabled && !mfaEnabled) {
-            return null;
+            return FactorValidationResult.ok();
         }
 
         String verificationCode = request.getParameter("verificationCode");
         String mfaCode = request.getParameter("mfaCode");
+        boolean hasVerificationCode = StringUtils.hasText(verificationCode);
+        boolean hasMfaCode = StringUtils.hasText(mfaCode);
 
-        if (messageEnabled && StringUtils.hasText(verificationCode)) {
+        if (messageEnabled && hasVerificationCode) {
             try {
                 verifyService.checkCodeForLogin(username, verificationCode);
-                return null;
+                return FactorValidationResult.ok();
             } catch (Exception e) {
                 log.warn("消息验证码验证失败：{}", e.getMessage());
             }
         }
 
-        if (mfaEnabled && StringUtils.hasText(mfaCode)) {
+        String mfaFailMessage = null;
+        if (mfaEnabled && hasMfaCode) {
+            authSecurityService.checkMfaLock(clientIp, username);
             try {
                 if (otpService.verifyMfaCode(mfaCode)) {
-                    return null;
+                    authSecurityService.clearMfaFailure(clientIp, username);
+                    return FactorValidationResult.ok();
                 }
             } catch (Exception e) {
                 log.warn("MFA验证码验证失败：{}", e.getMessage());
             }
+            mfaFailMessage = authSecurityService.recordMfaFailure(clientIp, username);
         }
 
         if (messageEnabled && mfaEnabled) {
-            if (!StringUtils.hasText(verificationCode) && !StringUtils.hasText(mfaCode)) {
-                return "请提供消息验证码或MFA验证码";
+            if (!hasVerificationCode && !hasMfaCode) {
+                return FactorValidationResult.missing("请提供消息验证码或MFA验证码");
             }
-            return "验证码错误，请检查消息验证码或MFA验证码";
+            return FactorValidationResult.invalid(mfaFailMessage != null ? mfaFailMessage : "验证码错误，请检查消息验证码或MFA验证码");
         } else if (messageEnabled) {
-            return StringUtils.hasText(verificationCode) ? "消息验证码错误" : "请提供消息验证码";
+            return hasVerificationCode
+                    ? FactorValidationResult.invalid("消息验证码错误")
+                    : FactorValidationResult.missing("请提供消息验证码");
         } else {
-            return StringUtils.hasText(mfaCode) ? "MFA验证码错误" : "请提供MFA验证码";
+            return hasMfaCode
+                    ? FactorValidationResult.invalid(mfaFailMessage != null ? mfaFailMessage : "MFA验证码错误")
+                    : FactorValidationResult.missing("请提供MFA验证码");
         }
     }
 

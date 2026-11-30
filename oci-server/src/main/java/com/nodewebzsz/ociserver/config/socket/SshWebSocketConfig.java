@@ -19,16 +19,18 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 public class SshWebSocketConfig implements WebSocketConfigurer {
 
     private final SshWebSocketHandler sshWebSocketHandler;
+    private final PanelWebSocketHandshake handshake;
 
-    public SshWebSocketConfig(@Qualifier("sshWebSocketHandler") SshWebSocketHandler sshWebSocketHandler) {
+    public SshWebSocketConfig(@Qualifier("sshWebSocketHandler") SshWebSocketHandler sshWebSocketHandler,
+                                  PanelWebSocketHandshake handshake) {
         this.sshWebSocketHandler = sshWebSocketHandler;
+        this.handshake = handshake;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
 
         // 添加SSH WebSocket处理器
-        registry.addHandler(sshWebSocketHandler, "/ws/ssh")
-                .setAllowedOrigins("*");
+        handshake.register(registry, sshWebSocketHandler, "/ws/ssh");
     }
 }

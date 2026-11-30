@@ -1,12 +1,120 @@
 #!/bin/bash
 
-# ================= 动态配置区域 =================
-# 这些变量将由 Java 后端动态替换
-SERVER_URL={{SERVER_URL}}
-TOKEN={{TOKEN}}
-INTERVAL={{INTERVAL}}
-DEBUG=false
-# ===========================================
+export LC_ALL=C
+CONFIG_DIR=/etc/vps-agent
+CONFIG_FILE="$CONFIG_DIR/monitor.conf"
+AGENT_FILE=/usr/local/bin/vps-agent.sh
+UNIT_FILE=/etc/systemd/system/vps-agent.service
+
+load_config() {
+    local file=$1
+    [[ -f "$file" && ! -L "$file" && -O "$file" && $(stat -c %a -- "$file") == 600 ]] || {
+        echo "Resource probe configuration must be owned by the service account with mode 0600." >&2
+        return 1
+    }
+    source "$file"
+    [[ ${SERVER_URL:-} =~ ^https?:// && -n "${INSTANCE_ID:-}" &&
+        ${REPORT_CREDENTIAL:-} =~ ^[A-Za-z0-9_-]{43}$ &&
+        ${INTERVAL:-} =~ ^[0-9]+$ ]] || {
+        echo "Resource probe configuration is incomplete. Reinstall the probe from the panel." >&2
+        return 1
+    }
+}
+
+install_monitor() (
+    set -eu
+    umask 077
+    [[ $(id -u) == 0 ]] && command -v curl >/dev/null && command -v systemctl >/dev/null &&
+        [[ -d /run/systemd/system && ! -L "$CONFIG_DIR" ]] || {
+        echo "The resource probe requires root, curl, systemd and a regular configuration directory." >&2
+        exit 1
+    }
+    load_config "$1"
+
+    local backup was_enabled=0 was_active=0
+    backup=$(mktemp -d /tmp/vps-agent-backup.XXXXXX)
+    for file in "$AGENT_FILE" "$UNIT_FILE" "$CONFIG_FILE"; do
+        if [[ -e "$file" || -L "$file" ]]; then
+            cp -a -- "$file" "$backup/"
+        fi
+    done
+    if systemctl is-enabled --quiet vps-agent.service; then was_enabled=1; fi
+    if systemctl is-active --quiet vps-agent.service; then was_active=1; fi
+    rollback_install() {
+        local status=$?
+        set +e
+        if (( status != 0 )); then
+            systemctl disable --now vps-agent.service >/dev/null 2>&1
+            for file in "$AGENT_FILE" "$UNIT_FILE" "$CONFIG_FILE"; do
+                rm -f -- "$file"
+                if [[ -e "$backup/${file##*/}" || -L "$backup/${file##*/}" ]]; then
+                    cp -a -- "$backup/${file##*/}" "$file"
+                fi
+            done
+            systemctl daemon-reload
+            if (( was_enabled )); then systemctl enable vps-agent.service; fi
+            if (( was_active )); then systemctl start vps-agent.service; fi
+        fi
+        rm -rf -- "$backup"
+        exit "$status"
+    }
+    trap rollback_install EXIT
+
+    install -d -m 700 -- "$CONFIG_DIR"
+    chown 0:0 "$CONFIG_DIR"
+    install -m 600 -- "$1" "$CONFIG_FILE"
+    install -m 700 -- "$0" "$AGENT_FILE"
+    cat > "$UNIT_FILE" <<'VPS_RESOURCE_UNIT'
+[Unit]
+Description=VPS Monitor Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/vps-agent.sh
+Restart=always
+RestartSec=5s
+UMask=0077
+User=root
+
+[Install]
+WantedBy=multi-user.target
+VPS_RESOURCE_UNIT
+    chmod 644 "$UNIT_FILE"
+    systemctl daemon-reload
+    systemctl enable vps-agent.service
+    systemctl restart vps-agent.service
+    systemctl is-active --quiet vps-agent.service
+    printf '%s\n' 'Resource probe service started.'
+)
+
+case ${1:-} in
+    install)
+        install_monitor "${2:?Missing resource probe configuration}"
+        exit $?
+        ;;
+    uninstall)
+        set -e
+        systemctl disable --now vps-agent.service
+        rm -f -- "$UNIT_FILE" "$AGENT_FILE" "$CONFIG_FILE"
+        rmdir -- "$CONFIG_DIR" 2>/dev/null || true
+        systemctl daemon-reload
+        exit 0
+        ;;
+esac
+
+load_config "$CONFIG_FILE" || exit 1
+
+json_string() {
+    local value=$1
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//$'\n'/\\n}
+    value=${value//$'\r'/\\r}
+    value=${value//$'\t'/\\t}
+    printf '"%s"' "$value"
+}
 
 # 获取主网卡名称 (自动识别流量最大的网卡或默认路由网卡)
 MAIN_INTERFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
@@ -86,6 +194,8 @@ run_monitor() {
         NET_INFO=$(grep "$MAIN_INTERFACE:" /proc/net/dev)
         RX_BYTES=$(echo $NET_INFO | awk '{print $2}')
         TX_BYTES=$(echo $NET_INFO | awk '{print $10}')
+        RX_BYTES=${RX_BYTES:-0}
+        TX_BYTES=${TX_BYTES:-0}
 
         if [ $PREV_RX_BYTES -eq 0 ]; then
             RX_RATE=0
@@ -103,17 +213,17 @@ run_monitor() {
         # 6. === 组装 JSON ===
         JSON_DATA=$(cat <<EOF
 {
-  "token": "$TOKEN",
+  "token": $(json_string "$INSTANCE_ID"),
   "host": {
-    "name": "$HOSTNAME",
-    "os": "$OS_NAME",
-    "kernel": "$KERNEL",
+    "name": $(json_string "$HOSTNAME"),
+    "os": $(json_string "$OS_NAME"),
+    "kernel": $(json_string "$KERNEL"),
     "uptime": $UPTIME
   },
   "cpu": {
     "cores": $CPU_CORES,
     "usage": $CPU_USAGE,
-    "model": "$CPU_MODEL",
+    "model": $(json_string "$CPU_MODEL"),
     "load": [$LOAD_AVG]
   },
   "memory": {
@@ -126,7 +236,7 @@ run_monitor() {
     "used": $DISK_USED
   },
   "network": {
-    "interface": "$MAIN_INTERFACE",
+    "interface": $(json_string "$MAIN_INTERFACE"),
     "rx_rate": $RX_RATE,
     "tx_rate": $TX_RATE,
     "rx_total": $RX_BYTES,
@@ -137,61 +247,12 @@ EOF
 )
 
         # 7. === 发送 ===
-        if [ "$DEBUG" = true ]; then
-            echo "$JSON_DATA"
-        else
-            # -k 允许不安全HTTPS, -s 静默模式, --connect-timeout 设置超时
-            curl -k -H "Content-Type: application/json" -X POST -d "$JSON_DATA" --connect-timeout 5 -m 5 -s "$SERVER_URL" > /dev/null
-        fi
+        printf 'header = "Authorization: Bearer %s"\n' "$REPORT_CREDENTIAL" |
+            curl -q --config - --silent --show-error --fail --connect-timeout 5 --max-time 5 \
+                -H 'Content-Type: application/json' --data-binary "$JSON_DATA" "$SERVER_URL" >/dev/null
 
         sleep $INTERVAL
     done
 }
 
-# --- 自动安装 Systemd 服务 (实现开机自启) ---
-if [ "$1" == "install" ]; then
-    echo "🔧 开始安装监控探针..."
-
-    # 1. 移动脚本
-    cp "$0" /usr/local/bin/vps-agent.sh
-    chmod +x /usr/local/bin/vps-agent.sh
-
-    # 2. 写入 Systemd 服务文件
-    cat > /etc/systemd/system/vps-agent.service <<EOF
-[Unit]
-Description=VPS Monitor Agent
-After=network.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/vps-agent.sh
-Restart=always
-RestartSec=5s
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-    # 3. 启动服务
-    systemctl daemon-reload
-    systemctl enable vps-agent
-    systemctl restart vps-agent
-
-    echo "✅ 安装成功！监控服务已启动。"
-    exit 0
-fi
-
-# 卸载逻辑
-if [ "$1" == "uninstall" ]; then
-    echo "🗑️ 正在卸载监控探针..."
-    systemctl stop vps-agent
-    systemctl disable vps-agent
-    rm -f /etc/systemd/system/vps-agent.service
-    rm -f /usr/local/bin/vps-agent.sh
-    systemctl daemon-reload
-    echo "✅ 卸载完成。"
-    exit 0
-fi
-
-# 如果没有任何参数，直接运行（用于前台调试或Systemd调用）
 run_monitor

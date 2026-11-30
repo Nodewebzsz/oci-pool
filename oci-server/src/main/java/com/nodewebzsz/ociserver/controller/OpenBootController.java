@@ -35,7 +35,6 @@ import static com.nodewebzsz.ociserver.utils.DesktopUtils.isMobileRequest;
  * @date 2024:10:11日 22:35
  */
 @Controller
-@CrossOrigin
 @RequestMapping("/boot")
 @Slf4j
 public class OpenBootController  extends BaseController{

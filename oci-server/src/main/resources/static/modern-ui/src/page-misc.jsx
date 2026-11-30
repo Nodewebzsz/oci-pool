@@ -3143,9 +3143,13 @@ function ResListPage({ density = 'compact' }) {
       const uid = i + 1;
       const online = inst.status === 'running';
       const instanceId = inst.ocid || `ocid1.instance..${btoa(String(uid) + inst.name).slice(0, 16).toLowerCase()}`;
-      const live = metricsByTokenRef.current[instanceId];
+      const live = inst.resourceProbeState === 'not_installed' ? null : metricsByTokenRef.current[instanceId];
       const monitorInstalled = !!inst.monitorInstalled || !!(live && live.hasLiveMetrics);
-      const lastBeatMs = (live && live.lastBeatMs) || inst.lastHeartbeatMs || 0;
+      const liveIsNewer = live && live.lastAuthenticatedReportAt > inst.lastAuthenticatedReportAt;
+      const resourceProbeState = (liveIsNewer && live.resourceProbeState) || inst.resourceProbeState
+        || (monitorInstalled ? 'upgrade_required' : 'not_installed');
+      const lastAuthenticatedReportAt = liveIsNewer ? live.lastAuthenticatedReportAt : inst.lastAuthenticatedReportAt;
+      const lastBeatMs = (live && live.lastBeatMs) || lastAuthenticatedReportAt || 0;
       return {
         id: uid,
         dbId: inst.id ? String(inst.id) : '',
@@ -3163,6 +3167,8 @@ function ResListPage({ density = 'compact' }) {
         tenantCustom: inst.tenantCustom || '',
         online,
         monitorInstalled,
+        resourceProbeState,
+        lastAuthenticatedReportAt,
         hasLiveMetrics: !!(live && live.hasLiveMetrics),
         lastBeatMs,
         monitorWarning: false,
@@ -3198,7 +3204,8 @@ function ResListPage({ density = 'compact' }) {
       id: i.id,
       ocid: i.instanceId || '',
       monitorInstalled: !!i.monitorInstalled,
-      lastHeartbeatMs: parseHeartbeatMs(i.lastHeartbeat),
+      resourceProbeState: i.resourceProbeState,
+      lastAuthenticatedReportAt: parseHeartbeatMs(i.lastAuthenticatedReportAt),
       tenantId: String(i.tenantIdStr || i.tenantId || ''),
       name: i.displayName || '',
       status: (i.state || '').toLowerCase(),
@@ -3223,6 +3230,33 @@ function ResListPage({ density = 'compact' }) {
   React.useEffect(() => {
     reloadAll(true);
   }, [reloadAll]);
+
+  const pendingProbeIds = cards.filter(card => card.dbId && card.resourceProbeState === 'awaiting_report')
+    .map(card => card.dbId).join(',');
+  React.useEffect(() => {
+    if (!pendingProbeIds) return;
+    let active = true;
+    let inFlight = false;
+    const timer = setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      const results = await Promise.allSettled(pendingProbeIds.split(',').map(async id => {
+        const result = await window.ociServices.system.monitorProbeStatus(id);
+        return [id, result?.data];
+      }));
+      inFlight = false;
+      if (!active) return;
+      const states = Object.fromEntries(results.filter(result => result.status === 'fulfilled').map(result => result.value));
+      setCards(previous => previous.map(card => {
+        const status = states[card.dbId];
+        if (!status || card.resourceProbeState !== 'awaiting_report') return card;
+        return { ...card, resourceProbeState: status.state,
+          monitorInstalled: card.monitorInstalled || status.state === 'verified',
+          lastAuthenticatedReportAt: parseHeartbeatMs(status.lastAuthenticatedReportAt) };
+      }));
+    }, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [pendingProbeIds]);
 
   React.useEffect(() => {
     let alive = true;
@@ -3258,6 +3292,8 @@ function ResListPage({ density = 'compact' }) {
           const nextMetrics = {
             hasLiveMetrics: true,
             lastBeatMs: Date.now(),
+            resourceProbeState: msg.resourceProbeState,
+            lastAuthenticatedReportAt: parseHeartbeatMs(msg.lastAuthenticatedReportAt),
             cpuPct: cpuUsage,
             memPct,
             diskPct,
@@ -3265,9 +3301,12 @@ function ResListPage({ density = 'compact' }) {
             netTx: formatNetSpeed(txRate),
             load: loadVal,
           };
+          if (metricsByTokenRef.current[token]?.lastAuthenticatedReportAt > nextMetrics.lastAuthenticatedReportAt) return;
           metricsByTokenRef.current[token] = nextMetrics;
           setCards(prev => prev.map(card => card.instanceId === token
-            ? { ...card, ...nextMetrics, monitorInstalled: true, monitorWarning: false }
+            && nextMetrics.lastAuthenticatedReportAt >= card.lastAuthenticatedReportAt
+            ? { ...card, ...nextMetrics, resourceProbeState: nextMetrics.resourceProbeState || card.resourceProbeState,
+              monitorInstalled: true, monitorWarning: false }
             : card));
         } catch (_) {}
       };
@@ -3286,7 +3325,7 @@ function ResListPage({ density = 'compact' }) {
       setCards(prev => {
         let changed = false;
         const next = prev.map(card => {
-          const shouldWarn = Boolean(card.online && card.monitorInstalled && card.lastBeatMs > 0 && (now - card.lastBeatMs > 12000));
+          const shouldWarn = Boolean(card.online && card.hasLiveMetrics && card.lastBeatMs > 0 && (now - card.lastBeatMs > 12000));
           if (card.monitorWarning !== shouldWarn) {
             changed = true;
             return { ...card, monitorWarning: shouldWarn };
@@ -3650,12 +3689,18 @@ function ResListPage({ density = 'compact' }) {
         ) : (
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))',
             gap: 12,
           }}>
             {filtered.map(c => {
               const ac = archColor(c.architecture);
-              const monitorNeeded = c.online && !c.monitorInstalled;
+              const monitorNeeded = c.online && (c.resourceProbeState === 'not_installed' || c.resourceProbeState === 'upgrade_required');
+              const probeStatus = {
+                not_installed: ['probe.statusNotInstalled', 'var(--fg-3)'],
+                upgrade_required: ['probe.statusUpgrade', 'var(--orange)'],
+                awaiting_report: ['probe.statusAwaiting', 'var(--fg-2)'],
+                verified: ['probe.statusVerified', 'var(--success)'],
+              }[c.resourceProbeState];
               return (
                 <div key={c.id} style={{
                   background: 'var(--bg-1)',
@@ -3810,12 +3855,16 @@ function ResListPage({ density = 'compact' }) {
                         <span className="num mono">{c.netTx}</span>
                       </span>
                       <div style={{ flex: 1 }} />
-                      {c.monitorWarning ? (
-                        <span style={{ fontSize: 10, color: 'var(--orange)', fontWeight: 600 }}>心跳超时</span>
-                      ) : !c.hasLiveMetrics && c.online ? (
-                        <span style={{ fontSize: 10, color: 'var(--fg-3)' }}>{c.monitorInstalled ? '等待上报' : '未装探针'}</span>
-                      ) : null}
+                      {c.monitorWarning && (
+                        <span style={{ fontSize: 10, color: 'var(--orange)', fontWeight: 600 }}>{tr('probe.heartbeatTimeout')}</span>
+                      )}
                     </div>
+                    {probeStatus && <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '3px 8px', fontSize: 10.5 }}>
+                      <span aria-live="polite" style={{ color: probeStatus[1], fontWeight: 600 }}>{tr(probeStatus[0])}</span>
+                      {c.lastAuthenticatedReportAt > 0 && <span style={{ color: 'var(--fg-2)' }}>
+                        {tr('probe.lastReport').replace('{0}', new Date(c.lastAuthenticatedReportAt).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en'))}
+                      </span>}
+                    </div>}
                   </div>
 
                   {/* Card actions */}
@@ -3862,7 +3911,7 @@ function ResListPage({ density = 'compact' }) {
                     );
                   })()}
                   <div style={{
-                    display: 'flex', gap: 6,
+                    display: 'flex', flexWrap: 'wrap', gap: 6,
                     padding: '8px 14px',
                     borderTop: '1px solid var(--border)',
                     background: 'var(--bg-2)',
@@ -3879,23 +3928,23 @@ function ResListPage({ density = 'compact' }) {
                     </button>
                     {(() => {
                       const agent = c.dbId ? agentMap[c.dbId] : null;
-                      const installed = agent ? !!agent.monitorInstalled : c.monitorInstalled;
-                      const needsUpgrade = agent && agent.qualityStatus === 'upgrade_required';
+                      const installed = c.monitorInstalled || !!agent?.monitorInstalled;
+                      const needsUpgrade = c.resourceProbeState === 'upgrade_required' || agent?.qualityStatus === 'upgrade_required';
+                      const canReinstall = installed || c.resourceProbeState === 'awaiting_report';
                       const busy = agentBusyId === c.dbId;
                       return (
                         <>
-                          {c.online && (!installed || needsUpgrade) && (
-                            <button disabled={busy || !c.dbId} onClick={async () => {
+                          {c.online && (
+                            <button disabled={!!agentBusyId || !c.dbId} aria-busy={busy} onClick={async () => {
                               if (!c.dbId) return;
                               setAgentBusyId(c.dbId);
                               try {
                                 const res = await window.ociServices.system.monitorInstallAgent(c.dbId);
-                                if (res && res.success === false) throw new Error(res.message || '安装失败');
-                                setCards(prev => prev.map(x => x.id === c.id ? { ...x, monitorInstalled: true } : x));
-                                shell.showToast(res?.message || tr('pageMisc.24361c').replace('{0}', c.publicIp), { kind: 'success' });
-                                await loadNqOverview();
+                                if (res && res.success === false) throw new Error(lang === 'zh' && res.message ? res.message : tr('probe.installError'));
+                                shell.showToast(tr('pageMisc.24361c').replace('{0}', c.publicIp), { kind: 'success' });
+                                await reloadAll();
                               } catch (e) {
-                                shell.showToast(e.message || '探针安装失败', { kind: 'error' });
+                                shell.showToast(e.message || tr('probe.installError'), { kind: 'error' });
                               } finally {
                                 setAgentBusyId('');
                               }
@@ -3908,11 +3957,11 @@ function ResListPage({ density = 'compact' }) {
                                 display: 'inline-flex', alignItems: 'center', gap: 4,
                               }}>
                               <Icon name={busy ? 'loader-2' : 'download'} size={10} className={busy ? 'spin' : ''} />
-                              {needsUpgrade ? tr('nq.upgradeAgent') : tr('pageMisc.76907a')}
+                              {needsUpgrade ? tr('nq.upgradeAgent') : canReinstall ? tr('probe.reinstall') : tr('pageMisc.76907a')}
                             </button>
                           )}
                           {installed && (
-                            <button disabled={busy || !c.dbId} onClick={() => shell.openConfirm({
+                            <button disabled={!!agentBusyId || !c.dbId} aria-busy={busy} onClick={() => shell.openConfirm({
                               title: tr('pageMisc.1f2ea6').replace('{0}', c.publicIp),
                               body: <div>{tr('pageMisc.e7357c')}</div>,
                               danger: true, confirmLabel: tr('pageMisc.81824c'),
@@ -3921,12 +3970,12 @@ function ResListPage({ density = 'compact' }) {
                                 setAgentBusyId(c.dbId);
                                 try {
                                   const res = await window.ociServices.system.monitorUninstallAgent(c.dbId);
-                                  if (res && res.success === false) throw new Error(res.message || '卸载失败');
-                                  setCards(prev => prev.map(x => x.id === c.id ? { ...x, monitorInstalled: false } : x));
-                                  shell.showToast(res?.message || tr('pageMisc.f45226').replace('{0}', c.publicIp), { kind: 'warn' });
-                                  await loadNqOverview();
+                                  if (res && res.success === false) throw new Error(lang === 'zh' && res.message ? res.message : tr('probe.uninstallError'));
+                                  delete metricsByTokenRef.current[c.instanceId];
+                                  shell.showToast(tr('pageMisc.f45226').replace('{0}', c.publicIp), { kind: 'warn' });
+                                  await reloadAll();
                                 } catch (e) {
-                                  shell.showToast(e.message || '卸载失败', { kind: 'error' });
+                                  shell.showToast(e.message || tr('probe.uninstallError'), { kind: 'error' });
                                 } finally {
                                   setAgentBusyId('');
                                 }
@@ -5228,6 +5277,553 @@ function SysLogsPage() {
   );
 }
 
+// ─── Telegram 私聊登录恢复（/unlock_login）卡片 ────────────────────────────
+function TelegramLoginRecoveryCard({ shell, tr, density }) {
+  const [loading, setLoading] = React.useState(false);
+  const [rotating, setRotating] = React.useState(false);
+  const [revoking, setRevoking] = React.useState(false);
+  const [status, setStatus] = React.useState(null);
+  const [revealed, setRevealed] = React.useState(null);
+
+  const loadStatus = async () => {
+    setLoading(true);
+    try {
+      const res = await window.ociServices.system.telegramRecoveryStatus();
+      if (res && res.success) {
+        setStatus(res.data || null);
+      } else {
+        shell.showToast((res && res.message) || tr('tgRecovery.loadError'), { kind: 'error' });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('tgRecovery.loadError'), { kind: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  React.useEffect(() => { loadStatus(); }, []);
+
+  const handleRotate = async () => {
+    setRotating(true);
+    try {
+      const res = await window.ociServices.system.telegramRecoveryRotate({ sendToTelegram: true });
+      if (res && res.success && res.data) {
+        setRevealed({
+          code: res.data.recoveryCode || '',
+          delivered: !!res.data.telegramDelivered,
+        });
+        if (res.data.status) setStatus(res.data.status);
+        shell.showToast(tr('tgRecovery.rotateOk'), { kind: 'success' });
+      } else {
+        shell.showToast((res && res.message) || tr('tgRecovery.rotateError'), { kind: 'error' });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('tgRecovery.rotateError'), { kind: 'error' });
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const handleRevoke = () => {
+    shell.openConfirm({
+      title: tr('tgRecovery.revokeConfirmTitle'),
+      body: tr('tgRecovery.revokeConfirmBody'),
+      danger: true,
+      confirmLabel: tr('tgRecovery.confirmRevoke'),
+      onConfirm: async () => {
+        setRevoking(true);
+        try {
+          const res = await window.ociServices.system.telegramRecoveryRevoke();
+          if (res && res.success) {
+            setStatus(res.data || null);
+            setRevealed(null);
+            shell.showToast(tr('tgRecovery.revokeOk'), { kind: 'success' });
+          } else {
+            shell.showToast((res && res.message) || tr('tgRecovery.revokeError'), { kind: 'error' });
+          }
+        } catch (e) {
+          shell.showToast(e.message || tr('tgRecovery.revokeError'), { kind: 'error' });
+        } finally {
+          setRevoking(false);
+        }
+      },
+    });
+  };
+
+  const handleCopy = (text) => {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        shell.showToast(tr('tgRecovery.copied'), { kind: 'success' });
+      }).catch(() => {});
+    }
+  };
+
+  const privateValid = !!(status && status.telegramPrivateChatValid);
+  const hasActiveCode = !!(status && status.hasActiveCode);
+  const badgeColor = !privateValid ? 'var(--warn)' : (hasActiveCode ? 'var(--ok)' : 'var(--fg-3)');
+  const badgeText = !privateValid ? tr('tgRecovery.badgeUnbound') : (hasActiveCode ? tr('tgRecovery.badgeActive') : tr('tgRecovery.badgeEmpty'));
+  const sourceLabel = status && status.issuedSource === 'auto_lock' ? tr('tgRecovery.sourceAuto') : tr('tgRecovery.sourceManual');
+
+  return (
+    <SettingsCard
+      title={tr('tgRecovery.title')}
+      icon="send"
+      iconColor="var(--accent)"
+      style={{ gridColumn: '1 / -1' }}
+      actions={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{
+            fontSize: 10.5, padding: '2px 8px', borderRadius: 999,
+            background: `color-mix(in oklab, ${badgeColor} 14%, transparent)`,
+            border: `1px solid color-mix(in oklab, ${badgeColor} 35%, transparent)`,
+            color: badgeColor, fontWeight: 600,
+          }}>{badgeText}</span>
+          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={loadStatus}>
+            {tr('tgRecovery.refresh')}
+          </Button>
+        </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.65 }}>
+          {tr('tgRecovery.desc')}
+        </div>
+
+        {/* 状态概览条 */}
+        <div style={{
+          padding: '10px 12px', borderRadius: 6, background: 'var(--bg-2)', border: '1px solid var(--border)',
+          display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--fg-3)' }}>{tr('tgRecovery.bindingLabel')}</span>
+            {privateValid ? (
+              <span style={{ color: 'var(--ok)', fontWeight: 600 }}>
+                {tr('tgRecovery.boundChat').replace('{0}', status.boundChatIdMasked || '****')}
+              </span>
+            ) : (
+              <span style={{ color: 'var(--warn)', fontWeight: 500 }}>{tr('tgRecovery.unboundTip')}</span>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--fg-3)' }}>{tr('tgRecovery.codeStatusLabel')}</span>
+            {hasActiveCode ? (
+              <span style={{ color: 'var(--fg-1)' }}>
+                {tr('tgRecovery.codeActiveMeta')
+                  .replace('{0}', status.issuedAt || '-')
+                  .replace('{1}', sourceLabel)}
+              </span>
+            ) : (
+              <span style={{ color: 'var(--fg-3)' }}>{tr('tgRecovery.codeNone')}</span>
+            )}
+          </div>
+        </div>
+
+        {/* 限流提示 */}
+        {status && status.rateLimited && (
+          <div style={{
+            padding: '8px 12px', borderRadius: 5,
+            background: 'color-mix(in oklab, var(--warn) 12%, transparent)',
+            border: '1px solid color-mix(in oklab, var(--warn) 38%, transparent)',
+            color: 'var(--warn)', fontSize: 12,
+          }}>
+            {tr('tgRecovery.rateLimited').replace('{0}', String(status.remainingLockSeconds || 0))}
+          </div>
+        )}
+
+        {/* 操作按钮区 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            variant="primary"
+            size="sm"
+            icon="key"
+            loading={rotating}
+            disabled={!privateValid || rotating}
+            onClick={handleRotate}
+          >
+            {rotating ? tr('tgRecovery.rotating') : tr('tgRecovery.rotateBtn')}
+          </Button>
+
+          {hasActiveCode && (
+            <Button
+              variant="danger"
+              size="sm"
+              icon="trash-2"
+              loading={revoking}
+              disabled={revoking}
+              onClick={handleRevoke}
+            >
+              {tr('tgRecovery.revokeBtn')}
+            </Button>
+          )}
+        </div>
+
+        {/* 一次性明文展示区 */}
+        {revealed && revealed.code && (
+          <div style={{
+            padding: '10px 12px', borderRadius: 6,
+            background: 'color-mix(in oklab, var(--ok) 10%, transparent)',
+            border: '1px solid color-mix(in oklab, var(--ok) 35%, transparent)',
+            display: 'flex', flexDirection: 'column', gap: 8,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ok)' }}>{tr('tgRecovery.revealTitle')}</span>
+              <span style={{ fontSize: 11, color: revealed.delivered ? 'var(--ok)' : 'var(--warn)' }}>
+                {revealed.delivered ? tr('tgRecovery.revealDelivered') : tr('tgRecovery.revealNotDelivered')}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <code className="mono" style={{
+                padding: '5px 10px', borderRadius: 4,
+                background: 'var(--bg-1)', border: '1px solid var(--border)',
+                fontSize: 13, fontWeight: 700, color: 'var(--fg-0)', letterSpacing: '0.04em',
+              }}>{revealed.code}</code>
+              <Button variant="outline" size="sm" icon="copy" onClick={() => handleCopy(revealed.code)}>
+                {tr('tgRecovery.copyCode')}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setRevealed(null)}>
+                {tr('tgRecovery.dismiss')}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* 私聊命令格式提示 */}
+        <div style={{
+          padding: '8px 12px', borderRadius: 5,
+          background: 'var(--bg-2)', border: '1px dashed var(--border)',
+          display: 'flex', flexDirection: 'column', gap: 5,
+        }}>
+          <div style={{ fontSize: 11.5, color: 'var(--fg-2)', fontWeight: 600 }}>
+            {tr('tgRecovery.usageTitle')}
+          </div>
+          <pre className="mono" style={{
+            margin: 0, fontSize: 11.5, color: 'var(--fg-1)', lineHeight: 1.55,
+            whiteSpace: 'pre-wrap',
+          }}>{tr('tgRecovery.usageTemplate')}</pre>
+        </div>
+      </div>
+    </SettingsCard>
+  );
+}
+
+// ─── 端口级隐身 IP 访问白名单卡片 ────────────────────────────────────────
+function IpWhitelistManagementCard({ shell, tr, density }) {
+  const [loading, setLoading] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [addingCurrent, setAddingCurrent] = React.useState(false);
+  const [enabled, setEnabled] = React.useState(false);
+  const [allowLoopback, setAllowLoopback] = React.useState(true);
+  const [emergencyBypassed, setEmergencyBypassed] = React.useState(false);
+  const [currentIp, setCurrentIp] = React.useState('');
+  const [currentIpAllowed, setCurrentIpAllowed] = React.useState(false);
+  const [entries, setEntries] = React.useState([]);
+  const [blockedTotal, setBlockedTotal] = React.useState(0);
+  const [recentBlocked, setRecentBlocked] = React.useState([]);
+  const [showBlocked, setShowBlocked] = React.useState(false);
+  const [newCidr, setNewCidr] = React.useState('');
+  const [newRemark, setNewRemark] = React.useState('');
+
+  const applyView = (data) => {
+    const d = data || {};
+    setEnabled(!!d.enabled);
+    setAllowLoopback(d.allowLoopback !== false);
+    setEmergencyBypassed(!!d.emergencyBypassed);
+    setCurrentIp(d.currentIp || '');
+    setCurrentIpAllowed(!!d.currentIpAllowed);
+    setEntries(Array.isArray(d.entries) ? d.entries : []);
+    setBlockedTotal(Number(d.blockedTotal || 0));
+    setRecentBlocked(Array.isArray(d.recentBlocked) ? d.recentBlocked : []);
+  };
+
+  const loadWhitelist = async () => {
+    setLoading(true);
+    try {
+      const res = await window.ociServices.system.ipWhitelistGet();
+      if (res && res.success) {
+        applyView(res.data);
+      } else {
+        shell.showToast((res && res.message) || tr('ipWl.loadError'), { kind: 'error' });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('ipWl.loadError'), { kind: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  React.useEffect(() => { loadWhitelist(); }, []);
+
+  const persist = async (nextEnabled, nextAllowLoopback, nextEntries, successMsg) => {
+    setSaving(true);
+    try {
+      const res = await window.ociServices.system.ipWhitelistSave({
+        enabled: nextEnabled,
+        allowLoopback: nextAllowLoopback,
+        entries: nextEntries,
+      });
+      if (res && res.success) {
+        applyView(res.data);
+        shell.showToast(successMsg || tr('ipWl.saveOk'), { kind: 'success' });
+        return true;
+      }
+      shell.showToast((res && res.message) || tr('ipWl.saveError'), { kind: 'error' });
+      return false;
+    } catch (e) {
+      shell.showToast(e.message || tr('ipWl.saveError'), { kind: 'error' });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddEntry = async () => {
+    const cidr = newCidr.trim();
+    if (!cidr) return;
+    if (entries.some((e) => String(e.cidr || '').toLowerCase() === cidr.toLowerCase())) {
+      shell.showToast(tr('ipWl.dupRule'), { kind: 'warn' });
+      return;
+    }
+    const nextEntries = [...entries, { cidr, remark: newRemark.trim() }];
+    const ok = await persist(enabled, allowLoopback, nextEntries, tr('ipWl.addedRule'));
+    if (ok) {
+      setNewCidr('');
+      setNewRemark('');
+    }
+  };
+
+  const handleRemoveEntry = (targetCidr) => {
+    const nextEntries = entries.filter((e) => e.cidr !== targetCidr);
+    shell.openConfirm({
+      title: tr('ipWl.removeTitle').replace('{0}', targetCidr),
+      body: enabled ? tr('ipWl.removeBodyEnabled') : tr('ipWl.removeBodyDisabled'),
+      danger: true,
+      confirmLabel: tr('ipWl.confirmRemove'),
+      onConfirm: async () => {
+        await persist(enabled, allowLoopback, nextEntries, tr('ipWl.removedRule'));
+      },
+    });
+  };
+
+  const handleAddCurrentIp = async () => {
+    setAddingCurrent(true);
+    try {
+      const res = await window.ociServices.system.ipWhitelistAddCurrent({ remark: tr('ipWl.currentIpRemark') });
+      if (res && res.success) {
+        applyView(res.data);
+        shell.showToast(tr('ipWl.addCurrentOk'), { kind: 'success' });
+      } else {
+        shell.showToast((res && res.message) || tr('ipWl.addCurrentError'), { kind: 'error' });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('ipWl.addCurrentError'), { kind: 'error' });
+    } finally {
+      setAddingCurrent(false);
+    }
+  };
+
+  const handleClearLogs = async () => {
+    try {
+      const res = await window.ociServices.system.ipWhitelistClearLogs();
+      if (res && res.success) {
+        applyView(res.data);
+        shell.showToast(tr('ipWl.clearOk'), { kind: 'success' });
+      }
+    } catch (e) {
+      shell.showToast(e.message || tr('ipWl.clearError'), { kind: 'error' });
+    }
+  };
+
+  const rowPy = density === 'comfortable' ? 11 : 8;
+
+  return (
+    <SettingsCard
+      title={tr('ipWl.title')}
+      icon="shield-check"
+      iconColor="var(--accent)"
+      style={{ gridColumn: '1 / -1' }}
+      actions={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <ToggleSwitch
+            value={enabled}
+            onChange={(v) => setEnabled(v)}
+          />
+          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={loadWhitelist}>
+            {tr('ipWl.refresh')}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon="save"
+            loading={saving}
+            onClick={() => persist(enabled, allowLoopback, entries, enabled ? tr('ipWl.enabledOk') : tr('ipWl.saveOk'))}
+          >
+            {tr('ipWl.saveSwitch')}
+          </Button>
+        </div>
+      }
+    >
+      <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginBottom: 12, lineHeight: 1.65 }}>
+        {tr('ipWl.descPrefix')} <code className="mono">PANEL_IP_WHITELIST_DISABLE=true</code> {tr('ipWl.descSuffix')}
+      </div>
+
+      {emergencyBypassed && (
+        <div style={{
+          marginBottom: 12, padding: '8px 12px', borderRadius: 6,
+          background: 'color-mix(in oklab, var(--orange) 12%, transparent)',
+          border: '1px solid color-mix(in oklab, var(--orange) 40%, transparent)',
+          fontSize: 11.5, color: 'var(--orange)',
+        }}>
+          {tr('ipWl.bypassNoticePrefix')} <b>PANEL_IP_WHITELIST_DISABLE=true</b>{tr('ipWl.bypassNoticeSuffix')}
+        </div>
+      )}
+
+      {/* 当前 IP 与防锁死状态条 */}
+      <div style={{
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10,
+        padding: '10px 12px', marginBottom: 12, borderRadius: 'var(--radius)',
+        background: 'var(--bg-2)', border: '1px solid var(--border)',
+      }}>
+        <span style={{ fontSize: 12, color: 'var(--fg-2)' }}>{tr('ipWl.currentIpLabel')}</span>
+        <span className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)' }}>
+          {currentIp || '—'}
+        </span>
+        <StatusPill
+          status={currentIpAllowed ? 'success' : 'warn'}
+          label={currentIpAllowed ? tr('ipWl.allowed') : tr('ipWl.notAllowed')}
+          size="md"
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          icon="plus"
+          loading={addingCurrent}
+          disabled={!currentIp || currentIp === 'unknown'}
+          onClick={handleAddCurrentIp}
+        >
+          {tr('ipWl.addCurrentIp')}
+        </Button>
+        <div style={{ flex: 1 }} />
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--fg-1)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={allowLoopback}
+            onChange={(e) => setAllowLoopback(e.target.checked)}
+          />
+          {tr('ipWl.allowLoopback')}
+        </label>
+        <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>
+          {tr('ipWl.blockedTotalLabel')} <b className="mono" style={{ color: blockedTotal > 0 ? 'var(--orange)' : 'var(--fg-1)' }}>{blockedTotal}</b>{tr('ipWl.times') ? ' ' + tr('ipWl.times') : ''}
+        </span>
+        <Button variant="ghost" size="sm" onClick={() => setShowBlocked((v) => !v)}>
+          {showBlocked ? tr('ipWl.hideLogs') : tr('ipWl.showLogs').replace('{0}', String(recentBlocked.length))}
+        </Button>
+      </div>
+
+      {/* 新增规则栏 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+        <TextInput
+          value={newCidr}
+          onChange={setNewCidr}
+          placeholder={tr('ipWl.cidrPh')}
+          mono
+          style={{ width: 330 }}
+        />
+        <TextInput
+          value={newRemark}
+          onChange={setNewRemark}
+          placeholder={tr('ipWl.remarkPh')}
+          style={{ width: 220 }}
+        />
+        <Button
+          variant="primary"
+          size="sm"
+          icon="plus"
+          loading={saving}
+          disabled={!newCidr.trim()}
+          onClick={handleAddEntry}
+        >
+          {tr('ipWl.addRule')}
+        </Button>
+      </div>
+
+      {/* 规则列表 */}
+      <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflowX: 'auto' }}>
+        {entries.length === 0 ? (
+          <EmptyState icon="shield" title={tr('ipWl.empty')} />
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ background: 'var(--bg-2)', color: 'var(--fg-3)', textAlign: 'left' }}>
+                <th style={{ padding: `${rowPy}px 12px`, fontWeight: 600 }}>{tr('ipWl.colCidr')}</th>
+                <th style={{ padding: `${rowPy}px 12px`, fontWeight: 600 }}>{tr('ipWl.colRemark')}</th>
+                <th style={{ padding: `${rowPy}px 12px`, fontWeight: 600 }}>{tr('ipWl.colTime')}</th>
+                <th style={{ padding: `${rowPy}px 12px`, fontWeight: 600, textAlign: 'right' }}>{tr('ipWl.colAction')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry, idx) => (
+                <tr key={entry.cidr} style={{
+                  borderTop: '1px solid var(--border)',
+                  background: idx % 2 === 1 ? 'color-mix(in oklab, var(--bg-2) 40%, transparent)' : 'transparent',
+                }}>
+                  <td className="mono" style={{ padding: `${rowPy}px 12px`, fontWeight: 600, color: 'var(--fg-0)' }}>
+                    {entry.cidr}
+                  </td>
+                  <td style={{ padding: `${rowPy}px 12px`, color: 'var(--fg-2)' }}>{entry.remark || '—'}</td>
+                  <td className="mono" style={{ padding: `${rowPy}px 12px`, fontSize: 11, color: 'var(--fg-3)' }}>{entry.createdAt || '—'}</td>
+                  <td style={{ padding: `${rowPy}px 12px`, textAlign: 'right' }}>
+                    <Button variant="outline" size="sm" onClick={() => handleRemoveEntry(entry.cidr)}>{tr('ipWl.remove')}</Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* 最近静默拦截日志 */}
+      {showBlocked && (
+        <div style={{ marginTop: 12, border: '1px solid var(--border)', borderRadius: 'var(--radius)', overflowX: 'auto' }}>
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '8px 12px', background: 'var(--bg-2)', borderBottom: '1px solid var(--border)',
+          }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-1)' }}>{tr('ipWl.recentTitle')}</span>
+            <Button variant="ghost" size="sm" disabled={recentBlocked.length === 0 && blockedTotal === 0} onClick={handleClearLogs}>
+              {tr('ipWl.clearLogs')}
+            </Button>
+          </div>
+          {recentBlocked.length === 0 ? (
+            <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--fg-3)' }}>{tr('ipWl.noLogs')}</div>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
+              <thead>
+                <tr style={{ color: 'var(--fg-3)', textAlign: 'left' }}>
+                  <th style={{ padding: '7px 12px', fontWeight: 600 }}>{tr('ipWl.colBlockedIp')}</th>
+                  <th style={{ padding: '7px 12px', fontWeight: 600 }}>{tr('ipWl.colMethod')}</th>
+                  <th style={{ padding: '7px 12px', fontWeight: 600 }}>{tr('ipWl.colPath')}</th>
+                  <th style={{ padding: '7px 12px', fontWeight: 600 }}>{tr('ipWl.colBlockedAt')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentBlocked.map((ev, idx) => (
+                  <tr key={`${ev.ip}-${ev.blockedAt}-${idx}`} style={{ borderTop: '1px solid var(--border)' }}>
+                    <td className="mono" style={{ padding: '7px 12px', color: 'var(--danger)', fontWeight: 600 }}>{ev.ip}</td>
+                    <td className="mono" style={{ padding: '7px 12px', color: 'var(--fg-2)' }}>{ev.method}</td>
+                    <td className="mono" style={{ padding: '7px 12px', color: 'var(--fg-2)' }}>{ev.path}</td>
+                    <td className="mono" style={{ padding: '7px 12px', color: 'var(--fg-3)' }}>{ev.blockedAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </SettingsCard>
+  );
+}
+
 // ─── IP 封禁管理卡片 (P0) ──────────────────────────────────────────────
 function IpBanManagementCard({ shell, tr, density = 'compact' }) {
   const [items, setItems] = React.useState([]);
@@ -6115,6 +6711,12 @@ function SysSettingPage({ density = 'compact' }) {
             {tr('pageMisc.a950b3')} <b style={{ color: channelNotify.enabled ? '#9b59b6' : 'var(--fg-3)' }}>{channelNotify.enabled ? tr('pageMisc.1eefe8') : tr('pageMisc.da97c3')}</b>
           </div>
         </SettingsCard>
+
+        {/* Telegram 私聊登录恢复 (/unlock_login) */}
+        <TelegramLoginRecoveryCard shell={shell} tr={tr} density={density} />
+
+        {/* 端口级隐身 IP 访问白名单 */}
+        <IpWhitelistManagementCard shell={shell} tr={tr} density={density} />
 
         {/* IP 封禁管理 (P0) */}
         <IpBanManagementCard shell={shell} tr={tr} density={density} />

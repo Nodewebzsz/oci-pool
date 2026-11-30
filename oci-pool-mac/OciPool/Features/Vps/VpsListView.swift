@@ -335,6 +335,7 @@ struct VpsListView: View {
                             showIP: model.showIP,
                             showTenant: model.showTenant,
                             dark: dark,
+                            probeActionsDisabled: model.isBusy,
                             hovered: hoveredCardId == card.id,
                             onHover: { inside in
                                 hoveredCardId = inside ? card.id : (hoveredCardId == card.id ? nil : hoveredCardId)
@@ -360,6 +361,7 @@ private struct VpsServerCard: View {
     let showIP: Bool
     let showTenant: Bool
     let dark: Bool
+    let probeActionsDisabled: Bool
     let hovered: Bool
     let onHover: (Bool) -> Void
     let onCopyIP: () -> Void
@@ -434,6 +436,14 @@ private struct VpsServerCard: View {
             }
             tagsRow
             metricsBlock
+            VStack(alignment: .leading, spacing: 4) {
+                StatusBadge(text: card.probeState.label, tone: card.probeState.tone)
+                if let reportDate = card.lastAuthenticatedReport {
+                    Text(L("最近认证上报") + " " + DateFormatter.localizedString(from: reportDate, dateStyle: .short, timeStyle: .medium))
+                        .font(.caption2)
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                }
+            }
             if !card.qualitySummaries.isEmpty {
                 qualitySummaryRow
             }
@@ -633,10 +643,18 @@ private struct VpsServerCard: View {
             AppButton(title: "SSH", systemImage: "terminal", kind: .secondary) { onSSH() }
             if card.needsProbeUpgrade {
                 AppButton(title: "升级探针", systemImage: "arrow.up.circle", kind: .orange) { onInstall() }
-            } else if !card.item.monitorInstalled {
+                    .disabled(probeActionsDisabled)
+            } else if card.canReinstallProbe {
+                AppButton(title: "重装探针", systemImage: "arrow.clockwise", kind: .secondary) { onInstall() }
+                    .disabled(probeActionsDisabled)
+            } else {
                 AppButton(title: "安装", systemImage: "arrow.down.circle", kind: .primary) { onInstall() }
+                    .disabled(probeActionsDisabled)
             }
-            AppButton(title: "卸载", systemImage: "trash", kind: .danger) { onUninstall() }
+            if card.item.monitorInstalled {
+                AppButton(title: "卸载", systemImage: "trash", kind: .danger) { onUninstall() }
+                    .disabled(probeActionsDisabled)
+            }
             Spacer()
             if card.monitorWarning {
                 Text(L("探针超时"))

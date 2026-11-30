@@ -206,4 +206,64 @@ struct SecuritySettingsService {
         }
         return try SecuritySettingsJSON.parseApiResponse(raw, fallback: "已解除封禁")
     }
+
+    // MARK: - Stealth IP Whitelist
+
+    /// GET `/api/security/ip-whitelist`
+    func fetchIpWhitelist() async throws -> IpWhitelistSnapshot {
+        let url = try client.makeURL(baseURL, path: "/api/security/ip-whitelist")
+        let raw = try await client.getJSON(url)
+        return try SecuritySettingsJSON.parseIpWhitelist(raw)
+    }
+
+    /// POST `/api/security/ip-whitelist/save`
+    func saveIpWhitelist(enabled: Bool, allowLoopback: Bool, entries: [IpWhitelistEntry]) async throws -> IpWhitelistSnapshot {
+        let url = try client.makeURL(baseURL, path: "/api/security/ip-whitelist/save")
+        let serializedEntries: [[String: Any]] = entries.map { entry in
+            ["cidr": entry.cidr, "remark": entry.remark, "createdAt": entry.createdAt]
+        }
+        let raw = try await client.postJSON(url, body: [
+            "enabled": enabled,
+            "allowLoopback": allowLoopback,
+            "entries": serializedEntries
+        ])
+        return try SecuritySettingsJSON.parseIpWhitelist(raw)
+    }
+
+    /// POST `/api/security/ip-whitelist/add-current`
+    func addCurrentIpToWhitelist(remark: String = "当前访问 IP") async throws -> IpWhitelistSnapshot {
+        let url = try client.makeURL(baseURL, path: "/api/security/ip-whitelist/add-current")
+        let raw = try await client.postJSON(url, body: ["remark": remark])
+        return try SecuritySettingsJSON.parseIpWhitelist(raw)
+    }
+
+    /// POST `/api/security/ip-whitelist/clear-logs`
+    func clearIpWhitelistLogs() async throws -> IpWhitelistSnapshot {
+        let url = try client.makeURL(baseURL, path: "/api/security/ip-whitelist/clear-logs")
+        let raw = try await client.postJSON(url, body: [:])
+        return try SecuritySettingsJSON.parseIpWhitelist(raw)
+    }
+
+    // MARK: - Telegram Private Login Recovery (/unlock_login)
+
+    /// GET `/api/security/telegram-recovery/status`
+    func fetchTelegramRecoveryStatus() async throws -> TelegramRecoveryStatus {
+        let url = try client.makeURL(baseURL, path: "/api/security/telegram-recovery/status")
+        let raw = try await client.getJSON(url)
+        return try SecuritySettingsJSON.parseTelegramRecoveryStatus(raw)
+    }
+
+    /// POST `/api/security/telegram-recovery/rotate`
+    func rotateTelegramRecoveryCode(sendToTelegram: Bool = true) async throws -> TelegramRecoveryIssueResult {
+        let url = try client.makeURL(baseURL, path: "/api/security/telegram-recovery/rotate")
+        let raw = try await client.postJSON(url, body: ["sendToTelegram": sendToTelegram])
+        return try SecuritySettingsJSON.parseTelegramRecoveryIssue(raw)
+    }
+
+    /// POST `/api/security/telegram-recovery/revoke`
+    func revokeTelegramRecoveryCode() async throws -> TelegramRecoveryStatus {
+        let url = try client.makeURL(baseURL, path: "/api/security/telegram-recovery/revoke")
+        let raw = try await client.postJSON(url, body: [:])
+        return try SecuritySettingsJSON.parseTelegramRecoveryStatus(raw)
+    }
 }

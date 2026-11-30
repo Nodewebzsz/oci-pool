@@ -10,6 +10,7 @@ final class InstanceConsoleViewModel: ObservableObject {
     private let session: AppSession
     private let ws = NativeWSClient()
     private var heartbeatTimer: Timer?
+    private var connectionAttempt = 0
     /// 合并高频 SSH 日志，避免主线程被 @Published 刷爆导致按钮假死
     private var pendingLogLines: [String] = []
     private var logFlushScheduled = false
@@ -19,9 +20,15 @@ final class InstanceConsoleViewModel: ObservableObject {
     @Published var isConnecting = false
     @Published var logLines: [String] = []
     @Published var connectionCommand = ""
-    @Published var websockifyPort: Int?
-    /// RFB WebSocket URL，供 noVNC 画布加载
-    @Published var vncWsURL: String?
+    // Kept in memory and passed to the same-origin WebView after its page loads.
+    @Published var vncPath: String?
+    private(set) var canvasAttempt = 0
+    @Published var canvasConnected = false
+    @Published var canRetryDisplay = false
+    @Published var needsSignIn = false
+    var canvasPageURL: URL? {
+        try? APIClient.shared.makeURL(session.serverURL, path: "/modern-ui/vnc-canvas.html")
+    }
     @Published var errorText: String?
     @Published var canvasStatus: String = ""
     /// websockify 缺失/启动失败时展示一键安装
@@ -44,12 +51,17 @@ final class InstanceConsoleViewModel: ObservableObject {
                 self.statusText = "WebSocket 连接中…"
             case .closed(let reason):
                 self.stopHeartbeat()
-                if self.isConnected || self.isConnecting {
-                    self.isConnected = false
-                    self.isConnecting = false
-                    self.statusText = reason.map { "已断开：\($0)" } ?? "已断开"
-                    self.vncWsURL = nil
-                    self.websockifyPort = nil
+                let wasActive = self.isConnected || self.isConnecting
+                self.isConnected = false
+                self.isConnecting = false
+                self.clearDisplay()
+                guard wasActive, reason != nil else { return }
+                if reason == "session_expired" {
+                    self.requireSignIn()
+                } else {
+                    self.statusText = L("控制通道已断开，请重试。", en: "The console connection closed. Try again.")
+                    self.errorText = self.statusText
+                    self.checkLoginAfterDisconnect()
                 }
             default:
                 break
@@ -70,8 +82,12 @@ final class InstanceConsoleViewModel: ObservableObject {
             errorText = "缺少租户 ID"
             return
         }
+        connectionAttempt += 1
+        let attempt = connectionAttempt
         errorText = nil
-        canvasStatus = ""
+        needsSignIn = false
+        needsWebsockifyInstall = false
+        clearDisplay()
         isConnecting = true
         statusText = "正在创建控制台连接…"
         appendLog("▶ 创建 VNC 控制台连接…")
@@ -80,7 +96,7 @@ final class InstanceConsoleViewModel: ObservableObject {
             let url = try NativeWSURL.make(baseHTTP: session.serverURL, path: "/ws/console")
             ws.connect(url: url)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.connectionAttempt == attempt, self.isConnecting else { return }
                 self.ws.sendJSON([
                     "type": "create_connection",
                     "data": [
@@ -100,6 +116,7 @@ final class InstanceConsoleViewModel: ObservableObject {
     }
 
     func disconnect() {
+        connectionAttempt += 1
         stopHeartbeat()
         if isConnected || isConnecting {
             ws.sendJSON(["type": "disconnect"])
@@ -108,10 +125,44 @@ final class InstanceConsoleViewModel: ObservableObject {
         isConnected = false
         isConnecting = false
         statusText = "已断开"
-        vncWsURL = nil
-        websockifyPort = nil
-        canvasStatus = ""
+        clearDisplay()
         appendLog("■ 已断开控制台")
+    }
+
+    func retryDisplay() {
+        guard canRetryDisplay, isConnected else { return }
+        clearDisplay()
+        errorText = nil
+        isConnecting = true
+        statusText = L("正在连接 VNC 画面…", en: "Connecting to the VNC display…")
+        ws.sendJSON(["type": "refresh_vnc"])
+    }
+
+    func signInAgain() {
+        session.forceLogout()
+    }
+
+    private func checkLoginAfterDisconnect() {
+        let attempt = connectionAttempt
+        let baseURL = session.serverURL
+        Task { [weak self] in
+            let result = await APIClient.shared.validateSessionDetailed(baseURL: baseURL)
+            guard let self = self, self.connectionAttempt == attempt, self.session.serverURL == baseURL else { return }
+            if result == .unauthorized { self.requireSignIn() }
+        }
+    }
+
+    private func requireSignIn() {
+        needsSignIn = true
+        statusText = L("登录已过期，请重新登录。", en: "Your session has expired. Sign in again.")
+        errorText = statusText
+    }
+
+    private func clearDisplay() {
+        vncPath = nil
+        canvasConnected = false
+        canvasStatus = ""
+        canRetryDisplay = false
     }
 
     func reboot() {
@@ -337,10 +388,7 @@ final class InstanceConsoleViewModel: ObservableObject {
 
     private func handleWSMessage(_ text: String) {
         guard let data = text.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            appendLog(text)
-            return
-        }
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let type = InstanceJSON.string(obj["type"])
         switch type {
         case "heartbeat":
@@ -348,195 +396,48 @@ final class InstanceConsoleViewModel: ObservableObject {
         case "heartbeat_response", "pong":
             break
         case "error":
-            let msg = InstanceJSON.string(obj["message"])
-            errorText = msg.isEmpty ? "控制台错误" : msg
+            let code = InstanceJSON.string(obj["code"])
+            let message = InstanceJSON.string(obj["message"])
+            clearDisplay()
             isConnecting = false
             isConnected = false
-            statusText = "错误"
-            appendLog("❌ \(errorText ?? "")")
-            stopHeartbeat()
-        case "vnc_ready":
-            isConnecting = false
-            isConnected = true
-            let cmd = InstanceJSON.string(obj["command"])
-            if !cmd.isEmpty { connectionCommand = cmd }
-
-            // websockify 端口优先；不要用后端的本地 VNC port(5900) 冒充
-            var port = parsePort(obj["websockifyPort"])
-            if port == nil {
-                // 仅当 websockifyPort 缺失时，尝试高端口的 port 字段
-                if let p = parsePort(obj["port"]), p > 1024, p != 5900 { port = p }
-            }
-            websockifyPort = port
-
-            let serverVncUrl = InstanceJSON.string(obj["vncUrl"])
-            let serverMsg = InstanceJSON.string(obj["message"])
-            let serverVncToken = InstanceJSON.string(obj["vncToken"])
-            let resolvedPort = port
-
-            // 无 websockify 端口时不要假装画面可用
-            if (port == nil || port == 0)
-                && (serverVncUrl.isEmpty || serverVncUrl.hasPrefix("vnc://")) {
-                statusText = "websockify 未就绪"
-                canvasStatus = "websockify 启动失败"
+            switch code {
+            case "websockify_unavailable":
                 needsWebsockifyInstall = true
-                appendLog("⚠️ 控制通道已建立，但 websockify 未启动，无法加载画面")
-                if !serverMsg.isEmpty { appendLog("   \(serverMsg)") }
-                appendLog("   oci-pool-mac 本机未找到 websockify，可点「一键安装 websockify」")
-                appendLog("   或终端手动: pip3 install --user websockify")
-                errorText = "websockify 启动失败：请在 Mac 本机安装 websockify"
+                statusText = L("VNC 代理启动失败，请检查安装后重试。", en: "The VNC proxy could not start. Check the installation and retry.")
+            case "vnc_unavailable":
+                statusText = L("VNC 会话不可用，请重新建立连接。", en: "The VNC session is unavailable. Start a new connection.")
+            default:
+                statusText = message.isEmpty ? L("控制台错误") : message
+            }
+            errorText = statusText
+            appendLog(statusText)
+            stopHeartbeat()
+            ws.disconnect(reason: nil)
+        case "vnc_ready":
+            let vncUrl = InstanceJSON.string(obj["vncUrl"])
+            guard vncUrl.range(of: #"^/ws/vnc\?ticket=[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
+                  canvasPageURL != nil else {
+                isConnected = false
+                isConnecting = false
+                statusText = L("服务端未提供安全的 VNC 地址，请升级服务端。", en: "Update the server to enable secure VNC connections.")
+                errorText = statusText
+                stopHeartbeat()
+                ws.disconnect(reason: nil)
                 return
             }
-
+            if let command = obj["command"] as? String { connectionCommand = command }
             needsWebsockifyInstall = false
-
-            // 立刻更新文案，避免仍显示「点击创建连接」
-            statusText = "即将连接画面…"
-            canvasStatus = "websockify 已就绪"
-            appendLog("✅ VNC 就绪 · websockify \(port.map(String.init) ?? "?")")
-            if !serverVncUrl.isEmpty {
-                appendLog("   服务端 vncUrl: \(serverVncUrl)")
-            }
-
-            // 对齐 Web：稍等 websockify 完全监听后再连 RFB；用 Task 保证 MainActor 不丢调用
-            let portCap = resolvedPort
-            let urlCap = serverVncUrl
-            let tokenCap = serverVncToken
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                guard let self = self, self.isConnected else { return }
-                self.applyVncURL(port: portCap, serverVncUrl: urlCap, vncToken: tokenCap)
-            }
+            isConnected = true
+            isConnecting = true
+            canvasAttempt += 1
+            vncPath = vncUrl
+            statusText = L("正在连接 VNC 画面…", en: "Connecting to the VNC display…")
         case "output":
-            let line = InstanceJSON.string(obj["data"])
-            if !line.isEmpty {
-                appendLog(line)
-                let lower = line.lowercased()
-                if lower.contains("websockify 启动失败")
-                    || lower.contains("未找到 websockify")
-                    || lower.contains("请在服务端安装 websockify") {
-                    needsWebsockifyInstall = true
-                }
-            }
+            if let line = obj["data"] as? String { appendLog(line) }
         default:
-            if type.isEmpty {
-                appendLog(text)
-            } else if let msg = obj["message"] as? String {
-                appendLog(msg)
-            } else if let dataStr = obj["data"] as? String {
-                appendLog(dataStr)
-            }
+            break
         }
-    }
-
-    private func parsePort(_ any: Any?) -> Int? {
-        guard let any = any else { return nil }
-        if let n = any as? Int, n > 0 { return n }
-        if let n = any as? Int64, n > 0 { return Int(n) }
-        if let n = any as? NSNumber {
-            let v = n.intValue
-            return v > 0 ? v : nil
-        }
-        if let s = any as? String, let v = Int(s), v > 0 { return v }
-        return nil
-    }
-
-    /// 与 Web `connectToVncWebSocket` 一致的 URL 规则
-    private func applyVncURL(port: Int?, serverVncUrl: String, vncToken: String = "") {
-        var base = session.serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if base.hasSuffix("/") { base = String(base.dropLast()) }
-        let isHTTPS = base.lowercased().hasPrefix("https")
-
-        // 1) 服务端下发的完整 ws/wss URL（含公网 IP + websockify 端口）
-        //    HTTP 客户端直接用；HTTPS 必须走反代路径，避免混合内容
-        if !isHTTPS, serverVncUrl.hasPrefix("ws://") || serverVncUrl.hasPrefix("wss://") {
-            let url = serverVncUrl.hasSuffix("/") ? serverVncUrl : serverVncUrl + "/"
-            vncWsURL = url
-            statusText = "正在连接画面…"
-            appendLog("🔗 VNC WS (server): \(url)")
-            return
-        }
-
-        if isHTTPS {
-            // 反代路径：wss://host/websockify/{port}（对齐 console_terminal.ftl）
-            guard let port = port, port > 0 else {
-                appendLog("❌ HTTPS 模式需要 websockifyPort，并配置 Nginx /websockify/")
-                canvasStatus = "缺少 websockify 端口"
-                statusText = "无法连接画面"
-                return
-            }
-            guard let u = URL(string: base), let host = u.host else {
-                appendLog("❌ 无法解析服务器地址")
-                statusText = "无法连接画面"
-                return
-            }
-            let hostPart: String
-            if let p = u.port {
-                hostPart = "\(host):\(p)"
-            } else {
-                hostPart = host
-            }
-            let tokenQuery = vncToken.isEmpty ? "" : "?token=\(vncToken)"
-            let wsUrl = "wss://\(hostPart)/websockify/\(port)\(tokenQuery)"
-            vncWsURL = wsUrl
-            statusText = "正在连接画面…"
-            appendLog("🔗 VNC WS: \(wsUrl)")
-            return
-        }
-
-        // 2) HTTP：优先用服务端公网 IP 拼端口；否则用 session host
-        if let port = port, port > 0 {
-            // 从 server vncUrl 提取 host（更准，避免 127.0.0.1 打到本机）
-            if let fromServer = hostFromWSURL(serverVncUrl) {
-                let wsUrl = "ws://\(fromServer):\(port)/"
-                vncWsURL = wsUrl
-                statusText = "正在连接画面…"
-                appendLog("🔗 VNC WS: \(wsUrl)")
-                return
-            }
-            let host: String
-            if let u = URL(string: base), let h = u.host {
-                host = h
-            } else {
-                host = base
-                    .replacingOccurrences(of: "https://", with: "")
-                    .replacingOccurrences(of: "http://", with: "")
-                    .split(separator: "/").first.map(String.init) ?? base
-            }
-            let hostOnly = host.split(separator: ":").first.map(String.init) ?? host
-            // 本机嵌入后端时 session host 可能是 127.0.0.1，websockify 在远端——必须用公网 IP
-            if hostOnly == "127.0.0.1" || hostOnly == "localhost" {
-                appendLog("⚠️ 服务端地址是本机，但 websockify 在远端；请使用服务端下发的 vncUrl")
-                if serverVncUrl.hasPrefix("ws") {
-                    vncWsURL = serverVncUrl.hasSuffix("/") ? serverVncUrl : serverVncUrl + "/"
-                    statusText = "正在连接画面…"
-                    appendLog("🔗 VNC WS (server fallback): \(vncWsURL ?? serverVncUrl)")
-                    return
-                }
-            }
-            let wsUrl = "ws://\(hostOnly):\(port)/"
-            vncWsURL = wsUrl
-            statusText = "正在连接画面…"
-            appendLog("🔗 VNC WS: \(wsUrl)")
-            appendLog("   若画面连不上：请放行服务端防火墙该端口，或改用 HTTPS + /websockify/ 反代")
-            return
-        }
-
-        if !serverVncUrl.isEmpty, serverVncUrl.hasPrefix("ws") {
-            vncWsURL = serverVncUrl.hasSuffix("/") ? serverVncUrl : serverVncUrl + "/"
-            statusText = "正在连接画面…"
-            appendLog("🔗 VNC WS (server): \(vncWsURL ?? serverVncUrl)")
-            return
-        }
-
-        appendLog("❌ 无法构造 VNC WebSocket 地址（websockify 未返回端口）")
-        canvasStatus = "无法构造 VNC 地址"
-        statusText = "无法连接画面"
-    }
-
-    private func hostFromWSURL(_ s: String) -> String? {
-        guard let u = URL(string: s), let h = u.host, !h.isEmpty else { return nil }
-        return h
     }
 
     private func startHeartbeat() {
@@ -575,13 +476,23 @@ final class InstanceConsoleViewModel: ObservableObject {
         }
     }
 
-    func onCanvasMessage(_ msg: String) {
-        canvasStatus = msg
-        appendLog("🖥 \(msg)")
-        if msg.contains("已连接") {
-            statusText = "画面已连接"
-        } else if msg.contains("断开") || msg.contains("失败") {
-            statusText = msg
+    func onCanvasMessage(_ event: NoVNCCanvas.Event) {
+        guard vncPath != nil else { return }
+        switch event {
+        case .connecting:
+            canvasStatus = L("正在连接 VNC 画面…", en: "Connecting to the VNC display…")
+        case .connected:
+            isConnecting = false
+            canvasConnected = true
+            canvasStatus = L("VNC 画面已连接", en: "VNC display connected")
+            statusText = canvasStatus
+            appendLog(canvasStatus)
+        case .disconnected, .loadFailed:
+            isConnecting = false
+            clearDisplay()
+            canRetryDisplay = true
+            statusText = L("VNC 画面未连接，请重试。", en: "The VNC display disconnected. Try again.")
+            errorText = statusText
         }
     }
 
@@ -592,144 +503,108 @@ final class InstanceConsoleViewModel: ObservableObject {
     }
 }
 
-// MARK: - noVNC inline HTML（仅协议画布，非整页 FTL）
-
-enum InstanceNoVNCHTML {
-    static func page(wsURL: String) -> String {
-        // 使用 IIFE + dynamic import，兼容 WKWebView；参数对齐 Web RFB 配置
-        """
-        <!DOCTYPE html>
-        <html><head>
-        <meta charset="utf-8"/>
-        <meta name="viewport" content="width=device-width, initial-scale=1"/>
-        <style>
-          html,body{margin:0;height:100%;background:#000;color:#c9d1d9;font-family:-apple-system,sans-serif;overflow:hidden}
-          #screen{position:absolute;inset:0;background:#000}
-          #status{position:absolute;left:12px;bottom:10px;font-size:12px;opacity:.85;z-index:2;
-            background:rgba(0,0,0,.55);padding:4px 8px;border-radius:6px;pointer-events:none}
-        </style>
-        </head>
-        <body>
-          <div id="screen"></div>
-          <div id="status">正在加载 noVNC…</div>
-          <script type="module">
-            const wsUrl = \(jsonString(wsURL));
-            const el = document.getElementById('screen');
-            const st = document.getElementById('status');
-            function post(msg) {
-              try { window.webkit.messageHandlers.vnc.postMessage(String(msg)); } catch (e) {}
-              st.textContent = msg;
-            }
-            try {
-              const mod = await import('https://cdn.jsdelivr.net/npm/@novnc/novnc@1.4.0/lib/rfb.js');
-              const RFB = mod.default;
-              post('正在连接 VNC…');
-              const rfb = new RFB(el, wsUrl, {
-                shared: true,
-                wsProtocols: ['binary']
-              });
-              rfb.scaleViewport = true;
-              rfb.resizeSession = false;
-              rfb.qualityLevel = 9;
-              rfb.compressionLevel = 0;
-              rfb.addEventListener('connect', () => post('VNC 画面已连接'));
-              rfb.addEventListener('disconnect', (e) => {
-                post(e.detail && e.detail.clean ? 'VNC 已断开' : 'VNC 异常断开');
-              });
-              rfb.addEventListener('securityfailure', (e) => {
-                post('VNC 安全校验失败: ' + (e.detail && e.detail.status || ''));
-              });
-              rfb.addEventListener('credentialsrequired', () => {
-                post('需要 VNC 密码');
-                const p = prompt('VNC 密码');
-                if (p != null) rfb.sendCredentials({ password: p });
-              });
-              window.__rfb = rfb;
-            } catch (e) {
-              post('noVNC 加载失败: ' + e);
-            }
-          </script>
-        </body></html>
-        """
-    }
-
-    private static func jsonString(_ s: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: s, options: [])
-        return String(data: data ?? Data("\"\"".utf8), encoding: .utf8) ?? "\"\""
-    }
-}
-
 // MARK: - VNC canvas
 
 struct NoVNCCanvas: NSViewRepresentable {
-    let wsURL: String?
-    var onMessage: ((String) -> Void)?
+    enum Event: String {
+        case connecting, connected, disconnected, loadFailed
+    }
+
+    let pageURL: URL
+    let path: String
+    var onMessage: (Event) -> Void
 
     func makeNSView(context: Context) -> WKWebView {
-        let conf = WKWebViewConfiguration()
-        conf.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
-        conf.userContentController.add(context.coordinator, name: "vnc")
-        // 允许内联媒体 / 模块脚本
-        if #available(macOS 11.0, *) {
-            conf.defaultWebpagePreferences.allowsContentJavaScript = true
-        }
-
-        let wv = WKWebView(frame: .zero, configuration: conf)
-        wv.setValue(true, forKey: "drawsBackground")
-        wv.navigationDelegate = context.coordinator
-        context.coordinator.webView = wv
-        return wv
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(context.coordinator, name: "vnc")
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        return webView
     }
 
-    func updateNSView(_ nsView: WKWebView, context: Context) {
+    func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onMessage = onMessage
-        let key = wsURL ?? ""
-        guard key != context.coordinator.lastKey else { return }
-        context.coordinator.lastKey = key
-        if let ws = wsURL, !ws.isEmpty {
-            let html = InstanceNoVNCHTML.page(wsURL: ws)
-            // baseURL 使用 CDN 域，便于 ES module 解析相对资源
-            nsView.loadHTMLString(html, baseURL: URL(string: "https://cdn.jsdelivr.net/npm/@novnc/novnc@1.4.0/"))
-        } else {
-            nsView.loadHTMLString(
-                """
-                <html><body style="margin:0;background:#0d1117;color:#8b949e;font:13px -apple-system,sans-serif;
-                display:flex;align-items:center;justify-content:center;height:100%">
-                等待 VNC 就绪…</body></html>
-                """,
-                baseURL: nil
-            )
-        }
+        guard context.coordinator.pageURL == nil else { return }
+        context.coordinator.path = path
+        context.coordinator.pageURL = pageURL
+        webView.load(URLRequest(url: pageURL, timeoutInterval: 15))
     }
 
-    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
-        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "vnc")
+    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.onMessage = nil
+        coordinator.path = nil
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "vnc")
+        webView.stopLoading()
+        webView.evaluateJavaScript("window.disconnectVnc?.()")
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        var lastKey: String = ""
-        var onMessage: ((String) -> Void)?
-        weak var webView: WKWebView?
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+        var pageURL: URL?
+        var path: String?
+        var onMessage: ((Event) -> Void)?
 
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            let text = "\(message.body)"
-            DispatchQueue.main.async { [weak self] in
-                self?.onMessage?(text)
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, message.frameInfo.request.url == pageURL,
+                  let value = message.body as? String, let event = Event(rawValue: value) else { return }
+            DispatchQueue.main.async { [weak self] in self?.onMessage?(event) }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.targetFrame?.isMainFrame == true && action.request.url == pageURL ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard webView.url == pageURL, let path = path else {
+                onMessage?(.loadFailed)
+                return
+            }
+            self.path = nil
+            let labels = [
+                "password": L("VNC 密码", en: "VNC password"),
+                "connecting": L("正在连接 VNC 画面…", en: "Connecting to the VNC display…"),
+            ]
+            webView.callAsyncJavaScript("window.connectVnc(path, labels)", arguments: ["path": path, "labels": labels],
+                                        in: nil, in: .page) { [weak self] result in
+                if case .failure = result { self?.onMessage?(.loadFailed) }
             }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            DispatchQueue.main.async { [weak self] in
-                self?.onMessage?("页面加载失败: \(error.localizedDescription)")
-            }
+            onMessage?(.loadFailed)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            DispatchQueue.main.async { [weak self] in
-                self?.onMessage?("页面错误: \(error.localizedDescription)")
+            onMessage?(.loadFailed)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            guard frame.isMainFrame, frame.request.url == pageURL, let window = webView.window else {
+                completionHandler(nil)
+                return
             }
+            let alert = NSAlert()
+            alert.messageText = L("VNC 密码", en: "VNC password")
+            alert.addButton(withTitle: L("确认", en: "OK"))
+            alert.addButton(withTitle: L("取消", en: "Cancel"))
+            let password = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+            alert.accessoryView = password
+            alert.window.initialFirstResponder = password
+            alert.beginSheetModal(for: window) { response in
+                completionHandler(response == .alertFirstButtonReturn ? password.stringValue : nil)
+            }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            onMessage?(.loadFailed)
         }
     }
 }
@@ -760,13 +635,10 @@ struct InstanceConsoleView: View {
             HStack(spacing: 0) {
                 ZStack {
                     Color.black
-                    // 仅在有 VNC URL 时挂 WKWebView，避免空白 WebView 抢焦点/挡事件
-                    if model.vncWsURL != nil {
-                        NoVNCCanvas(wsURL: model.vncWsURL) { msg in
-                            model.onCanvasMessage(msg)
-                        }
-                    }
-                    if model.vncWsURL == nil {
+                    if let path = model.vncPath, let pageURL = model.canvasPageURL {
+                        NoVNCCanvas(pageURL: pageURL, path: path, onMessage: model.onCanvasMessage)
+                            .id(model.canvasAttempt)
+                    } else {
                         VStack(spacing: 12) {
                             Image(systemName: "tv")
                                 .font(.system(size: 28, weight: .light))
@@ -774,28 +646,14 @@ struct InstanceConsoleView: View {
                             Text(L(canvasPlaceholderText))
                                 .font(.system(size: 13))
                                 .foregroundColor(Color.white.opacity(0.55))
-                            if model.needsWebsockifyInstall {
-                                Text(L("Mac 本机未安装 websockify，画面无法显示"))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(AppTheme.danger.opacity(0.9))
-                                AppButton(
-                                    title: model.isInstallingWebsockify ? "正在安装…" : "一键安装 websockify",
-                                    systemImage: "arrow.down.circle",
-                                    kind: .primary,
-                                    isLoading: model.isInstallingWebsockify
-                                ) {
-                                    model.installWebsockify()
-                                }
-                                .disabled(model.isInstallingWebsockify)
-                            } else if model.isConnected || model.isConnecting {
+                            if model.isConnecting {
                                 ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
                                     .scaleEffect(0.8)
                                     .padding(.top, 4)
                             }
                         }
-                        // 安装按钮需要可点；其余占位文案不挡事件
-                        .allowsHitTesting(model.needsWebsockifyInstall)
+                        .allowsHitTesting(false)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -814,14 +672,8 @@ struct InstanceConsoleView: View {
     }
 
     private var canvasPlaceholderText: String {
-        if model.vncWsURL != nil { return "" }
         if model.isConnecting { return "正在建立控制通道…" }
-        if model.isConnected {
-            if model.statusText.contains("即将") || model.statusText.contains("就绪") {
-                return "即将连接画面…"
-            }
-            return model.statusText.isEmpty ? "正在准备画面…" : model.statusText
-        }
+        if model.errorText != nil { return model.statusText }
         return "点击「创建 VNC 连接」开始"
     }
 
@@ -842,7 +694,7 @@ struct InstanceConsoleView: View {
                 Text(L(model.statusText))
                     .font(.system(size: 11))
                     .foregroundColor(
-                        model.statusText.contains("已连接")
+                        model.canvasConnected
                             ? AppTheme.sidebarActive
                             : AppTheme.sidebarText(dark)
                     )
@@ -851,8 +703,7 @@ struct InstanceConsoleView: View {
             if !model.canvasStatus.isEmpty {
                 StatusBadge(
                     text: model.canvasStatus,
-                    tone: model.canvasStatus.contains("已连接") ? .success
-                        : (model.canvasStatus.contains("失败") || model.canvasStatus.contains("断开") ? .danger : .info)
+                    tone: model.canvasConnected ? .success : .info
                 )
             }
         }
@@ -870,11 +721,6 @@ struct InstanceConsoleView: View {
             Text(L("公网 IP：\(item.publicIps.isEmpty ? "—" : item.publicIps)"))
                 .font(.system(size: 12))
                 .foregroundColor(AppTheme.sidebarText(dark))
-            if let port = model.websockifyPort {
-                Text(L("websockify：\(port)"))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(AppTheme.sidebarText(dark))
-            }
             Spacer()
             if model.needsWebsockifyInstall || model.isInstallingWebsockify {
                 AppButton(
@@ -895,7 +741,12 @@ struct InstanceConsoleView: View {
             AppButton(title: "重引导", systemImage: "arrow.clockwise", kind: .secondary) {
                 model.reboot()
             }
-            if model.isConnected || model.isConnecting {
+            if model.needsSignIn {
+                AppButton(title: L("重新登录", en: "Sign in again"), kind: .primary) { model.signInAgain() }
+            } else if model.isConnected || model.isConnecting {
+                if model.canRetryDisplay {
+                    AppButton(title: L("重试", en: "Retry"), kind: .primary) { model.retryDisplay() }
+                }
                 AppButton(title: "断开", kind: .danger) { model.disconnect() }
             } else {
                 AppButton(

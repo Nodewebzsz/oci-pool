@@ -184,17 +184,11 @@ public class OciNetBootServiceImpl implements OciNetBootService {
             String connectionId = extractConnectionId(proxyCommand);
             String proxyHost    = extractProxyHost(proxyCommand);
 
-            String serialSshCmd = String.format(
-                    "TERM=vt100 ssh -tt -i %s -o StrictHostKeyChecking=no " +
-                            "-o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-o ProxyCommand='ssh -i %s -o StrictHostKeyChecking=no " +
-                            "-o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-W %%h:%%p -p 443 %s@%s' %s",
-                    privateKeyPath, privateKeyPath, connectionId, proxyHost, target
-            );
+            List<String> sshCommand = buildSerialSshCommand(privateKeyPath, connectionId, proxyHost, target);
 
             log.info("启动串口通道...");
-            ProcessBuilder pb = new ProcessBuilder("/bin/bash", "-c", serialSshCmd);
+            ProcessBuilder pb = new ProcessBuilder(sshCommand);
+            pb.environment().put("TERM", "vt100");
             pb.redirectErrorStream(true);
             sshProcess = pb.start();
 
@@ -1455,6 +1449,73 @@ public class OciNetBootServiceImpl implements OciNetBootService {
             try { byte[] buf = new byte[4096]; while (keepReading.get()) { int a = in.available(); if (a > 0) { int l = in.read(buf, 0, Math.min(buf.length, a)); if (l > 0) { String ch = new String(buf, 0, l); synchronized (buffer) { buffer.append(ch); if (buffer.length() > 100_000) buffer.delete(0, 50_000); } log.debug("[串口原始] {}", ch.replace("\n", "\\n").replace("\r", "\\r")); } } else { Thread.sleep(50); } } }
             catch (Exception e) { if (keepReading.get()) log.error("串口中断", e); }
         }, "console-reader").start();
+    }
+
+    private static final Pattern SAFE_SSH_OCID_TOKEN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$");
+    private static final Pattern SAFE_SSH_HOST = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$");
+    private static final Pattern SAFE_SSH_TARGET = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._@-]{0,511}$");
+
+    /**
+     * 构造参数化串口 SSH 命令，严格校验所有参数防止经由 shell 注入任意命令
+     */
+    static List<String> buildSerialSshCommand(String privateKeyPath, String connectionId,
+                                              String proxyHost, String target) {
+        if (privateKeyPath == null || privateKeyPath.trim().isEmpty()) {
+            throw new IllegalArgumentException("SSH private key path is required");
+        }
+        String safeKeyPath = privateKeyPath.trim();
+        if (safeKeyPath.startsWith("-") || containsControlChar(safeKeyPath)) {
+            throw new IllegalArgumentException("Invalid SSH private key path");
+        }
+        if (connectionId == null || !SAFE_SSH_OCID_TOKEN.matcher(connectionId).matches()) {
+            throw new IllegalArgumentException("Invalid OCI console connectionId");
+        }
+        if (proxyHost == null || !SAFE_SSH_HOST.matcher(proxyHost).matches()) {
+            throw new IllegalArgumentException("Invalid OCI console proxyHost");
+        }
+        if (target == null || !SAFE_SSH_TARGET.matcher(target).matches()) {
+            throw new IllegalArgumentException("Invalid OCI console target");
+        }
+
+        // ProxyCommand 会由 OpenSSH 交给本地 shell 执行，因此私钥路径必须 POSIX 单引号转义，
+        // connectionId 与 proxyHost 已通过白名单正则拦截所有 shell 元字符。
+        String proxyCommand = "ssh -i " + shellSingleQuote(safeKeyPath)
+                + " -o StrictHostKeyChecking=no"
+                + " -o PubkeyAcceptedKeyTypes=+ssh-rsa"
+                + " -o HostKeyAlgorithms=+ssh-rsa"
+                + " -W %h:%p -p 443 "
+                + connectionId + "@" + proxyHost;
+
+        List<String> cmd = new ArrayList<>();
+        cmd.add("ssh");
+        cmd.add("-tt");
+        cmd.add("-i");
+        cmd.add(safeKeyPath);
+        cmd.add("-o");
+        cmd.add("StrictHostKeyChecking=no");
+        cmd.add("-o");
+        cmd.add("PubkeyAcceptedKeyTypes=+ssh-rsa");
+        cmd.add("-o");
+        cmd.add("HostKeyAlgorithms=+ssh-rsa");
+        cmd.add("-o");
+        cmd.add("ProxyCommand=" + proxyCommand);
+        cmd.add("--");
+        cmd.add(target);
+        return cmd;
+    }
+
+    private static boolean containsControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String shellSingleQuote(String value) {
+        return "'" + value.replace("'", "'\"'\"'") + "'";
     }
 
     private String extractConnectionId(String proxyCommand) {

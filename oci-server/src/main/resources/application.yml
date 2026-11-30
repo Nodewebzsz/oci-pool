@@ -158,6 +158,13 @@ sa-token:
   is-concurrent: false
   token-style: uuid
   is-log: false
+  cookie:
+    http-only: true
+    same-site: Lax
+    secure: ${PANEL_COOKIE_SECURE:false}
+
+panel:
+  allowed-origins: ${PANEL_ALLOWED_ORIGINS:}
 
 # ─── Modern UI (React SPA) ────────────────────────────────────────
 modern-ui:

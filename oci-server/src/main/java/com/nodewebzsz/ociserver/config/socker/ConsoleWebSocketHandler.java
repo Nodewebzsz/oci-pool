@@ -5,6 +5,9 @@ import com.nodewebzsz.dao.entity.InstanceDetails;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.ConsoleConnectionRepository;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ociserver.config.socket.PanelWebSocketHandshake;
+import com.nodewebzsz.ociserver.config.socket.VncRelayWebSocketConfig;
+import com.nodewebzsz.ociserver.config.socket.VncSessions;
 import com.nodewebzsz.ociserver.config.socket.WebsockifyConfig;
 import com.nodewebzsz.ociserver.service.oracle.OciNetBootService;
 import com.nodewebzsz.ociserver.service.oracle.OracleInstanceService;
@@ -29,12 +32,13 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
-import java.util.UUID;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
@@ -62,6 +66,9 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
     private WebsockifyConfig websockifyService;
 
     @Resource
+    private VncSessions vncSessions;
+
+    @Resource
     private ConsoleConnectionRepository consoleConnectionRepository;
 
     @Resource
@@ -79,11 +86,13 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         final Process process;
         final Thread stdoutReader;
         final Thread stderrReader;
+        final int port;
 
-        SshTunnelProcess(Process process, Thread stdoutReader, Thread stderrReader) {
+        SshTunnelProcess(Process process, Thread stdoutReader, Thread stderrReader, int port) {
             this.process = process;
             this.stdoutReader = stdoutReader;
             this.stderrReader = stderrReader;
+            this.port = port;
         }
 
         void destroy() {
@@ -92,9 +101,6 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
             if (process != null) process.destroyForcibly();
         }
     }
-
-    // 添加服务器公网IP缓存
-    private String serverPublicIp = null;
 
     @PostConstruct
     private void initializeBasePath() {
@@ -118,16 +124,30 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionEstablished(WebSocketSession session) {
         log.info("New Console WebSocket connection established: {}", session.getId());
         sessionLocks.put(session.getId(), new Object());
+        vncSessions.open(session.getId(), PanelWebSocketHandshake.sessionToken(session),
+                () -> session.isOpen() && PanelWebSocketHandshake.isSessionValid(session),
+                () -> closeExpiredSession(session));
+        if (!PanelWebSocketHandshake.isSessionValid(session)) {
+            closeExpiredSession(session);
+        }
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+        if (!PanelWebSocketHandshake.isSessionValid(session)) {
+            closeExpiredSession(session);
+            return;
+        }
         Map<String, Object> request = objectMapper.readValue(message.getPayload(), Map.class);
         String type = (String) request.get("type");
 
         switch (type) {
             case "create_connection":
+                cleanupVnc(session.getId());
                 handleCreateAndConnect(session, (Map<String, Object>) request.get("data"));
+                break;
+            case "refresh_vnc":
+                sendVncReadyMessage(session, null);
                 break;
             case "input":
                 handleUserInput(session, (String) request.get("data"));
@@ -140,9 +160,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
                 Map<String, Object> heartbeatResponse = new HashMap<>();
                 heartbeatResponse.put("type", "heartbeat_response");
                 heartbeatResponse.put("timestamp", System.currentTimeMillis());
-                if (session.isOpen()) {
-                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(heartbeatResponse)));
-                }
+                sendResponse(session, heartbeatResponse);
                 break;
             case "heartbeat_response":
                 // 客户端心跳响应，只记录日志
@@ -153,9 +171,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
                 Map<String, Object> pongResponse = new HashMap<>();
                 pongResponse.put("type", "pong");
                 pongResponse.put("timestamp", System.currentTimeMillis());
-                if (session.isOpen()) {
-                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pongResponse)));
-                }
+                sendResponse(session, pongResponse);
                 break;
             case "auto_netboot":
                 handleAutoNetBoot(session, (Map<String, Object>) request.get("data"));
@@ -195,7 +211,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
             // 2. 获取或创建控制台连接
             sendMessage(webSocketSession, "🔍 检查控制台连接...\r\n");
             //ConsoleConnection connection = getOrCreateConsoleConnection(tenant, instanceId, tenantId, displayName);
-            ConsoleConnection connection = createNewConsoleConnection(tenant, instanceId, tenantId, displayName);
+            ConsoleConnection connection = createNewConsoleConnection(tenant, instanceId, effectiveTenantId, displayName);
 
             // 3. 保存连接信息到会话
             connectionIds.put(webSocketSession.getId(), connection.getConnectionId());
@@ -208,7 +224,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
             String connectionString = OciConsoleUtils.getConsoleConnectionString(tenant, connection.getConnectionId());
 
             if (connectionString != null) {
-                establishVncConnectionWithStoredKey(webSocketSession, connectionString, connection.getPrivateKeyPath(), instanceDetails);
+                establishVncConnectionWithStoredKey(webSocketSession, connectionString, connection.getPrivateKeyPath());
             } else {
                 sendError(webSocketSession, "控制台连接尚未激活，请稍后重试");
             }
@@ -367,21 +383,6 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    private String ensureAbsolutePath(String path) {
-        if (path == null || path.isEmpty()) {
-            return path;
-        }
-
-        File file = new File(path);
-        String absolutePath = file.getAbsolutePath();
-
-        if (!path.equals(absolutePath)) {
-            log.info("路径转换: {} -> {}", path, absolutePath);
-        }
-
-        return absolutePath.replace("./","");
-    }
-
     /**
      * 保存私钥文件 - 增强版
      */
@@ -391,9 +392,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         }
 
         try {
-            String fileName = String.format("console-key-%s-%d.pem", instanceId, System.currentTimeMillis());
-
-            Path keyFilePath = Paths.get(keyDir, fileName);
+            Path keyFilePath = Files.createTempFile(Paths.get(keyDir), "console-key-" + instanceId + "-", ".pem");
 
             log.info("正在保存私钥到: {}", keyFilePath);
 
@@ -426,8 +425,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
      */
     private void establishVncConnectionWithStoredKey(WebSocketSession webSocketSession,
                                                      String connectionString,
-                                                     String privateKeyPath,
-                                                     InstanceDetails instanceDetails) {
+                                                     String privateKeyPath) {
         try {
             sendMessage(webSocketSession, "正在解析VNC连接字符串...\r\n");
 
@@ -445,163 +443,100 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
                 return;
             }
 
-            // 保存SSH配置到会话
-            sessionLocks.put(webSocketSession.getId() + "_ssh_config", sshConfig);
-            sessionLocks.put(webSocketSession.getId() + "_target", sshConfig.get("target"));
-            sessionLocks.put(webSocketSession.getId() + "_key_file", privateKeyPath);
-
-            // 建立VNC隧道
-            sendMessage(webSocketSession, "正在建立VNC隧道连接...\r\n");
-            sendMessage(webSocketSession, "使用密钥文件: " + privateKeyPath + "\r\n");
-
-            boolean connected = establishVncTunnel(webSocketSession, sshConfig, privateKeyPath);
-
-            if (!connected) {
-                sendMessage(webSocketSession, "自动VNC隧道建立失败，提供手动连接方法\r\n");
-                provideVncConnectionInfo(webSocketSession, sshConfig, privateKeyPath);
-            }
-
-        } catch (Exception e) {
-            log.error("Establish VNC connection error", e);
-            sendError(webSocketSession, "建立VNC连接失败: " + e.getMessage());
+            sendMessage(webSocketSession, "正在建立VNC隧道连接…\r\n");
+            establishVncTunnel(webSocketSession, sshConfig, keyFile.getAbsolutePath());
+        } catch (IOException e) {
+            log.warn("Failed to establish the VNC tunnel for session {}", webSocketSession.getId());
+            sendVncError(webSocketSession, "vnc_unavailable", "无法建立 VNC 隧道，请重试");
         }
     }
 
-    /**
-     * 获取服务器的公网IP地址
-     */
-    private String getServerPublicIp() {
-        // 如果已缓存，直接返回
-        if (serverPublicIp != null && !serverPublicIp.isEmpty()) {
-            return serverPublicIp;
+    private void establishVncTunnel(WebSocketSession session, Map<String, String> sshConfig, String keyFilePath)
+            throws IOException {
+        String target = sshConfig.get("target");
+        String proxyCommand = sshConfig.get("proxyCommand");
+        String connectionId = extractConnectionId(proxyCommand);
+        String proxyHost = extractProxyHost(proxyCommand);
+
+        if (!isSshName(target) || !isSshName(connectionId) || !isSshName(proxyHost)) {
+            sendVncError(session, "vnc_unavailable", "无法解析 VNC 隧道连接信息");
+            return;
         }
 
-        // 尝试通过网络API获取公网IP
-        try {
-            URL whatismyip = new URL("http://checkip.amazonaws.com");
-            BufferedReader in = new BufferedReader(new InputStreamReader(whatismyip.openStream()));
-            String ip = in.readLine().trim();
-            in.close();
+        String id = session.getId();
+        int vncPort = websockifyService.allocateLocalVncPort();
+        if (vncPort < 0) {
+            sendVncError(session, "vnc_unavailable", "无法分配 VNC 隧道端口，请重试");
+            return;
+        }
 
-            // 缓存IP地址
-            serverPublicIp = ip;
-            log.info("获取到服务器公网IP: {}", serverPublicIp);
-            return ip;
-        } catch (Exception e) {
-            log.warn("无法获取服务器公网IP，使用localhost作为默认值: {}", e.getMessage());
-            return "localhost"; // 如果获取失败，返回localhost作为默认值
+        String proxy = "ssh -i " + shellQuote(keyFilePath) + " -o StrictHostKeyChecking=no "
+                + "-o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa "
+                + "-W %h:%p -p 443 " + connectionId + "@" + proxyHost;
+        List<String> command = Arrays.asList("ssh", "-i", keyFilePath, "-o", "StrictHostKeyChecking=no",
+                "-o", "PubkeyAcceptedKeyTypes=+ssh-rsa", "-o", "HostKeyAlgorithms=+ssh-rsa",
+                "-o", "ExitOnForwardFailure=yes", "-o", "ProxyCommand=" + proxy,
+                "-N", "-L", "127.0.0.1:" + vncPort + ":localhost:5900", target);
+        Process ssh = null;
+        boolean registered = false;
+        boolean ready = false;
+        try {
+            if (!session.isOpen()) {
+                return;
+            }
+            ssh = new ProcessBuilder(command).directory(new File("/")).start();
+            Thread[] readers = readProcessOutput(session, ssh);
+            sshTunnelProcesses.put(id, new SshTunnelProcess(ssh, readers[1], readers[0], vncPort));
+            registered = true;
+
+            if (!waitForSshTunnel(session, ssh, vncPort)) {
+                sendVncError(session, "vnc_unavailable", "VNC 隧道尚未就绪，请重试");
+                return;
+            }
+            sendMessage(session, "VNC 隧道已建立\r\n");
+
+            int relayPort = websockifyService.startWebsockifyProxy(id, vncPort);
+            if (relayPort < 0) {
+                sendVncError(session, "websockify_unavailable", "websockify 启动失败，请检查服务端安装后重试");
+                return;
+            }
+
+            Process process = ssh;
+            if (vncSessions.setTarget(id, relayPort, () -> process.isAlive() && websockifyService.isWebsockifyRunning(id))) {
+                ready = sendVncReadyMessage(session, command.stream().map(ConsoleWebSocketHandler::shellQuote)
+                        .collect(Collectors.joining(" ")));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (!ready) {
+                cleanupVnc(id);
+                if (!registered) {
+                    if (ssh != null) {
+                        ssh.destroyForcibly();
+                    }
+                    websockifyService.releaseLocalVncPort(vncPort);
+                }
+            }
         }
     }
 
-    /**
-     * 建立VNC隧道
-     */
-    private boolean establishVncTunnel(WebSocketSession webSocketSession,
-                                       Map<String, String> sshConfig,
-                                       String keyFilePath) {
-        try {
-            String target = sshConfig.get("target");
-            String proxyCommand = sshConfig.get("proxyCommand");
-
-            String absoluteKeyFilePath = ensureAbsolutePath(keyFilePath);
-
-            // 验证密钥文件
-            File keyFile = new File(absoluteKeyFilePath);
-            if (!keyFile.exists() || !keyFile.canRead()) {
-                sendMessage(webSocketSession, "密钥文件不存在或无法读取: " + absoluteKeyFilePath + "\r\n");
-                return false;
+    private boolean waitForSshTunnel(WebSocketSession session, Process process, int port) throws InterruptedException {
+        for (int attempt = 0; attempt < 40 && session.isOpen() && process.isAlive(); attempt++) {
+            Thread.sleep(300);
+            if (process.isAlive() && websockifyService.isPortConnectable("127.0.0.1", port)) {
+                return true;
             }
-
-            // 提取连接信息
-            String connectionId = extractConnectionId(proxyCommand);
-            String proxyHost = extractProxyHost(proxyCommand);
-
-            if (connectionId == null || proxyHost == null) {
-                sendMessage(webSocketSession, "无法解析连接信息\r\n");
-                return false;
-            }
-
-            // 本地 VNC 转发必须绑 127.0.0.1，供 websockify 回环接入。
-            // 生产环境若绑公网 IP，websockify 探测 127.0.0.1:5900 会失败（Mac/Web 画面都黑）。
-            String localBind = "127.0.0.1";
-            int localVncPort = websockifyService.allocateLocalVncPort();
-            if (localVncPort <= 0) {
-                localVncPort = 5900;
-            }
-            String serverIp = getServerPublicIp();
-
-            sendMessage(webSocketSession, "服务器公网IP: " + serverIp + "\r\n");
-            sendMessage(webSocketSession, "代理主机: " + proxyHost + "\r\n");
-            sendMessage(webSocketSession, "连接ID: " + connectionId + "\r\n");
-            sendMessage(webSocketSession, "目标实例: " + target + "\r\n");
-            sendMessage(webSocketSession, "密钥文件: " + absoluteKeyFilePath + "\r\n");
-            sendMessage(webSocketSession, String.format("本机转发: %s:%d → 实例:5900\r\n", localBind, localVncPort));
-
-            // SSH -L 127.0.0.1:localPort:localhost:5900（websockify 再暴露给客户端）
-            String vncTunnelCommand = String.format(
-                    "ssh -i %s -o StrictHostKeyChecking=no " +
-                            "-o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-o ProxyCommand='ssh -i %s -o StrictHostKeyChecking=no " +
-                            "-o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-W %%h:%%p -p 443 %s@%s' " +
-                            "-N -L %s:%d:localhost:5900 %s",
-                    absoluteKeyFilePath,
-                    absoluteKeyFilePath,
-                    connectionId,
-                    proxyHost,
-                    localBind,
-                    localVncPort,
-                    target
-            );
-
-            log.info("生成的VNC隧道命令: {}", vncTunnelCommand);
-            sendMessage(webSocketSession, "执行VNC隧道命令...\r\n");
-
-            ProcessBuilder pb = new ProcessBuilder("/bin/bash", "-c", vncTunnelCommand);
-            pb.directory(new File("/"));
-
-            Process process = pb.start();
-            Thread[] readers = readProcessOutput(webSocketSession, process);
-
-            sendMessage(webSocketSession, "等待隧道建立...\r\n");
-            // 等进程存活 + 本地端口可连（最多 ~12s）
-            boolean portReady = false;
-            for (int i = 0; i < 40; i++) {
-                Thread.sleep(300);
-                if (!process.isAlive()) {
-                    break;
-                }
-                if (websockifyService.isPortConnectable(localBind, localVncPort)) {
-                    portReady = true;
-                    break;
-                }
-            }
-
-            if (!process.isAlive()) {
-                int exitCode = process.exitValue();
-                sendMessage(webSocketSession, "SSH进程已退出，退出码: " + exitCode + "\r\n");
-                return false;
-            }
-
-            sshTunnelProcesses.put(webSocketSession.getId(),
-                    new SshTunnelProcess(process, readers[0], readers[1]));
-            sessionLocks.put(webSocketSession.getId() + "_vnc_command", vncTunnelCommand);
-
-            if (portReady) {
-                sendMessage(webSocketSession, String.format("VNC隧道已建立: %s:%d (本机)\r\n", localBind, localVncPort));
-            } else {
-                sendMessage(webSocketSession, String.format(
-                        "⚠️ SSH 进程在跑，但 %s:%d 尚未可连，仍尝试启动 websockify…\r\n",
-                        localBind, localVncPort));
-            }
-
-            sendVncReadyMessage(webSocketSession, localVncPort, vncTunnelCommand);
-            return true;
-        } catch (Exception e) {
-            log.error("VNC隧道连接失败: {}", e.getMessage(), e);
-            sendMessage(webSocketSession, "VNC隧道连接失败: " + e.getMessage() + "\r\n");
-            return false;
         }
+        return false;
+    }
+
+    private static boolean isSshName(String name) {
+        return name != null && name.matches("[A-Za-z0-9][A-Za-z0-9._-]*");
+    }
+
+    private static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     /**
@@ -643,97 +578,28 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         return new Thread[]{errorReader, outputReader};
     }
 
-    /**
-     * 发送VNC连接就绪消息
-     */
-    private void sendVncReadyMessage(WebSocketSession webSocketSession, int vncPort, String vncCommand) {
-        try {
-            String sessionId = webSocketSession.getId();
-            String connectionId = connectionIds.get(sessionId);
-            String serverIp = getServerPublicIp();
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("type", "vnc_ready");
-            response.put("port", vncPort);
-            response.put("host", serverIp); // 使用服务器公网IP
-            response.put("connectionId", connectionId);
-            response.put("command", vncCommand);
-
-            // 启动 websockify：0.0.0.0:wsPort → 127.0.0.1:vncPort
-            int websockifyPort = websockifyService.startWebsockifyProxy(sessionId, vncPort);
-
-            if (websockifyPort > 0) {
-                String vncToken = UUID.randomUUID().toString().replace("-", "");
-                response.put("websockifyPort", websockifyPort);
-                response.put("vncToken", vncToken);
-                // 客户端用公网 IP + websockify 端口（HTTP 直连）；HTTPS 走 /websockify/{port}?token=xxx
-                response.put("vncUrl", String.format("ws://%s:%d/?token=%s", serverIp, websockifyPort, vncToken));
-                response.put("message", String.format("SSH隧道已建立，websockify代理端口: %d", websockifyPort));
-
-                sendMessage(webSocketSession, String.format(
-                        "✅ websockify 已启动: %s:%d → 127.0.0.1:%d\r\n",
-                        serverIp, websockifyPort, vncPort));
-                sendMessage(webSocketSession, "   HTTP: ws://" + serverIp + ":" + websockifyPort + "/?token=" + vncToken + "\r\n");
-                sendMessage(webSocketSession, "   HTTPS 反代: wss://host/websockify/" + websockifyPort + "?token=" + vncToken + "\r\n");
-            } else {
-                // 本地转发仅绑 127.0.0.1，外网 VNC 客户端无法直连；明确告知
-                response.put("vncUrl", "");
-                response.put("message", "SSH隧道已建立，websockify启动失败");
-                sendMessage(webSocketSession, "⚠️ websockify 启动失败，浏览器/Mac 无法显示画面\r\n");
-                sendMessage(webSocketSession, "   请检查: 1) 是否安装 websockify  2) 本机 127.0.0.1:"
-                        + vncPort + " 是否可连  3) 服务端日志 Websockify 错误\r\n");
-            }
-
-            if (webSocketSession.isOpen()) {
-                webSocketSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
-            }
-
-        } catch (IOException e) {
-            log.error("Error sending VNC ready message", e);
+    private boolean sendVncReadyMessage(WebSocketSession session, String command) {
+        String ticket = vncSessions.issue(session.getId());
+        if (ticket == null) {
+            cleanupVnc(session.getId());
+            sendVncError(session, "vnc_unavailable", "VNC 会话已失效，请重试");
+            return false;
         }
+        Map<String, Object> response = new HashMap<>();
+        response.put("type", "vnc_ready");
+        response.put("vncUrl", VncRelayWebSocketConfig.PATH + "?ticket=" + ticket);
+        if (command != null) {
+            response.put("command", command);
+        }
+        return sendResponse(session, response);
     }
 
-    /**
-     * 提供VNC连接信息
-     */
-    private void provideVncConnectionInfo(WebSocketSession webSocketSession,
-                                          Map<String, String> sshConfig,
-                                          String keyFilePath) {
-        try {
-            String target = sshConfig.get("target");
-            String proxyCommand = sshConfig.get("proxyCommand");
-            String bindingIp = getBindingIp();
-            String serverIp = getServerPublicIp();
-
-            sendMessage(webSocketSession, "⚠️ 自动VNC隧道建立失败，提供VNC连接方法\r\n");
-            sendMessage(webSocketSession, "\r\n=== Oracle VNC连接 ===\r\n");
-
-            String connectionId = extractConnectionId(proxyCommand);
-            String proxyHost = extractProxyHost(proxyCommand);
-
-            String vncCmd = String.format(
-                    "ssh -i %s -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-o ProxyCommand='ssh -i %s -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa " +
-                            "-W %%h:%%p -p 443 %s@%s' " +
-                            "-N -L %s:5900:localhost:5900 %s",
-                    keyFilePath,
-                    keyFilePath,
-                    connectionId,
-                    proxyHost,
-                    bindingIp, // 使用适合环境的绑定IP
-                    target
-            );
-
-            sendMessage(webSocketSession, "私钥文件: " + keyFilePath + "\r\n");
-            sendMessage(webSocketSession, "VNC隧道命令已准备就绪（需在服务器本机执行）\r\n");
-            sendMessage(webSocketSession, "本机监听 127.0.0.1:5900；画面仍依赖 websockify\r\n");
-
-            sendVncReadyMessage(webSocketSession, 5900, vncCmd);
-
-        } catch (Exception e) {
-            log.error("提供VNC连接信息失败", e);
-            sendError(webSocketSession, "提供连接信息失败: " + e.getMessage());
-        }
+    private void sendVncError(WebSocketSession session, String code, String message) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("type", "error");
+        response.put("code", code);
+        response.put("message", message);
+        sendResponse(session, response);
     }
 
     /**
@@ -885,11 +751,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
     private void handleDisconnect(WebSocketSession webSocketSession) {
         String sessionId = webSocketSession.getId();
 
-        // 停止websockify代理
-        websockifyService.stopWebsockifyProxy(sessionId);
-
-        // 停止SSH隧道进程（含 reader 线程）
-        cleanupSshTunnelProcess(sessionId);
+        cleanupVnc(sessionId);
 
         // 停止 netboot 线程
         cleanupNetbootThread(sessionId);
@@ -899,12 +761,6 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         if (connectionId != null) {
             log.info("Console connection {} retained for reuse", connectionId);
         }
-
-        // 清理其他会话资源
-        sessionLocks.remove(sessionId + "_ssh_config");
-        sessionLocks.remove(sessionId + "_target");
-        sessionLocks.remove(sessionId + "_key_file");
-        sessionLocks.remove(sessionId + "_vnc_command");
 
         cleanupSshSession(sessionId);
         sendMessage(webSocketSession, "控制台连接已断开\r\n");
@@ -941,6 +797,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         SshTunnelProcess tunnel = sshTunnelProcesses.remove(sessionId);
         if (tunnel != null) {
             tunnel.destroy();
+            websockifyService.releaseLocalVncPort(tunnel.port);
             log.debug("SSH tunnel process and reader threads cleaned up: {}", sessionId);
         }
     }
@@ -956,55 +813,61 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    /**
-     * 发送消息到WebSocket客户端
-     */
     private void sendMessage(WebSocketSession session, String message) {
-        Object lock = sessionLocks.getOrDefault(session.getId(), new Object());
-        synchronized (lock) {
-            try {
-                Map<String, Object> response = new HashMap<>();
-                response.put("type", "output");
-                response.put("data", message);
-
-                if (session.isOpen()) {
-                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
-                }
-            } catch (IOException e) {
-                log.error("Error sending message to WebSocket", e);
-            }
-        }
+        Map<String, Object> response = new HashMap<>();
+        response.put("type", "output");
+        response.put("data", message);
+        sendResponse(session, response);
     }
 
-    /**
-     * 发送错误消息到WebSocket客户端
-     */
     private void sendError(WebSocketSession session, String error) {
-        Object lock = sessionLocks.getOrDefault(session.getId(), new Object());
-        synchronized (lock) {
-            try {
-                Map<String, Object> response = new HashMap<>();
-                response.put("type", "error");
-                response.put("message", error);
-
-                if (session.isOpen()) {
-                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
-                }
-            } catch (IOException e) {
-                log.error("Error sending error message to WebSocket", e);
-            }
-        }
+        Map<String, Object> response = new HashMap<>();
+        response.put("type", "error");
+        response.put("message", error);
+        sendResponse(session, response);
     }
 
-    /**
-     * SSH -L 本地绑定地址。
-     * <p>
-     * 固定 127.0.0.1：websockify 只能可靠连回环口；绑公网 IP 会导致
-     * 「隧道看似建立、websockify 探测 localhost/127.0.0.1 失败」。
-     * 对外暴露由 websockify 监听 0.0.0.0 或 Nginx /websockify/ 反代完成。
-     */
-    private String getBindingIp() {
-        return "127.0.0.1";
+    private boolean sendResponse(WebSocketSession session, Map<String, Object> response) {
+        Object lock = sessionLocks.get(session.getId());
+        if (lock == null) {
+            return false;
+        }
+        synchronized (lock) {
+            try {
+                if (session.isOpen()) {
+                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
+                    return true;
+                }
+            } catch (IOException | IllegalStateException e) {
+                log.debug("Unable to send a response to console session {}", session.getId());
+            }
+        }
+        return false;
+    }
+
+    private void cleanupVnc(String sessionId) {
+        vncSessions.clearTarget(sessionId);
+        websockifyService.stopWebsockifyProxy(sessionId);
+        cleanupSshTunnelProcess(sessionId);
+    }
+
+    private void closeExpiredSession(WebSocketSession session) {
+        closeControl(session, CloseStatus.POLICY_VIOLATION.withReason("session_expired"));
+    }
+
+    @Override
+    public void handleTransportError(WebSocketSession session, Throwable exception) {
+        closeControl(session, CloseStatus.SERVER_ERROR);
+    }
+
+    private void closeControl(WebSocketSession session, CloseStatus status) {
+        vncSessions.close(session.getId());
+        cleanupVnc(session.getId());
+        try {
+            session.close(status);
+        } catch (IOException | IllegalStateException e) {
+            log.debug("Unable to close console session {}", session.getId());
+        }
     }
 
     /**
@@ -1014,21 +877,14 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String sessionId = session.getId();
 
-        // 停止websockify代理
-        websockifyService.stopWebsockifyProxy(sessionId);
-
-        // 停止SSH隧道进程（含 reader 线程）
-        cleanupSshTunnelProcess(sessionId);
+        vncSessions.close(sessionId);
+        cleanupVnc(sessionId);
 
         // 停止 netboot 线程
         cleanupNetbootThread(sessionId);
 
         // 清理会话资源（不删除数据库记录）
         sessionLocks.remove(sessionId);
-        sessionLocks.remove(sessionId + "_ssh_config");
-        sessionLocks.remove(sessionId + "_target");
-        sessionLocks.remove(sessionId + "_key_file");
-        sessionLocks.remove(sessionId + "_vnc_command");
         cleanupSshSession(sessionId);
         connectionIds.remove(sessionId);
 
@@ -1041,8 +897,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
     @PreDestroy
     public void destroy() {
         // 停止所有 SSH 隧道进程和 reader 线程
-        sshTunnelProcesses.values().forEach(SshTunnelProcess::destroy);
-        sshTunnelProcesses.clear();
+        sshTunnelProcesses.keySet().forEach(this::cleanupVnc);
 
         // 中断所有 netboot 线程
         netbootThreads.values().forEach(thread -> {
@@ -1118,7 +973,7 @@ public class ConsoleWebSocketHandler extends TextWebSocketHandler {
 
             // 3. 获取或创建控制台连接 (复用你现有的稳健逻辑)
             //ConsoleConnection connection = getOrCreateConsoleConnection(tenant, instanceId, tenantId, displayName);
-            ConsoleConnection connection = createNewConsoleConnection(tenant, instanceId, tenantId, displayName);
+            ConsoleConnection connection = createNewConsoleConnection(tenant, instanceId, effectiveTenantId, displayName);
             connectionIds.put(webSocketSession.getId(), connection.getConnectionId());
 
             // 4. 获取连接字符串并解析出 SSH 代理配置

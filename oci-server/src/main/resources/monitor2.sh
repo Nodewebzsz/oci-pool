@@ -98,86 +98,49 @@ rotate_log() {
     fi
 }
 
-# 检查配置是否完整
+# 监控报告凭据由面板签发，并保存在当前用户专用的配置文件中。
+config_is_valid() {
+    [[ ${SERVER_ID:-} =~ ^[A-Za-z0-9:./_-]+$ &&
+        ${API_URL:-} =~ ^https?://[^[:space:]]+/api/metrics/reportMetrics$ &&
+        ${REPORT_CREDENTIAL:-} =~ ^[A-Za-z0-9_-]{43}$ ]]
+}
+
 check_config() {
     local config_file="monitor_config.conf"
-    if [ ! -f "$config_file" ]; then
-        return 1
-    fi
+    [[ -f "$config_file" && ! -L "$config_file" && -O "$config_file" ]] || return 1
+    chmod 600 "$config_file" || return 1
     source "$config_file"
-    if [ -z "$SERVER_ID" ] || [ -z "$API_URL" ]; then
-        return 1
-    fi
-    return 0
+    config_is_valid
 }
-# 获取用户输入
+
 get_config() {
-    # 清除旧的配置变量
-    unset SERVER_ID
-    unset API_URL
-
+    local confirm
     while true; do
-        read -p "请输入服务器ID (例如: server-1): " SERVER_ID
-        if [[ -n "$SERVER_ID" ]]; then
-            break
-        else
-            print_error "服务器ID不能为空，请重新输入"
+        read -r -p "请输入面板返回的 serverId: " SERVER_ID || return 1
+        read -r -p "请输入面板返回的 reportUrl: " API_URL || return 1
+        read -r -s -p "请输入面板返回的 credential: " REPORT_CREDENTIAL || return 1
+        printf '\n'
+        if ! config_is_valid; then
+            print_error "探针配置无效，请使用面板返回的完整配置"
+            continue
         fi
-    done
-
-    while true; do
-        read -p "请输入API地址 (例如: http://192.168.1.100:8080/api/metrics/reportMetrics): " API_URL
-        if [[ "$API_URL" =~ ^http[s]?:// ]]; then
-            print_success "API地址格式正确"
-            break
-        else
-            print_error "请输入有效的URL (必须以http://或https://开头)"
-        fi
-    done
-
-    # 显示配置信息
-    echo -e "\n=== 配置信息 ===" | tee -a "$LOG_FILE"
-    echo "服务器ID: $SERVER_ID" | tee -a "$LOG_FILE"
-    echo "API地址: $API_URL" | tee -a "$LOG_FILE"
-    echo "操作系统: $OS_TYPE" | tee -a "$LOG_FILE"
-    echo "=================" | tee -a "$LOG_FILE"
-
-    read -p "确认以上信息正确吗？(y/n): " confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-        print_info "重新配置..."
-        get_config
-    fi
-}
-
-# 保存配置到文件
-save_config() {
-    local config_file="monitor_config.conf"
-    echo "SERVER_ID='$SERVER_ID'" > "$config_file"
-    echo "API_URL='$API_URL'" >> "$config_file"
-    print_success "配置已保存到 $config_file"
-
-    # 验证配置是否正确保存
-    source "$config_file"
-    if [ -z "$SERVER_ID" ] || [ -z "$API_URL" ]; then
-        print_error "配置保存失败"
-        exit 1
-    fi
-}
-
-# 加载配置文件
-load_config() {
-    local config_file="monitor_config.conf"
-    if [ -f "$config_file" ]; then
-        print_info "检测到已有配置文件..."
-        echo "当前配置:"
-        cat "$config_file"
-        read -p "是否使用已有配置？(y/n): " use_existing
-        if [[ "$use_existing" =~ ^[Yy]$ ]]; then
-            source "$config_file"
+        read -r -p "确认保存配置并启动探针？(y/n): " confirm || return 1
+        if [[ "$confirm" =~ ^[Yy]$ ]]; then
             return 0
         fi
+    done
+}
+
+save_config() {
+    local config_file="monitor_config.conf" temp_file
+    temp_file=$(umask 077; mktemp "${config_file}.XXXXXX") || return 1
+    if ! printf 'SERVER_ID=%q\nAPI_URL=%q\nREPORT_CREDENTIAL=%q\n' \
+        "$SERVER_ID" "$API_URL" "$REPORT_CREDENTIAL" > "$temp_file" ||
+        ! mv -f -- "$temp_file" "$config_file"; then
+        rm -f -- "$temp_file"
+        return 1
     fi
-    return 1
+    print_success "配置已保存到 $config_file"
 }
 
 # 获取CPU核心数
@@ -511,10 +474,6 @@ check_requirements() {
 start_daemon() {
     print_info "正在启动监控服务..."
 
-    # 获取配置信息
-    get_config
-    save_config
-
     # 检查进程是否已经在运行
     if [ -f "monitor.pid" ]; then
         pid=$(cat monitor.pid)
@@ -526,8 +485,13 @@ start_daemon() {
         fi
     fi
 
+    get_config && save_config || {
+        print_error "探针配置保存失败，请重新启动并输入面板返回的配置"
+        return 1
+    }
+
     # 将输出重定向到日志文件
-    nohup $0 run > "$LOG_FILE" 2>&1 &
+    nohup bash "$0" run > "$LOG_FILE" 2>&1 &
     echo $! > monitor.pid
     print_success "监控服务已启动 (PID: $!)"
     print_info "日志文件: $(pwd)/$LOG_FILE"
@@ -559,18 +523,8 @@ restart_daemon() {
 }
 
 monitor() {
-    # 确保配置存在
-    if [ ! -f "monitor_config.conf" ]; then
-        print_error "配置文件不存在，请先配置"
-        exit 1
-    fi
-
-    # 加载配置
-    source monitor_config.conf
-
-    # 验证配置
-    if [ -z "$SERVER_ID" ] || [ -z "$API_URL" ]; then
-        print_error "配置信息不完整，请重新配置"
+    if ! check_config; then
+        print_error "缺少有效的资源探针配置，请用面板签发的配置重新启动探针"
         exit 1
     fi
 
@@ -657,13 +611,13 @@ EOF
                 continue
             fi
 
-            # 发送数据到API（添加超时设置）
-            local response=$(curl -s -w "\n%{http_code}" \
-                --connect-timeout 5 \
-                -m 10 \
-                -X POST "${API_URL}" \
-                -H "Content-Type: application/json" \
-                -d "$json_data")
+            # 通过 curl 标准输入传递请求头，避免凭据出现在命令行。
+            local response
+            response=$(printf 'header = "Authorization: Bearer %s"\n' "$REPORT_CREDENTIAL" |
+                curl -q --config - -s -w "\n%{http_code}" \
+                    --connect-timeout 5 -m 10 \
+                    -H 'Content-Type: application/json' \
+                    -d "$json_data" "${API_URL}")
 
             # 分离响应内容和状态码
             local http_code=$(echo "$response" | tail -n1)

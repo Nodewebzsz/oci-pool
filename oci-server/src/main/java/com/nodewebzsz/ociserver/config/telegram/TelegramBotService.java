@@ -45,70 +45,24 @@ public class TelegramBotService implements InitializingBean {
     }
 
     /**
-     * 启动机器人
+     * 启动/重启机器人（统一委托给 TelegramBotConfig，确保使用最新代理与单实例运行）
      */
     public synchronized boolean startBot() {
         try {
-
-            telegramBotConfig.registerTelegramBot();
-
-            if (isBotRegistered) {
-                log.info("机器人已注册，开始重新启动");
-            }
-
             TelegramConfig telegramConfig = systemConfigService.getTelegramConfig();
-            if (!telegramConfig.isEnabled() ||
-                    StringUtils.isEmpty(telegramConfig.getBotToken()) ||
-                    StringUtils.isEmpty(telegramConfig.getChatId())) {
+            if (telegramConfig == null || !telegramConfig.isEnabled()
+                    || StringUtils.isEmpty(telegramConfig.getBotToken())
+                    || StringUtils.isEmpty(telegramConfig.getChatId())) {
                 log.warn("Telegram配置无效，无法启动机器人");
                 return false;
             }
-            TelegramUser userById = telegramUserService.getUserById();
-            String userName = "OCI-POOL_BOT";
-            if (userById != null){
-                userName = userById.getUsername();
-            }
-            telegramBot.setBotId(Long.valueOf(telegramConfig.getChatId()));
-            telegramBot.setBotToken(telegramConfig.getBotToken());
-            telegramBot.setBotUsername(userName);
-            // 创建API实例并注册
-            botsApi = telegramBotConfig.getBotsApi();
-            if (botsApi == null) {
-                botsApi = new TelegramBotsApi(DefaultBotSession.class);
-                DefaultBotSession botSession = (DefaultBotSession)botsApi.registerBot(telegramBot);
-                telegramBotConfig.setBotSession(botSession);
-            }
-            isBotRegistered = true;
+            telegramBotConfig.restartBot();
+            isBotRegistered = telegramBotConfig.getBotSession() != null;
             currentRetryCount = 0;
-
-            log.info("Telegram机器人注册成功");
-
-            // 异步发送欢迎消息
-            new Thread(() -> {
-                try {
-                    Thread.sleep(2000);
-                    telegramBot.sendWelcomeMessageAfterStartup();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }).start();
-
-            return true;
-
+            return isBotRegistered;
         } catch (Exception e) {
-            log.error("注册Telegram机器人失败 (第{}次尝试): {}", currentRetryCount + 1, e.getMessage());
-
-            currentRetryCount++;
+            log.error("注册Telegram机器人失败: {}", e.getMessage());
             isBotRegistered = false;
-
-            if (currentRetryCount < maxRetryAttempts) {
-                log.info("将在{}秒后进行第{}次重试", retryIntervalMs / 1000, currentRetryCount + 1);
-                scheduleRetry();
-            } else {
-                log.error("Telegram机器人注册失败，已达到最大重试次数({}次)", maxRetryAttempts);
-                currentRetryCount = 0;
-            }
-
             return false;
         }
     }

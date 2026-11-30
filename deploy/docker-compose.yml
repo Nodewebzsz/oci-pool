@@ -22,11 +22,14 @@ services:
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       CLIENT_IP_TRUSTED_PROXIES: "${CLIENT_IP_TRUSTED_PROXIES:-127.0.0.1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}"
+      PANEL_ALLOWED_ORIGINS: "${PANEL_ALLOWED_ORIGINS:-}"
+      PANEL_COOKIE_SECURE: "${PANEL_COOKIE_SECURE:-false}"
+      OCI_MONITOR_PUBLIC_URL: "${OCI_MONITOR_PUBLIC_URL:-}"
     volumes:
       - ./data:/oci-pool/data
       - ./logs:/oci-pool/logs
     healthcheck: { test: ["CMD", "curl", "-sf", "http://127.0.0.1:9856/actuator/health"], interval: 30s, timeout: 5s, retries: 5, start_period: 60s }
-  # 统一入口反代:UI + /ws/console + /ws/aiChat + /websockify/{port}(VNC 动态端口)
+  # 统一入口反代：UI、管理 WebSocket 和固定的 VNC WebSocket 入口。
   # 配置打进镜像(COPY nginx.conf),避免宿主 bind-mount;上下文为本目录(含 Dockerfile.web + nginx.conf)。
   web:
     build: { context: ., dockerfile: Dockerfile.web }
@@ -36,6 +39,6 @@ services:
     depends_on: { app: { condition: service_healthy } }
     environment:
       TZ: "${TZ:-Asia/Shanghai}"
-    ports: ["${OCI_WEB_PORT:-9857}:80"]
+    ports: ["${OCI_WEB_PORT_BIND:-127.0.0.1}:${OCI_WEB_PORT:-9857}:80"]
     healthcheck: { test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/"], interval: 30s, timeout: 5s, retries: 5, start_period: 10s }
 # 数据以相对文件夹持久化(本文件所在目录下 data/ logs/ redis-data/),便于随部署目录迁移

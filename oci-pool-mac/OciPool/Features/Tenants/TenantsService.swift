@@ -174,6 +174,31 @@ struct TenantsService {
         try throwIfApiFailed(raw)
     }
 
+    func listUserApiKeys(tenantId: Int64, userId: String) async throws -> [TenantOciUserApiKey] {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/api-keys", query: [
+            "tenantId": "\(tenantId)",
+            "userId": userId
+        ])
+        let raw = try await client.getJSON(url)
+        try throwIfApiFailed(raw)
+        if let env = try? JSONDecoder().decode(TenantApiEnvelope.self, from: raw),
+           let data = env.data {
+            let listData = try JSONSerialization.data(withJSONObject: jsonObject(data))
+            return (try? JSONDecoder().decode([TenantOciUserApiKey].self, from: listData)) ?? []
+        }
+        return (try? JSONDecoder().decode([TenantOciUserApiKey].self, from: raw)) ?? []
+    }
+
+    func deleteUserApiKey(tenantId: Int64, userId: String, fingerprint: String) async throws {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/api-keys/delete")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "fingerprint": fingerprint
+        ])
+        try throwIfApiFailed(raw)
+    }
+
     func getPasswordPolicy(tenantId: Int64) async throws -> [TenantPasswordPolicy] {
         let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/getPasspolicy")
         let raw = try await client.postJSON(url, body: ["tenantId": tenantId])

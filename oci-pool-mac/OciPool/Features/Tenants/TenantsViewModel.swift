@@ -49,6 +49,12 @@ final class TenantsViewModel: ObservableObject {
     @Published var newGroupId = ""
     @Published var showAddUser = false
     @Published var useEmailAsUsername = false
+    // OCI User API keys
+    @Published var apiKeysUser: TenantOracleUser?
+    @Published var apiKeys: [TenantOciUserApiKey] = []
+    @Published var apiKeysLoading = false
+    @Published var apiKeysError: String?
+    @Published var revokingApiKeyFingerprint: String?
     // Password policy
     @Published var showPasswordPolicy = false
     @Published var policyEnableExpiry = false
@@ -1107,6 +1113,7 @@ final class TenantsViewModel: ObservableObject {
         groups = []
         showAddUser = false
         showPasswordPolicy = false
+        closeUserApiKeys()
         notifyEmails = []
         mfaStatusText = "加载中…"
         mfaDetailLines = []
@@ -1128,6 +1135,59 @@ final class TenantsViewModel: ObservableObject {
         groups = []
         showAddUser = false
         showPasswordPolicy = false
+        closeUserApiKeys()
+    }
+
+    func closeUserApiKeys() {
+        apiKeysUser = nil
+        apiKeys = []
+        apiKeysLoading = false
+        apiKeysError = nil
+        revokingApiKeyFingerprint = nil
+    }
+
+    func openUserApiKeys(for item: TenantItem, user: TenantOracleUser) {
+        apiKeysUser = user
+        apiKeysError = nil
+        Task { await loadUserApiKeys(for: item, user: user) }
+    }
+
+    func loadUserApiKeys(for item: TenantItem, user: TenantOracleUser) async {
+        apiKeysUser = user
+        apiKeysLoading = true
+        apiKeysError = nil
+        defer { apiKeysLoading = false }
+        do {
+            apiKeys = try await service.listUserApiKeys(tenantId: item.id, userId: user.id)
+        } catch {
+            apiKeys = []
+            apiKeysError = error.localizedDescription
+        }
+    }
+
+    func deleteUserApiKey(for item: TenantItem, user: TenantOracleUser, key: TenantOciUserApiKey) {
+        guard key.deletable else {
+            if !key.protectedReason.isEmpty {
+                ToastCenter.shared.error(key.protectedReason)
+            }
+            return
+        }
+        guard AppAlert.confirm(
+            title: "吊销 API 密钥",
+            message: "确定吊销用户 \(user.username) 的 API 密钥吗？\n指纹：\(key.fingerprint)\n吊销后使用该私钥的客户端将立即失效。"
+        ) else { return }
+
+        revokingApiKeyFingerprint = key.fingerprint
+        Task {
+            defer { revokingApiKeyFingerprint = nil }
+            do {
+                try await service.deleteUserApiKey(tenantId: item.id, userId: user.id, fingerprint: key.fingerprint)
+                ToastCenter.shared.success("API 密钥已吊销")
+                await loadUserApiKeys(for: item, user: user)
+            } catch {
+                ToastCenter.shared.error(error.localizedDescription)
+            }
+        }
     }
 
     func loadUsersAndGroups(_ item: TenantItem) async {
@@ -1145,6 +1205,9 @@ final class TenantsViewModel: ObservableObject {
 
     func switchUserTab(_ tab: TenantUserTab, tenant: TenantItem) {
         userTab = tab
+        if tab != .users {
+            closeUserApiKeys()
+        }
         switch tab {
         case .users: break
         case .notifications: Task { await loadNotifyEmails(tenant) }

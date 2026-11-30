@@ -26,6 +26,7 @@ final class VpsViewModel: ObservableObject {
     private let monitorWS = NativeWSClient()
     private var heartbeatTimer: Timer?
     private var metricsByToken: [String: VpsLiveMetrics] = [:]
+    private var isRefreshingProbeStatuses = false
     private var isActive = false
 
     var totalCount: Int { cards.count }
@@ -76,11 +77,15 @@ final class VpsViewModel: ObservableObject {
             let overview = try? await qualityService.fetchOverview()
             cards = resp.content.map { item in
                 var c = VpsCardItem(item: item)
-                if let m = metricsByToken[item.instanceId], m.hasData {
+                if item.resourceProbeState != VpsProbeState.notInstalled.rawValue,
+                   let m = metricsByToken[item.instanceId], m.hasData {
                     c.metrics = m
                     c.item.monitorInstalled = true
-                } else if item.lastHeartbeatMs > 0 {
-                    c.metrics.lastBeatMs = item.lastHeartbeatMs
+                    if let status = m.probeStatus,
+                       (status.lastAuthenticatedReportAt ?? 0) > item.lastAuthenticatedReportAt {
+                        c.item.resourceProbeState = status.state.rawValue
+                        c.item.lastAuthenticatedReportAt = status.lastAuthenticatedReportAt ?? 0
+                    }
                 }
                 if let ov = overview {
                     c.qualityAgent = ov.agent(forInstanceId: item.id)
@@ -193,9 +198,10 @@ final class VpsViewModel: ObservableObject {
     }
 
     func installMonitor(_ card: VpsCardItem) {
-        let isUpgrade = card.needsProbeUpgrade || card.item.monitorInstalled
+        let title = card.needsProbeUpgrade ? "升级监控与网络质量探针"
+            : card.canReinstallProbe ? "重装监控与网络质量探针" : "安装监控与网络质量探针"
         guard AppAlert.confirm(
-            title: isUpgrade ? "升级监控与网络质量探针" : "安装监控与网络质量探针",
+            title: title,
             message: "将通过 SSH 连接 \(card.displayIP) 并部署 Agent 与网络质量探针。"
         ) else { return }
         Task {
@@ -203,9 +209,6 @@ final class VpsViewModel: ObservableObject {
             do {
                 let msg = try await service.installMonitor(vpsId: card.item.id)
                 ToastCenter.shared.success(msg)
-                if let idx = cards.firstIndex(where: { $0.id == card.id }) {
-                    cards[idx].item.monitorInstalled = true
-                }
                 await reload()
             } catch {
                 ToastCenter.shared.error(error.localizedDescription)
@@ -224,11 +227,7 @@ final class VpsViewModel: ObservableObject {
             do {
                 let msg = try await service.uninstallMonitor(vpsId: card.item.id)
                 ToastCenter.shared.success(msg)
-                if let idx = cards.firstIndex(where: { $0.id == card.id }) {
-                    cards[idx].item.monitorInstalled = false
-                    cards[idx].metrics = VpsLiveMetrics()
-                    cards[idx].monitorWarning = false
-                }
+                metricsByToken.removeValue(forKey: card.item.instanceId)
                 await reload()
             } catch {
                 ToastCenter.shared.error(error.localizedDescription)
@@ -307,6 +306,12 @@ final class VpsViewModel: ObservableObject {
         var m = metricsByToken[token] ?? VpsLiveMetrics()
         m.hasData = true
         m.lastBeatMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let rawState = obj["resourceProbeState"] as? String,
+           let state = VpsProbeState(rawValue: rawState) {
+            let reportTime = (obj["lastAuthenticatedReportAt"] as? NSNumber)?.int64Value
+            guard (reportTime ?? 0) >= (m.probeStatus?.lastAuthenticatedReportAt ?? 0) else { return }
+            m.probeStatus = VpsProbeStatus(state: state, lastAuthenticatedReportAt: reportTime)
+        }
 
         if let cpu = obj["cpu"] as? [String: Any] {
             if let u = cpu["usage"] as? Double { m.cpuPercent = u }
@@ -340,9 +345,14 @@ final class VpsViewModel: ObservableObject {
         }
 
         metricsByToken[token] = m
-        if let idx = cards.firstIndex(where: { $0.item.instanceId == token }) {
+        if let idx = cards.firstIndex(where: { $0.item.instanceId == token }),
+           (m.probeStatus?.lastAuthenticatedReportAt ?? 0) >= cards[idx].item.lastAuthenticatedReportAt {
             cards[idx].metrics = m
             cards[idx].item.monitorInstalled = true
+            if let status = m.probeStatus {
+                cards[idx].item.resourceProbeState = status.state.rawValue
+                cards[idx].item.lastAuthenticatedReportAt = status.lastAuthenticatedReportAt ?? 0
+            }
             cards[idx].monitorWarning = false
         }
     }
@@ -352,7 +362,28 @@ final class VpsViewModel: ObservableObject {
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             Task { @MainActor [weak self] in
-                self?.refreshWarnings()
+                guard let self else { return }
+                self.refreshWarnings()
+                await self.refreshPendingProbeStatuses()
+            }
+        }
+    }
+
+    private func refreshPendingProbeStatuses() async {
+        guard isActive, !isBusy, !isRefreshingProbeStatuses else { return }
+        let pendingIds = cards.filter { $0.probeState == .awaitingReport }.map(\.id)
+        guard !pendingIds.isEmpty else { return }
+        isRefreshingProbeStatuses = true
+        defer { isRefreshingProbeStatuses = false }
+        for id in pendingIds {
+            guard isActive else { break }
+            guard let status = try? await service.probeStatus(vpsId: id), isActive,
+                  let idx = cards.firstIndex(where: { $0.id == id }),
+                  cards[idx].probeState == .awaitingReport else { continue }
+            cards[idx].item.resourceProbeState = status.state.rawValue
+            cards[idx].item.lastAuthenticatedReportAt = status.lastAuthenticatedReportAt ?? 0
+            if status.state == .verified {
+                cards[idx].item.monitorInstalled = true
             }
         }
     }
@@ -362,13 +393,11 @@ final class VpsViewModel: ObservableObject {
         let timeout: Int64 = 12_000
         for i in cards.indices {
             let card = cards[i]
-            guard card.item.monitorInstalled, card.isOnline else {
+            guard card.metrics.hasData, card.isOnline else {
                 cards[i].monitorWarning = false
                 continue
             }
-            let last = card.metrics.lastBeatMs > 0
-                ? card.metrics.lastBeatMs
-                : card.item.lastHeartbeatMs
+            let last = card.metrics.lastBeatMs
             if last > 0, now - last > timeout {
                 cards[i].monitorWarning = true
             } else if last > 0 {

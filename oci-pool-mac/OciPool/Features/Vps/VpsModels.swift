@@ -13,6 +13,36 @@ struct VpsLiveMetrics: Equatable {
     var netTx: String = "0 B/s"
     var lastBeatMs: Int64 = 0
     var hasData: Bool = false
+    var probeStatus: VpsProbeStatus?
+}
+
+enum VpsProbeState: String, Decodable {
+    case notInstalled = "not_installed"
+    case upgradeRequired = "upgrade_required"
+    case awaitingReport = "awaiting_report"
+    case verified
+
+    var label: String {
+        switch self {
+        case .notInstalled: return "资源探针未安装"
+        case .upgradeRequired: return "资源探针待升级"
+        case .awaitingReport: return "等待首次认证上报"
+        case .verified: return "资源探针已验证"
+        }
+    }
+
+    var tone: StatusTone {
+        switch self {
+        case .upgradeRequired: return .warning
+        case .verified: return .success
+        case .notInstalled, .awaitingReport: return .neutral
+        }
+    }
+}
+
+struct VpsProbeStatus: Decodable, Equatable {
+    let state: VpsProbeState
+    let lastAuthenticatedReportAt: Int64?
 }
 
 // MARK: - Card presentation
@@ -55,7 +85,23 @@ struct VpsCardItem: Identifiable, Equatable {
     }
 
     var needsProbeUpgrade: Bool {
-        qualityStatus == "upgrade_required"
+        probeState == .upgradeRequired || qualityStatus == "upgrade_required"
+    }
+
+    var probeState: VpsProbeState {
+        if let state = item.resourceProbeState.flatMap(VpsProbeState.init(rawValue:)) {
+            return state
+        }
+        return item.monitorInstalled ? .upgradeRequired : .notInstalled
+    }
+
+    var lastAuthenticatedReport: Date? {
+        guard item.lastAuthenticatedReportAt > 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(item.lastAuthenticatedReportAt) / 1000)
+    }
+
+    var canReinstallProbe: Bool {
+        item.monitorInstalled || probeState == .awaitingReport
     }
 
     var isOnline: Bool { item.isPingOnline }

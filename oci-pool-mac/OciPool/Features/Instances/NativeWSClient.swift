@@ -41,8 +41,10 @@ final class NativeWSClient: NSObject {
 
         let session = URLSession(configuration: config, delegate: nil, delegateQueue: nil)
         let task = session.webSocketTask(with: url)
+        lock.lock()
         self.session = session
         self.task = task
+        lock.unlock()
         task.resume()
         onState?(.open)
         startReceiveLoop()
@@ -52,11 +54,10 @@ final class NativeWSClient: NSObject {
         lock.lock()
         let t = task
         lock.unlock()
-        t?.send(.string(text)) { [weak self] error in
+        guard let t = t else { return }
+        t.send(.string(text)) { [weak self] error in
             if let error = error {
-                DispatchQueue.main.async {
-                    self?.onState?(.closed(error.localizedDescription))
-                }
+                self?.reportClose(t, error: error)
             }
         }
     }
@@ -94,24 +95,40 @@ final class NativeWSClient: NSObject {
         lock.unlock()
         guard active, let t = t else { return }
 
+        receive(on: t)
+    }
+
+    private func receive(on t: URLSessionWebSocketTask) {
         t.receive { [weak self] result in
-            guard let self = self else { return }
+            guard let self = self, self.isCurrent(t) else { return }
             switch result {
             case .failure(let error):
-                DispatchQueue.main.async {
-                    self.onState?(.closed(error.localizedDescription))
-                }
+                self.reportClose(t, error: error)
             case .success(let message):
-                switch message {
-                case .string(let text):
-                    DispatchQueue.main.async { self.onText?(text) }
-                case .data(let data):
-                    DispatchQueue.main.async { self.onBinary?(data) }
-                @unknown default:
-                    break
+                DispatchQueue.main.async {
+                    guard self.isCurrent(t) else { return }
+                    switch message {
+                    case .string(let text): self.onText?(text)
+                    case .data(let data): self.onBinary?(data)
+                    @unknown default: break
+                    }
                 }
-                self.receiveNext()
+                self.receive(on: t)
             }
+        }
+    }
+
+    private func isCurrent(_ expected: URLSessionWebSocketTask) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return receiveLoopActive && task === expected
+    }
+
+    private func reportClose(_ expected: URLSessionWebSocketTask, error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.isCurrent(expected) else { return }
+            let reason = expected.closeReason.flatMap { String(data: $0, encoding: .utf8) }
+            self.disconnect(reason: reason ?? error.localizedDescription)
         }
     }
 }

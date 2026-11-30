@@ -88,7 +88,7 @@ struct SecuritySettingsView: View {
     var body: some View {
         PageScaffold(
             title: "系统设置",
-            subtitle: "账号安全 · OAuth · MFA · 验证码 · 频道通知 · IP 封禁管理",
+            subtitle: "账号安全 · OAuth · MFA · 验证码 · 频道通知 · IP 白名单 · IP 封禁管理",
             systemImage: "gearshape",
             iconColor: AppTheme.sidebarActive,
             toolbar: { toolbar },
@@ -115,6 +115,8 @@ struct SecuritySettingsView: View {
                             } second: {
                                 channelCard
                             }
+                            telegramRecoveryCard
+                            ipWhitelistCard
                             ipBanCard
                         }
                     }
@@ -513,6 +515,497 @@ struct SecuritySettingsView: View {
                 model.saveChannelNotify()
             }
         }
+    }
+
+    // MARK: - Telegram Private Login Recovery (/unlock_login)
+
+    private var telegramRecoveryCard: some View {
+        let status = model.telegramRecovery
+        let badgeText: String = !status.telegramPrivateChatValid
+            ? "未绑定私聊"
+            : (status.hasActiveCode ? "已签发恢复码" : "未签发")
+        let sourceText = status.issuedSource == "auto_lock" ? L("锁定自动下发") : L("手动签发")
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "paperplane.circle.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(AppTheme.sidebarActive)
+                Text(L("Telegram 私聊登录恢复"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.navIcon(dark))
+                Text(L("/unlock_login 一次性恢复码管理"))
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                    .lineLimit(1)
+                StatusBadge(
+                    text: badgeText,
+                    tone: !status.telegramPrivateChatValid ? .warning : (status.hasActiveCode ? .success : .neutral)
+                )
+                Spacer(minLength: 8)
+
+                AppButton(
+                    title: "刷新",
+                    systemImage: "arrow.clockwise",
+                    kind: .secondary,
+                    isLoading: model.telegramRecoveryLoading
+                ) {
+                    Task { await model.loadTelegramRecovery() }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AppTheme.sidebarHover(dark))
+            .overlay(Rectangle().fill(AppTheme.border(dark)).frame(height: 1), alignment: .bottom)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L("当账号因连续密码或 MFA 验证失败触发临时锁定时，可在绑定的 Telegram 私聊发送 /unlock_login 解锁（不影响数据库 IP 封禁记录）。服务端仅存加盐摘要，恢复码使用一次后自动失效；未预先签发时，触发锁定也会自动向私聊下发一次性恢复码。"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // 状态概览条
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(L("私聊绑定："))
+                            .font(.system(size: 12))
+                            .foregroundColor(AppTheme.textTertiary(dark))
+                        if status.telegramPrivateChatValid {
+                            Text("\(L("已绑定私聊")) (\(status.boundChatIdMasked.isEmpty ? "****" : status.boundChatIdMasked))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(AppTheme.sidebarActive)
+                        } else {
+                            Text(L("请先在通知设置启用 Telegram 并配置正整数私聊 Chat ID 与 Bot Token"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(AppTheme.orange)
+                        }
+                        Spacer(minLength: 4)
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(L("恢复码状态："))
+                            .font(.system(size: 12))
+                            .foregroundColor(AppTheme.textTertiary(dark))
+                        if status.hasActiveCode {
+                            Text("\(L("已生效")) · \(status.issuedAt.isEmpty ? "-" : status.issuedAt) (\(sourceText))")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textSecondary(dark))
+                        } else {
+                            Text(L("尚未签发（触发账号锁定时也会自动私聊下发）"))
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textTertiary(dark))
+                        }
+                        Spacer(minLength: 4)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(AppTheme.sidebarHover(dark))
+                .cornerRadius(controlRadius)
+
+                if status.rateLimited {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(AppTheme.orange)
+                        Text("\(L("恢复验证已触发频率限制，剩余约")) \(status.remainingLockSeconds)s")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(AppTheme.orange)
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(AppTheme.orange.opacity(0.1))
+                    .cornerRadius(controlRadius)
+                }
+
+                // 操作按钮行
+                HStack(spacing: 8) {
+                    AppButton(
+                        title: "生成 / 轮换恢复码并私聊推送",
+                        systemImage: "key.fill",
+                        kind: .primary,
+                        isLoading: model.savingKey == "tgRecoveryRotate",
+                        enabled: status.telegramPrivateChatValid
+                    ) {
+                        model.rotateTelegramRecovery()
+                    }
+
+                    if status.hasActiveCode {
+                        AppButton(
+                            title: "作废恢复码",
+                            systemImage: "trash",
+                            kind: .danger,
+                            isLoading: model.savingKey == "tgRecoveryRevoke"
+                        ) {
+                            model.revokeTelegramRecovery()
+                        }
+                    }
+
+                    Spacer()
+                }
+
+                // 一次性明文展示区
+                if let code = model.revealedRecoveryCode, !code.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text(L("新一次性恢复码（仅本次展示）"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(AppTheme.sidebarActive)
+                            Spacer()
+                            Text(model.revealedRecoveryDelivered
+                                 ? L("已同步推送至绑定 Telegram 私聊")
+                                 : L("已生效，但私聊推送未送达（请检查网络/代理或手动备份下方恢复码）"))
+                                .font(.system(size: 11))
+                                .foregroundColor(model.revealedRecoveryDelivered ? AppTheme.sidebarActive : AppTheme.orange)
+                        }
+                        HStack(spacing: 8) {
+                            Text(code)
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundColor(AppTheme.navIcon(dark))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(AppTheme.sidebarBg(dark))
+                                .cornerRadius(controlRadius)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: controlRadius)
+                                        .stroke(AppTheme.border(dark), lineWidth: 1)
+                                )
+
+                            AppButton(title: "复制恢复码", systemImage: "doc.on.doc", kind: .secondary) {
+                                model.copyRevealedRecoveryCode()
+                            }
+
+                            AppButton(title: "我已妥善保存", kind: .secondary) {
+                                model.dismissRevealedRecoveryCode()
+                            }
+
+                            Spacer()
+                        }
+                    }
+                    .padding(10)
+                    .background(AppTheme.sidebarActive.opacity(0.08))
+                    .cornerRadius(controlRadius)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: controlRadius)
+                            .stroke(AppTheme.sidebarActive.opacity(0.32), lineWidth: 1)
+                    )
+                }
+
+                // 私聊命令格式提示
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("私聊解锁命令格式（请勿发送网站密码）："))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                    Text(L("/unlock_login\n网站用户名\n独立恢复码 (LGR-...)\n任意一个已录入的租户名称"))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.sidebarHover(dark))
+                .cornerRadius(controlRadius)
+            }
+            .padding(14)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(AppTheme.sidebarBg(dark))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(AppTheme.border(dark), lineWidth: 1)
+        )
+        .cornerRadius(8)
+    }
+
+    // MARK: - Stealth IP Whitelist
+
+    private var ipWhitelistCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(AppTheme.sidebarActive)
+                Text(L("端口级隐身 IP 访问白名单"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.navIcon(dark))
+                Text(L("入口层静默断连非白名单来源，支持 CIDR"))
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                    .lineLimit(1)
+                StatusBadge(
+                    text: model.ipWhitelist.effectiveEnabled ? "已开启" : "未开启",
+                    tone: model.ipWhitelist.effectiveEnabled ? .success : .neutral
+                )
+                Spacer(minLength: 8)
+
+                Toggle("", isOn: $model.ipWhitelist.enabled)
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle())
+                    .controlSize(.small)
+
+                AppButton(
+                    title: "刷新",
+                    systemImage: "arrow.clockwise",
+                    kind: .secondary,
+                    isLoading: model.ipWhitelistLoading
+                ) {
+                    Task { await model.loadIpWhitelist() }
+                }
+
+                AppButton(
+                    title: "保存开关",
+                    systemImage: "square.and.arrow.down",
+                    kind: .primary,
+                    isLoading: model.savingKey == "whitelistSave"
+                ) {
+                    model.saveIpWhitelistToggle()
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AppTheme.sidebarHover(dark))
+            .overlay(Rectangle().fill(AppTheme.border(dark)).frame(height: 1), alignment: .bottom)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L("在 Tomcat 入口层静默断开非白名单来源的连接（不返回状态页或应用指纹）。若不慎锁死，可配置环境变量 PANEL_IP_WHITELIST_DISABLE=true 重启恢复。"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+
+                if model.ipWhitelist.emergencyBypassed {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(AppTheme.orange)
+                        Text(L("当前检测到环境变量 PANEL_IP_WHITELIST_DISABLE=true，隐身拦截处于紧急旁路状态。"))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(AppTheme.orange)
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(AppTheme.orange.opacity(0.1))
+                    .cornerRadius(controlRadius)
+                }
+
+                // 当前 IP 状态与一键加入
+                HStack(spacing: 10) {
+                    Text(L("当前访问 IP："))
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                    Text(model.ipWhitelist.currentIp.isEmpty ? "—" : model.ipWhitelist.currentIp)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(AppTheme.navIcon(dark))
+                    StatusBadge(
+                        text: model.ipWhitelist.currentIpAllowed ? "已在放行范围" : "未在放行范围",
+                        tone: model.ipWhitelist.currentIpAllowed ? .success : .warning
+                    )
+                    AppButton(
+                        title: "一键加入当前 IP",
+                        systemImage: "plus.circle",
+                        kind: .secondary,
+                        isLoading: model.savingKey == "whitelistAddCurrent",
+                        enabled: !model.ipWhitelist.currentIp.isEmpty && model.ipWhitelist.currentIp != "unknown"
+                    ) {
+                        model.addCurrentIpToWhitelist()
+                    }
+                    Spacer(minLength: 8)
+                    Toggle(L("放行本机回环"), isOn: $model.ipWhitelist.allowLoopback)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                    Text("\(L("累计拦截")) \(model.ipWhitelist.blockedTotal)\(AppI18n.shared.isEnglish ? "" : " 次")")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(model.ipWhitelist.blockedTotal > 0 ? AppTheme.orange : AppTheme.textTertiary(dark))
+                    AppButton(
+                        title: model.showWhitelistBlockedLogs ? L("收起日志") : "\(L("拦截日志")) (\(model.ipWhitelist.recentBlocked.count))",
+                        kind: .secondary
+                    ) {
+                        model.showWhitelistBlockedLogs.toggle()
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(AppTheme.sidebarHover(dark))
+                .cornerRadius(controlRadius)
+
+                // 添加规则栏
+                HStack(spacing: 8) {
+                    AppTextField(
+                        text: $model.whitelistNewCidr,
+                        placeholder: "IP 或 CIDR，如 203.0.113.10 或 10.0.0.0/8",
+                        leadingSystemImage: "network",
+                        onCommit: { model.addWhitelistEntry() }
+                    )
+                    .frame(minWidth: 260, maxWidth: 330)
+
+                    AppTextField(
+                        text: $model.whitelistNewRemark,
+                        placeholder: "备注（如：家宽 / 办公室 / 跳板机）",
+                        leadingSystemImage: "text.bubble",
+                        onCommit: { model.addWhitelistEntry() }
+                    )
+
+                    AppButton(
+                        title: "添加规则",
+                        systemImage: "plus",
+                        kind: .primary,
+                        isLoading: model.savingKey == "whitelistSave",
+                        enabled: !model.whitelistNewCidr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) {
+                        model.addWhitelistEntry()
+                    }
+                }
+
+                if let err = model.ipWhitelistError, !err.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(AppTheme.danger)
+                        Text(err)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(AppTheme.danger)
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(AppTheme.dangerSoft(dark))
+                    .cornerRadius(controlRadius)
+                }
+
+                if model.ipWhitelist.entries.isEmpty {
+                    HStack {
+                        Spacer()
+                        VStack(spacing: 6) {
+                            Image(systemName: "shield")
+                                .font(.system(size: 18))
+                                .foregroundColor(AppTheme.textTertiary(dark))
+                            Text(L("暂无白名单规则（请先添加您的固定 IP 或网段后再开启开关）"))
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textTertiary(dark))
+                        }
+                        .padding(.vertical, 16)
+                        Spacer()
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(AppTheme.border(dark), lineWidth: 1)
+                    )
+                } else {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Text(L("放行 IP / CIDR")).frame(width: 210, alignment: .leading)
+                            Text(L("备注")).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(L("添加时间")).frame(width: 150, alignment: .leading)
+                            Text(L("操作")).frame(width: 80, alignment: .trailing)
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(AppTheme.sidebarHover(dark))
+
+                        ForEach(Array(model.ipWhitelist.entries.enumerated()), id: \.element.id) { idx, entry in
+                            Rectangle().fill(AppTheme.border(dark)).frame(height: 1)
+                            HStack(spacing: 10) {
+                                Text(entry.cidr)
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(AppTheme.navIcon(dark))
+                                    .frame(width: 210, alignment: .leading)
+                                Text(entry.remark.isEmpty ? "—" : entry.remark)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(AppTheme.textSecondary(dark))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(entry.createdAt.isEmpty ? "—" : entry.createdAt)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(AppTheme.textTertiary(dark))
+                                    .frame(width: 150, alignment: .leading)
+                                HStack {
+                                    Spacer()
+                                    AppButton(title: "移除", kind: .secondary) {
+                                        model.removeWhitelistEntry(entry)
+                                    }
+                                }
+                                .frame(width: 80, alignment: .trailing)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, appearance.density.rowPadding)
+                            .background(idx % 2 == 1 ? AppTheme.sidebarHover(dark).opacity(0.45) : Color.clear)
+                        }
+                    }
+                    .cornerRadius(8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(AppTheme.border(dark), lineWidth: 1)
+                    )
+                }
+
+                if model.showWhitelistBlockedLogs {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text(L("最近静默拦截记录（最多保留 50 条）"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(AppTheme.textSecondary(dark))
+                            Spacer()
+                            AppButton(
+                                title: "清空记录",
+                                kind: .secondary,
+                                enabled: !model.ipWhitelist.recentBlocked.isEmpty || model.ipWhitelist.blockedTotal > 0
+                            ) {
+                                model.clearWhitelistLogs()
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(AppTheme.sidebarHover(dark))
+
+                        if model.ipWhitelist.recentBlocked.isEmpty {
+                            Text(L("暂无拦截记录"))
+                                .font(.system(size: 11.5))
+                                .foregroundColor(AppTheme.textTertiary(dark))
+                                .padding(.vertical, 12)
+                        } else {
+                            ForEach(model.ipWhitelist.recentBlocked) { ev in
+                                Rectangle().fill(AppTheme.border(dark)).frame(height: 1)
+                                HStack(spacing: 10) {
+                                    Text(ev.ip)
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(AppTheme.danger)
+                                        .frame(width: 140, alignment: .leading)
+                                    Text(ev.method)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(AppTheme.textSecondary(dark))
+                                        .frame(width: 56, alignment: .leading)
+                                    Text(ev.path)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(AppTheme.textSecondary(dark))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(ev.blockedAt)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(AppTheme.textTertiary(dark))
+                                        .frame(width: 145, alignment: .trailing)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                            }
+                        }
+                    }
+                    .cornerRadius(8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(AppTheme.border(dark), lineWidth: 1)
+                    )
+                }
+            }
+            .padding(14)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(AppTheme.sidebarBg(dark))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(AppTheme.border(dark), lineWidth: 1)
+        )
+        .cornerRadius(8)
     }
 
     // MARK: - IP Ban Management (P0)

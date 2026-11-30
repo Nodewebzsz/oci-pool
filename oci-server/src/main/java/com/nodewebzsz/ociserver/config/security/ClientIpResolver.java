@@ -51,6 +51,9 @@ public final class ClientIpResolver {
             Collections.addAll(hops, values);
         }
 
+        if (hops.isEmpty()) {
+            return InetAddresses.toAddrString(peer);
+        }
         for (int index = hops.size() - 1; index >= 0; index--) {
             InetAddress hop = parseLiteral(hops.get(index));
             if (hop == null) {
@@ -60,7 +63,12 @@ public final class ClientIpResolver {
                 return InetAddresses.toAddrString(hop);
             }
         }
-        return UNKNOWN;
+        return InetAddresses.toAddrString(parseLiteral(hops.get(0)));
+    }
+
+    public boolean isTrustedPeer(HttpServletRequest request) {
+        InetAddress peer = parseLiteral(request.getRemoteAddr());
+        return peer != null && isTrusted(peer);
     }
 
     private boolean isTrusted(InetAddress address) {

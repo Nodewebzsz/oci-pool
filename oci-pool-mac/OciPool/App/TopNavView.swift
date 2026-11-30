@@ -671,7 +671,7 @@ private struct AboutSheet: View {
 
     private let trc20 = "0x9d724717a27975521974b5eafd244c07f36fcf78"
     private let githubURL = "https://github.com/Nodewebzsz/oci-pool"
-    private let telegramURL = "https://t.me/+M7XhteVCMMU5ZDhh"
+    private let telegramURL = "https://t.me/xcwebThree"
     private let releasesURL = "https://github.com/Nodewebzsz/oci-pool/releases"
 
     private var currentVersion: String {

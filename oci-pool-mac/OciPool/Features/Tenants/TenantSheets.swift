@@ -828,7 +828,7 @@ struct TenantSheetHost: View {
                                 .frame(width: 135, alignment: .center)
                                 .help(L(u.lastSuccessfulLoginTime))
 
-                            // 7. 操作 (严格对齐 UI_STANDARD.md 标准：28x28 方块按钮，点击高亮绿，弹出标准卡片菜单)
+                            // 7. 操作 (严格对齐 UI_STANDARD.md 标准：28x28 方块按钮，点击高亮，弹出标准卡片菜单)
                             UserActionMoreButton(
                                 dark: dark,
                                 username: u.username,
@@ -837,6 +837,9 @@ struct TenantSheetHost: View {
                                 canManage: u.canManage,
                                 canResetPassword: u.canResetPassword,
                                 canDelete: u.canDelete,
+                                onApiKeys: {
+                                    model.openUserApiKeys(for: t, user: u)
+                                },
                                 onToggleState: {
                                     model.toggleUserState(for: t, user: u)
                                 },
@@ -853,7 +856,133 @@ struct TenantSheetHost: View {
                     }
                 }
             }
+
+            if let targetUser = model.apiKeysUser {
+                userApiKeysSheetPanel(tenant: t, user: targetUser)
+            }
         }
+    }
+
+    private func userApiKeysSheetPanel(tenant t: TenantItem, user: TenantOracleUser) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "shield.lefthalf.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppTheme.sidebarActive)
+                Text(L("API 密钥 · ") + user.username)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(primaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(user.id)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundColor(mutedText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(user.id)
+                Spacer(minLength: 6)
+                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
+                    Task { await model.loadUserApiKeys(for: t, user: user) }
+                }
+                AppButton(title: "收起", systemImage: "xmark", kind: .secondary) {
+                    model.closeUserApiKeys()
+                }
+            }
+
+            if model.apiKeysLoading {
+                HStack(spacing: 8) {
+                    ProgressView().scaleEffect(0.75)
+                    Text(L("正在从 OCI 读取 API 密钥列表…"))
+                        .font(.system(size: 12))
+                        .foregroundColor(mutedText)
+                }
+                .padding(.vertical, 10)
+            } else if let err = model.apiKeysError, !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.danger)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.danger.opacity(0.08))
+                    .cornerRadius(6)
+            } else if model.apiKeys.isEmpty {
+                Text(L("该用户当前没有配置任何 API 密钥"))
+                    .font(.system(size: 12))
+                    .foregroundColor(mutedText)
+                    .padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(model.apiKeys) { key in
+                            userApiKeySheetRow(tenant: t, user: user, key: key)
+                        }
+                    }
+                }
+                .frame(maxHeight: 190)
+            }
+        }
+        .padding(12)
+        .background(dark ? Color.white.opacity(0.04) : Color.black.opacity(0.025))
+        .cornerRadius(8)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(border.opacity(0.85), lineWidth: 1)
+        )
+    }
+
+    private func userApiKeySheetRow(tenant t: TenantItem, user: TenantOracleUser, key: TenantOciUserApiKey) -> some View {
+        let isRevoking = model.revokingApiKeyFingerprint == key.fingerprint
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(key.fingerprint)
+                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    StatusBadge.state(key.lifecycleState)
+                    if key.currentPanelKey {
+                        Text(L("当前面板使用中"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(AppTheme.sidebarActive)
+                            .cornerRadius(4)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Text(L("创建时间: ") + (key.timeCreated.isEmpty ? "—" : key.timeCreated))
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(mutedText)
+                    if !key.protectedReason.isEmpty {
+                        Text(L(key.protectedReason))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(AppTheme.orange)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            AppButton(title: "复制", systemImage: "doc.on.doc", kind: .secondary) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(key.fingerprint, forType: .string)
+                ToastCenter.shared.success("已复制指纹")
+            }
+            AppButton(title: isRevoking ? "吊销中…" : "吊销", systemImage: "trash", kind: .danger) {
+                model.deleteUserApiKey(for: t, user: user, key: key)
+            }
+            .disabled(!key.deletable || isRevoking)
+            .opacity((!key.deletable || isRevoking) ? 0.45 : 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(dark ? Color.white.opacity(0.035) : Color.white.opacity(0.9))
+        .cornerRadius(6)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(key.currentPanelKey ? AppTheme.sidebarActive.opacity(0.85) : border.opacity(0.55), lineWidth: 1)
+        )
     }
 
     private func notifyTabContent(_ t: TenantItem) -> some View {
@@ -4506,6 +4635,7 @@ struct UserActionMoreButton: NSViewRepresentable {
     var canManage: Bool = false
     var canResetPassword: Bool = true
     var canDelete: Bool = true
+    var onApiKeys: (() -> Void)? = nil
     var onToggleState: (() -> Void)? = nil
     let onResetPassword: () -> Void
     let onDelete: () -> Void
@@ -4519,6 +4649,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             canManage: canManage,
             canResetPassword: canResetPassword,
             canDelete: canDelete,
+            onApiKeys: onApiKeys,
             onToggleState: onToggleState,
             onResetPassword: onResetPassword,
             onDelete: onDelete
@@ -4562,6 +4693,7 @@ struct UserActionMoreButton: NSViewRepresentable {
         context.coordinator.canManage = canManage
         context.coordinator.canResetPassword = canResetPassword
         context.coordinator.canDelete = canDelete
+        context.coordinator.onApiKeys = onApiKeys
         context.coordinator.onToggleState = onToggleState
         context.coordinator.onResetPassword = onResetPassword
         context.coordinator.onDelete = onDelete
@@ -4586,6 +4718,7 @@ struct UserActionMoreButton: NSViewRepresentable {
         var canManage: Bool
         var canResetPassword: Bool
         var canDelete: Bool
+        var onApiKeys: (() -> Void)?
         var onToggleState: (() -> Void)?
         var onResetPassword: () -> Void
         var onDelete: () -> Void
@@ -4598,6 +4731,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             canManage: Bool,
             canResetPassword: Bool,
             canDelete: Bool,
+            onApiKeys: (() -> Void)?,
             onToggleState: (() -> Void)?,
             onResetPassword: @escaping () -> Void,
             onDelete: @escaping () -> Void
@@ -4609,6 +4743,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             self.canManage = canManage
             self.canResetPassword = canResetPassword
             self.canDelete = canDelete
+            self.onApiKeys = onApiKeys
             self.onToggleState = onToggleState
             self.onResetPassword = onResetPassword
             self.onDelete = onDelete
@@ -4619,6 +4754,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             let act = isActive
             let d = dark
             let ap = appearance
+            let apiKeysCb = onApiKeys
             let toggleCb = onToggleState
             let resetCb = onResetPassword
             let deleteCb = onDelete
@@ -4626,6 +4762,17 @@ struct UserActionMoreButton: NSViewRepresentable {
             guard sender.window != nil else { return }
 
             var actions: [TenantActionItem] = []
+            if let apiKeysCb = apiKeysCb {
+                actions.append(TenantActionItem(
+                    id: "api-keys",
+                    title: "API 密钥",
+                    systemImage: "shield.lefthalf.fill",
+                    isDanger: false,
+                    tone: .default
+                ) {
+                    apiKeysCb()
+                })
+            }
             if canManage, let toggleCb = toggleCb {
                 actions.append(TenantActionItem(
                     id: "state",
