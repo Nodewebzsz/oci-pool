@@ -243,35 +243,57 @@ struct StorageView: View {
         .cornerRadius(6)
     }
 
-    // MARK: - Object panel
+    // MARK: - Object & PAR panel
 
     private var objectPanel: some View {
         panelCard {
             panelHeader(
                 title: objectTitle,
-                systemImage: "folder",
+                systemImage: model.rightTab == .par ? "link" : "folder",
                 trailing: {
                     if model.selectedBucket != nil {
                         HStack(spacing: 6) {
-                            AppButton(title: "上传", systemImage: "arrow.up", kind: .primary) {
-                                model.pickAndUpload()
+                            AppButton(title: "桶配置", systemImage: "slider.horizontal.3", kind: .secondary) {
+                                model.openBucketSettings()
                             }
-                            AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
-                                model.refreshObjects()
+                            if model.rightTab == .objects {
+                                AppButton(title: "上传", systemImage: "arrow.up", kind: .primary) {
+                                    model.pickAndUpload()
+                                }
+                                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
+                                    model.refreshObjects()
+                                    Task { await model.loadBucketDetail() }
+                                }
+                            } else {
+                                AppButton(title: "新建 PAR", systemImage: "plus", kind: .primary) {
+                                    model.openCreatePar()
+                                }
+                                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
+                                    model.refreshParList()
+                                }
                             }
                         }
                     }
                 }
             )
 
+            if model.selectedBucket != nil {
+                rightTabBar
+                if let detail = model.bucketDetail {
+                    bucketDetailStrip(detail)
+                }
+            }
+
             Group {
                 if model.selectedBucket == nil {
                     EmptyStateView(
                         icon: "hand.point.left",
                         title: "选择左侧存储桶",
-                        subtitle: "查看并管理桶中的对象"
+                        subtitle: "查看并管理桶中的对象与预认证请求 (PAR)"
                     )
                     .frame(minHeight: 220)
+                } else if model.rightTab == .par {
+                    parPanelContent
                 } else {
                     VStack(spacing: 0) {
                         objectHeader
@@ -326,6 +348,218 @@ struct StorageView: View {
             }
             .frame(maxHeight: .infinity)
         }
+    }
+
+    private var rightTabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(StorageRightTab.allCases) { tab in
+                let active = model.rightTab == tab
+                let count = tab == .objects ? model.objects.count : model.parActiveCount
+                Button(action: { model.rightTab = tab }) {
+                    HStack(spacing: 5) {
+                        Text(L(tab.title))
+                            .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                        Text("\(count)")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(active ? AppTheme.sidebarActive : AppTheme.bg3(dark))
+                            .foregroundColor(active ? Color.white : AppTheme.textSecondary(dark))
+                            .cornerRadius(99)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(active ? AppTheme.sidebarActive.opacity(0.14) : Color.clear)
+                    .foregroundColor(active ? AppTheme.sidebarActive : AppTheme.textSecondary(dark))
+                    .cornerRadius(6)
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            Spacer()
+        }
+        .padding(3)
+        .background(AppTheme.pageBg(dark))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(AppTheme.border(dark), lineWidth: 1))
+        .cornerRadius(7)
+    }
+
+    private func bucketDetailStrip(_ detail: StorageBucketDetail) -> some View {
+        let pct = detail.freeUsagePercent
+        let barColor: Color = pct >= 85 ? AppTheme.danger : (pct >= 60 ? AppTheme.orange : AppTheme.sidebarActive)
+        return HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                detailChip(label: "存储层", value: detail.storageTier)
+                detailChip(label: "版本控制", value: detail.versioning)
+                detailChip(label: "自动分层", value: detail.autoTiering)
+                detailChip(label: "容量估算", value: "\(detail.approximateCount) objs · \(detail.sizeText)")
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Text(L("20 GB 免费参考"))
+                    .font(.system(size: 10.5))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(AppTheme.bg3(dark))
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: max(3, CGFloat(pct / 100.0) * 68))
+                }
+                .frame(width: 68, height: 6)
+                Text(String(format: "%.1f%%", pct))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AppTheme.sidebarText(dark))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(AppTheme.pageBg(dark))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppTheme.border(dark), lineWidth: 1))
+        .cornerRadius(6)
+    }
+
+    private func detailChip(label: String, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(L(label) + ":")
+                .font(.system(size: 11))
+                .foregroundColor(AppTheme.textTertiary(dark))
+            Text(value)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(AppTheme.navIcon(dark))
+        }
+    }
+
+    private var parPanelContent: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                SearchField(
+                    text: $model.parPrefixSearch,
+                    placeholder: "按对象前缀筛选 PAR…",
+                    fillsWidth: false
+                )
+                .frame(width: 240)
+                AppButton(title: "查询", systemImage: "magnifyingglass", kind: .secondary) {
+                    model.refreshParList()
+                }
+                Spacer()
+                Text(L("生效中: \(model.parActiveCount)  ·  已过期: \(model.parExpiredCount)"))
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.textSecondary(dark))
+            }
+
+            HStack(spacing: 0) {
+                Text(L("名称 / ID")).frame(maxWidth: .infinity, alignment: .leading)
+                Text(L("作用范围")).frame(width: 130, alignment: .leading)
+                Text(L("权限类型")).frame(width: 145, alignment: .center)
+                Text(L("过期时间")).frame(width: 125, alignment: .center)
+                Text(L("状态")).frame(width: 66, alignment: .center)
+                Text(L("操作")).frame(width: 64, alignment: .center)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(AppTheme.textSecondary(dark))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(AppTheme.pageBg(dark))
+            .cornerRadius(6)
+
+            if model.parLoading && model.parItems.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    ProgressView()
+                    Text(L("正在加载 PAR 列表…"))
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.parItems.isEmpty {
+                EmptyStateView(
+                    icon: "link",
+                    title: "暂无预认证请求",
+                    subtitle: "点击「新建 PAR」创建单对象或整桶读写外链",
+                    actionTitle: "新建 PAR",
+                    action: { model.openCreatePar() }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(model.parItems) { par in
+                            parRow(par)
+                            Divider().opacity(0.3)
+                        }
+                    }
+                }
+                .opacity(model.parLoading ? 0.6 : 1.0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func parRow(_ par: StorageParItem) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(par.name.isEmpty ? "—" : par.name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.navIcon(dark))
+                    .lineLimit(1)
+                Text(par.id)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L(par.scopeText))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(AppTheme.sidebarText(dark))
+                    .lineLimit(1)
+                if par.bucketListingAction == "ListObjects" {
+                    Text("ListObjects")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(AppTheme.infoSoft(dark))
+                        .foregroundColor(AppTheme.info)
+                        .cornerRadius(4)
+                }
+            }
+            .frame(width: 130, alignment: .leading)
+
+            Text(par.accessType)
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(par.isWriteAccess ? AppTheme.orangeSoft(dark) : AppTheme.cyanSoft(dark))
+                .foregroundColor(par.isWriteAccess ? AppTheme.orange : AppTheme.cyan)
+                .cornerRadius(4)
+                .frame(width: 145, alignment: .center)
+
+            Text(par.expiresText)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundColor(AppTheme.textSecondary(dark))
+                .frame(width: 125, alignment: .center)
+
+            StatusBadge(
+                text: par.expired ? "已过期" : "生效中",
+                tone: par.expired ? .neutral : .success
+            )
+            .frame(width: 66, alignment: .center)
+
+            Button(action: { model.deletePar(par) }) {
+                Text(L("吊销"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.danger)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(AppTheme.dangerSoft(dark))
+                    .cornerRadius(5)
+            }
+            .buttonStyle(PlainButtonStyle())
+            .frame(width: 64, alignment: .center)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, appearance.density.rowPadding)
     }
 
     private var objectTitle: String {
@@ -483,12 +717,12 @@ struct StorageView: View {
         return HStack(alignment: .top, spacing: 12) {
             kpiCard(icon: "externaldrive", color: AppTheme.info,
                     label: "存储桶数量", value: "\(buckets.count)")
-            kpiCard(icon: "shippingbox", color: Color(hex: "00b6be"),
+            kpiCard(icon: "shippingbox", color: AppTheme.cyan,
                     label: "对象总数", value: objectCountText)
             kpiCard(icon: "globe",
                     color: publicCount > 0 ? AppTheme.orange : AppTheme.sidebarText(dark),
                     label: "公开访问桶", value: "\(publicCount)")
-            kpiCard(icon: "number", color: Color(hex: "b484e8"),
+            kpiCard(icon: "number", color: AppTheme.violet,
                     label: "Namespace", value: ns.isEmpty ? "—" : ns)
         }
     }

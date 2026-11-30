@@ -359,6 +359,97 @@ struct TenantOciUserApiKey: Decodable, Identifiable, Equatable {
     }
 }
 
+// MARK: - IAM 凭据全家桶与策略审计
+
+enum TenantCredSubTab: String, CaseIterable, Identifiable {
+    case apiKeys, secretKeys, authTokens, capabilities
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .apiKeys: return "API 密钥"
+        case .secretKeys: return "S3 密钥"
+        case .authTokens: return "Auth Token"
+        case .capabilities: return "能力开关"
+        }
+    }
+}
+
+struct TenantUserCapabilities: Equatable {
+    var canUseConsolePassword: Bool = true
+    var canUseApiKeys: Bool = true
+    var canUseAuthTokens: Bool = true
+    var canUseCustomerSecretKeys: Bool = true
+    var canUseSmtpCredentials: Bool = false
+}
+
+struct TenantSecretKeyItem: Identifiable, Equatable {
+    var id: String = ""
+    var displayName: String = ""
+    var lifecycleState: String = ""
+    var timeCreated: String = ""
+}
+
+struct TenantAuthTokenItem: Identifiable, Equatable {
+    var id: String = ""
+    var description: String = ""
+    var lifecycleState: String = ""
+    var timeCreated: String = ""
+}
+
+struct TenantUserCredentialsSummary: Equatable {
+    var userId: String = ""
+    var userName: String = ""
+    var currentPanelUser: Bool = false
+    var canManage: Bool = true
+    var region: String = ""
+    var objectStorageNamespace: String = ""
+    var s3Endpoint: String = ""
+    var ocirHost: String = ""
+    var maxSecretKeys: Int = 2
+    var maxAuthTokens: Int = 2
+    var secretKeys: [TenantSecretKeyItem] = []
+    var authTokens: [TenantAuthTokenItem] = []
+    var capabilities: TenantUserCapabilities = TenantUserCapabilities()
+}
+
+struct TenantOneTimeSecretPayload: Identifiable, Equatable {
+    struct Block: Identifiable, Equatable {
+        var id: String { label }
+        var label: String
+        var value: String
+        var downloadFileName: String? = nil
+    }
+    var id: String = UUID().uuidString
+    var title: String
+    var subtitle: String
+    var warning: String
+    var blocks: [Block]
+}
+
+struct TenantPolicyStatementAudit: Identifiable, Equatable {
+    var id: String { "\(risk)-\(statement)" }
+    var statement: String = ""
+    var risk: String = "LOW"
+}
+
+struct TenantPolicyAuditRow: Identifiable, Equatable {
+    var id: String = ""
+    var name: String = ""
+    var description: String = ""
+    var compartmentName: String = ""
+    var risk: String = "LOW"
+    var highRiskCount: Int = 0
+    var statements: [TenantPolicyStatementAudit] = []
+}
+
+struct TenantPoliciesAuditResult: Equatable {
+    var totalPolicies: Int = 0
+    var totalStatements: Int = 0
+    var highRiskCount: Int = 0
+    var mediumRiskCount: Int = 0
+    var policies: [TenantPolicyAuditRow] = []
+}
+
 struct TenantOciGroup: Decodable, Identifiable, Equatable {
     var id: String = ""
     var name: String = ""
@@ -922,13 +1013,14 @@ struct TenantQuotaItem: Identifiable, Equatable {
 }
 
 enum TenantUserTab: String, CaseIterable, Identifiable {
-    case users, notifications, mfa
+    case users, notifications, mfa, policies
     var id: String { rawValue }
     var title: String {
         switch self {
         case .users: return "用户"
         case .notifications: return "通知邮箱"
         case .mfa: return "MFA"
+        case .policies: return "策略审计"
         }
     }
 }

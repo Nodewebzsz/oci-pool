@@ -43,6 +43,15 @@ final class NavigationState: ObservableObject {
     private var pendingAiChatTenantId: Int64?
     /// 递增以通知已在 AI 对话页时再次切入（同页不重建 VC）。
     @Published private(set) var aiChatOpenToken: Int = 0
+    /// 租户详情「镜像仓库」→ OCIR 页预选租户；由 RegistryViewModel 消费一次。
+    private var pendingRegistryTenantId: Int64?
+    @Published private(set) var registryOpenToken: Int = 0
+    /// 租户详情「块存储」→ 块存储页预选租户；由 BlockStorageViewModel 消费一次。
+    private var pendingBlockStorageTenantId: Int64?
+    @Published private(set) var blockStorageOpenToken: Int = 0
+    /// 租户详情「网络管理」→ 网络管理页预选租户；由 NetworkViewModel 消费一次。
+    private var pendingNetworkTenantId: Int64?
+    @Published private(set) var networkOpenToken: Int = 0
 
     private init() {
         sidebarCollapsed = UserDefaults.standard.bool(forKey: "sidebarCollapsed")
@@ -139,6 +148,57 @@ final class NavigationState: ObservableObject {
     func takePendingAiChatTenantId() -> Int64? {
         let id = pendingAiChatTenantId
         pendingAiChatTenantId = nil
+        return id
+    }
+
+    /// 租户详情「镜像仓库」按钮 → 跳转 OCIR 整页并预选该租户
+    func openRegistry(tenantId: Int64) {
+        guard tenantId > 0 else {
+            select(.registry)
+            return
+        }
+        pendingRegistryTenantId = tenantId
+        registryOpenToken &+= 1
+        select(.registry)
+    }
+
+    func takePendingRegistryTenantId() -> Int64? {
+        let id = pendingRegistryTenantId
+        pendingRegistryTenantId = nil
+        return id
+    }
+
+    /// 租户详情「块存储」按钮 → 跳转块存储整页并预选该租户
+    func openBlockStorage(tenantId: Int64) {
+        guard tenantId > 0 else {
+            select(.blockStorage)
+            return
+        }
+        pendingBlockStorageTenantId = tenantId
+        blockStorageOpenToken &+= 1
+        select(.blockStorage)
+    }
+
+    func takePendingBlockStorageTenantId() -> Int64? {
+        let id = pendingBlockStorageTenantId
+        pendingBlockStorageTenantId = nil
+        return id
+    }
+
+    /// 租户详情「网络管理」按钮 → 跳转网络管理整页并预选该租户
+    func openNetwork(tenantId: Int64) {
+        guard tenantId > 0 else {
+            select(.network)
+            return
+        }
+        pendingNetworkTenantId = tenantId
+        networkOpenToken &+= 1
+        select(.network)
+    }
+
+    func takePendingNetworkTenantId() -> Int64? {
+        let id = pendingNetworkTenantId
+        pendingNetworkTenantId = nil
         return id
     }
 

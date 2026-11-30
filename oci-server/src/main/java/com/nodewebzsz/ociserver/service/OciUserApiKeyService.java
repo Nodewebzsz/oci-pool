@@ -2,8 +2,12 @@ package com.nodewebzsz.ociserver.service;
 
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.enums.RegionEnum;
+import com.nodewebzsz.ocicommon.param.ApiResponse;
 import com.nodewebzsz.ociserver.config.ProxyContext;
 import com.nodewebzsz.ociserver.config.TenantProxyBinder;
+import com.nodewebzsz.ociserver.pojo.request.CreateOciUserApiKeyRequest;
+import com.nodewebzsz.ociserver.pojo.response.CreateOciUserApiKeyResp;
 import com.nodewebzsz.ociserver.pojo.response.OciUserApiKeyResp;
 import com.nodewebzsz.ociserver.service.permissions.ManagedAccountAccessService;
 import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
@@ -13,21 +17,29 @@ import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
 import com.oracle.bmc.identity.Identity;
 import com.oracle.bmc.identity.IdentityClient;
 import com.oracle.bmc.identity.model.ApiKey;
+import com.oracle.bmc.identity.model.CreateApiKeyDetails;
 import com.oracle.bmc.identity.requests.DeleteApiKeyRequest;
 import com.oracle.bmc.identity.requests.ListApiKeysRequest;
+import com.oracle.bmc.identity.requests.UploadApiKeyRequest;
+import com.oracle.bmc.model.BmcException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.SecureRandom;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -40,6 +52,9 @@ public class OciUserApiKeyService {
     private static final Pattern USER_OCID_PATTERN = Pattern.compile("^ocid1\\.user\\.[A-Za-z0-9._-]+$");
     private static final Pattern FINGERPRINT_PATTERN = Pattern.compile("^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){15,31}$");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final int MAX_KEYS_PER_USER = 3;
+    private static final int MAX_PUBLIC_KEY_PEM_LENGTH = 8192;
+    private static final SecureRandom KEY_RANDOM = new SecureRandom();
 
     @Resource
     private TenantRepository tenantRepository;
@@ -91,6 +106,180 @@ public class OciUserApiKeyService {
         } finally {
             TenantProxyBinder.clear();
         }
+    }
+
+    /**
+     * 为指定 OCI 用户创建或上传 API 密钥（自动生成时私钥仅在本次响应返回，服务端不落盘、不写日志）
+     */
+    public ApiResponse createUserApiKey(CreateOciUserApiKeyRequest request) {
+        if (request == null) {
+            return ApiResponse.error("请求参数不能为空");
+        }
+        final Tenant homeTenant;
+        final String normalizedUserId;
+        try {
+            Long tid = Long.valueOf(StringUtils.trimToEmpty(request.getTenantId()));
+            homeTenant = resolveHomeTenant(resolveTenant(tid));
+            normalizedUserId = validateUserId(request.getUserId());
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(e.getMessage());
+        }
+        OciPermissions.require(homeTenant, "USER_READ");
+        if (OciPermissions.isManaged(homeTenant)) {
+            throw new OciPermissionDeniedException("受管最小权限租户不支持通过面板创建 OCI API 密钥");
+        }
+
+        final boolean generated;
+        final String publicKeyPem;
+        final String privateKeyPem;
+        String suppliedPublicKey = request.getPublicKeyPem();
+        if (StringUtils.isBlank(suppliedPublicKey)) {
+            try {
+                KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+                generator.initialize(2048, KEY_RANDOM);
+                KeyPair keyPair = generator.generateKeyPair();
+                publicKeyPem = encodePem("PUBLIC KEY", keyPair.getPublic().getEncoded());
+                privateKeyPem = encodePem("PRIVATE KEY", keyPair.getPrivate().getEncoded());
+                generated = true;
+            } catch (Exception e) {
+                log.error("生成 RSA 密钥对失败", e);
+                return ApiResponse.error("生成 RSA 密钥对失败，请稍后重试");
+            }
+        } else {
+            try {
+                publicKeyPem = validatePublicKeyPem(suppliedPublicKey);
+                privateKeyPem = null;
+                generated = false;
+            } catch (IllegalArgumentException e) {
+                return ApiResponse.error(e.getMessage());
+            }
+        }
+
+        try {
+            TenantProxyBinder.applyForTenantId(homeTenant.getId());
+            try (Identity identity = clientFactory.open(homeTenant)) {
+                List<ApiKey> existingKeys = identity.listApiKeys(
+                        ListApiKeysRequest.builder().userId(normalizedUserId).build()
+                ).getItems();
+                if (existingKeys != null && existingKeys.size() >= MAX_KEYS_PER_USER) {
+                    return ApiResponse.error("该 OCI 用户已有 3 把 API 密钥（已达 OCI 上限），请先删除不再使用的密钥后再创建");
+                }
+
+                ApiKey uploaded = identity.uploadApiKey(UploadApiKeyRequest.builder()
+                        .userId(normalizedUserId)
+                        .createApiKeyDetails(CreateApiKeyDetails.builder().key(publicKeyPem).build())
+                        .opcRetryToken(UUID.randomUUID().toString())
+                        .build()).getApiKey();
+
+                String fingerprint = uploaded != null ? uploaded.getFingerprint() : null;
+                String state = uploaded != null && uploaded.getLifecycleState() != null
+                        ? uploaded.getLifecycleState().getValue() : "ACTIVE";
+                String regionCode = resolveConfigRegion(homeTenant);
+                String suggestedFileName = buildSuggestedPrivateKeyFileName(fingerprint);
+                String ociConfigSnippet = buildOciConfigSnippet(
+                        normalizedUserId, fingerprint, homeTenant.getTenancy(), regionCode, suggestedFileName);
+
+                // 严禁在日志中输出 privateKeyPem
+                log.info("已为 OCI 用户创建 API 密钥, tenantId={}, userId={}, fingerprint={}, generated={}",
+                        homeTenant.getId(), normalizedUserId, fingerprint, generated);
+
+                CreateOciUserApiKeyResp resp = CreateOciUserApiKeyResp.builder()
+                        .keyId(uploaded != null ? uploaded.getKeyId() : null)
+                        .fingerprint(fingerprint)
+                        .lifecycleState(state)
+                        .timeCreated(uploaded != null ? uploaded.getTimeCreated() : new Date())
+                        .generated(generated)
+                        .privateKeyPem(privateKeyPem)
+                        .publicKeyPem(publicKeyPem)
+                        .ociConfigSnippet(ociConfigSnippet)
+                        .suggestedFileName(suggestedFileName)
+                        .build();
+                return ApiResponse.success(resp);
+            }
+        } catch (OciPermissionDeniedException e) {
+            throw e;
+        } catch (BmcException e) {
+            log.warn("创建 OCI 用户 API 密钥失败, tenantId={}, status={}", homeTenant.getId(), e.getStatusCode());
+            return ApiResponse.error(formatCreateError(e));
+        } catch (Exception e) {
+            log.warn("创建 OCI 用户 API 密钥异常, tenantId={}", homeTenant.getId(), e);
+            return ApiResponse.error("创建 OCI API 密钥失败，请稍后重试");
+        } finally {
+            TenantProxyBinder.clear();
+        }
+    }
+
+    static String validatePublicKeyPem(String rawPem) {
+        String trimmed = rawPem.trim().replace("\r\n", "\n").replace("\r", "\n");
+        if (trimmed.length() > MAX_PUBLIC_KEY_PEM_LENGTH) {
+            throw new IllegalArgumentException("公钥内容过长，请检查是否为有效的 PEM 公钥");
+        }
+        if (trimmed.contains("PRIVATE KEY")) {
+            throw new IllegalArgumentException("请勿上传私钥，此处仅接受 PEM 格式公钥（BEGIN PUBLIC KEY）");
+        }
+        boolean validPublic = (trimmed.startsWith("-----BEGIN PUBLIC KEY-----")
+                && trimmed.endsWith("-----END PUBLIC KEY-----"))
+                || (trimmed.startsWith("-----BEGIN RSA PUBLIC KEY-----")
+                && trimmed.endsWith("-----END RSA PUBLIC KEY-----"));
+        if (!validPublic) {
+            throw new IllegalArgumentException("公钥格式无效，必须以 -----BEGIN PUBLIC KEY----- 开头并以对应 END 行结尾");
+        }
+        return trimmed + "\n";
+    }
+
+    private static String encodePem(String label, byte[] derBytes) {
+        String base64 = Base64.getEncoder().encodeToString(derBytes);
+        StringBuilder sb = new StringBuilder();
+        sb.append("-----BEGIN ").append(label).append("-----\n");
+        for (int i = 0; i < base64.length(); i += 64) {
+            sb.append(base64, i, Math.min(i + 64, base64.length())).append('\n');
+        }
+        sb.append("-----END ").append(label).append("-----\n");
+        return sb.toString();
+    }
+
+    private static String resolveConfigRegion(Tenant tenant) {
+        if (tenant != null && StringUtils.isNotBlank(tenant.getRegion())) {
+            String code = RegionEnum.getRegionCode(tenant.getRegion());
+            if (StringUtils.isNotBlank(code)) {
+                return code.trim();
+            }
+            return tenant.getRegion().trim();
+        }
+        return "<your-region>";
+    }
+
+    private static String buildSuggestedPrivateKeyFileName(String fingerprint) {
+        if (StringUtils.isBlank(fingerprint)) {
+            return "oci_api_key.pem";
+        }
+        String compact = fingerprint.replace(":", "").trim().toLowerCase(Locale.ROOT);
+        String suffix = compact.length() >= 8 ? compact.substring(0, 8) : compact;
+        return "oci_api_key_" + suffix + ".pem";
+    }
+
+    private static String buildOciConfigSnippet(String userId, String fingerprint, String tenancy,
+                                                String regionCode, String keyFileName) {
+        return "[DEFAULT]\n"
+                + "user=" + StringUtils.defaultString(userId) + "\n"
+                + "fingerprint=" + StringUtils.defaultString(fingerprint) + "\n"
+                + "tenancy=" + StringUtils.defaultString(tenancy) + "\n"
+                + "region=" + regionCode + "\n"
+                + "key_file=~/.oci/" + keyFileName + "\n";
+    }
+
+    private static String formatCreateError(BmcException e) {
+        int status = e.getStatusCode();
+        if (status == 401 || status == 403) {
+            return "无权创建该用户的 API 密钥：当前租户凭证可能缺少 IAM 密钥写入权限（HTTP " + status + "）";
+        }
+        if (status == 409) {
+            return "该公钥指纹已存在，或该用户 API 密钥数量已达上限（3 把）（HTTP 409）";
+        }
+        if (status == 400) {
+            return "公钥格式不被 OCI 接受，请检查是否为有效的 RSA 公钥（HTTP 400）";
+        }
+        return "创建 OCI API 密钥失败（HTTP " + status + "）";
     }
 
     /**

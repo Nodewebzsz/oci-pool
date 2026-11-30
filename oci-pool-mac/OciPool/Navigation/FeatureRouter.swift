@@ -76,6 +76,14 @@ enum FeatureRouter {
                     .environmentObject(AppearanceController.shared)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             )
+        case .network:
+            root = AnyView(
+                NetworkView()
+                    .environmentObject(session)
+                    .environmentObject(navigation)
+                    .environmentObject(AppearanceController.shared)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            )
         case .email:
             root = AnyView(
                 EmailView()
@@ -87,6 +95,22 @@ enum FeatureRouter {
         case .storage:
             root = AnyView(
                 StorageView()
+                    .environmentObject(session)
+                    .environmentObject(navigation)
+                    .environmentObject(AppearanceController.shared)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            )
+        case .blockStorage:
+            root = AnyView(
+                BlockStorageView()
+                    .environmentObject(session)
+                    .environmentObject(navigation)
+                    .environmentObject(AppearanceController.shared)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            )
+        case .registry:
+            root = AnyView(
+                RegistryView()
                     .environmentObject(session)
                     .environmentObject(navigation)
                     .environmentObject(AppearanceController.shared)

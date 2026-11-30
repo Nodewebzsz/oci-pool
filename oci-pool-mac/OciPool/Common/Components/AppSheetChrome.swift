@@ -66,6 +66,7 @@ struct AppSheetChrome<Content: View, Footer: View>: View {
     var fixedSize: Bool = false
     var scrollableContent: Bool = true
     var showClose: Bool = true
+    var dismissOnOutsideClick: Bool = true
     var onClose: (() -> Void)? = nil
     let footer: Footer
     let content: Content
@@ -86,6 +87,7 @@ struct AppSheetChrome<Content: View, Footer: View>: View {
         fixedSize: Bool = false,
         scrollableContent: Bool = true,
         showClose: Bool = true,
+        dismissOnOutsideClick: Bool = true,
         onClose: (() -> Void)? = nil,
         @ViewBuilder footer: () -> Footer,
         @ViewBuilder content: () -> Content
@@ -99,6 +101,7 @@ struct AppSheetChrome<Content: View, Footer: View>: View {
         self.fixedSize = fixedSize
         self.scrollableContent = scrollableContent
         self.showClose = showClose
+        self.dismissOnOutsideClick = dismissOnOutsideClick
         self.onClose = onClose
         self.footer = footer()
         self.content = content()
@@ -132,6 +135,12 @@ struct AppSheetChrome<Content: View, Footer: View>: View {
             maxHeight: fixedSize ? height : height + 40
         )
         .background(AppSheetSurface.surface(dark))
+        .background(
+            SheetOutsideClickDismiss(
+                enabled: dismissOnOutsideClick && showClose,
+                onDismiss: close
+            )
+        )
         .preferredColorScheme(dark ? .dark : .light)
     }
 
@@ -209,6 +218,78 @@ struct AppSheetChrome<Content: View, Footer: View>: View {
             onClose()
         } else {
             presentationMode.wrappedValue.dismiss()
+        }
+    }
+}
+
+// MARK: - 点击 Sheet 外部父窗口区域自动关闭（统一弹窗交互约定）
+
+/// 为 AppKit modal sheet 安装本地鼠标监听：当用户点击父窗口中弹窗以外的区域时自动关闭弹窗，
+/// 同时吞掉事件以避免 macOS 默认发出系统提示音。
+/// 若当前弹窗上方存在二级 sheet（如 NSAlert）或浮动下拉菜单（SelectMenu），则不误关本层弹窗。
+private struct SheetOutsideClickDismiss: NSViewRepresentable {
+    let enabled: Bool
+    let onDismiss: () -> Void
+
+    func makeNSView(context: Context) -> OutsideClickAnchorView {
+        let view = OutsideClickAnchorView()
+        view.enabled = enabled
+        view.onDismiss = onDismiss
+        return view
+    }
+
+    func updateNSView(_ nsView: OutsideClickAnchorView, context: Context) {
+        nsView.enabled = enabled
+        nsView.onDismiss = onDismiss
+    }
+
+    static func dismantleNSView(_ nsView: OutsideClickAnchorView, coordinator: ()) {
+        nsView.teardownMonitor()
+    }
+
+    final class OutsideClickAnchorView: NSView {
+        var enabled: Bool = true
+        var onDismiss: (() -> Void)?
+        private var mouseMonitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            teardownMonitor()
+            guard window != nil else { return }
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+                guard let self = self,
+                      self.enabled,
+                      let sheetWindow = self.window,
+                      sheetWindow.isVisible,
+                      sheetWindow.attachedSheet == nil,
+                      let parentWindow = sheetWindow.sheetParent else {
+                    return event
+                }
+                // 弹窗内打开了浮动下拉（如 SelectMenu 的子 panel）时，优先交给下拉自身关闭
+                let hasVisibleChild = (sheetWindow.childWindows ?? []).contains { $0.isVisible }
+                if hasVisibleChild {
+                    return event
+                }
+                if event.window === parentWindow {
+                    let dismiss = self.onDismiss
+                    DispatchQueue.main.async {
+                        dismiss?()
+                    }
+                    return nil
+                }
+                return event
+            }
+        }
+
+        func teardownMonitor() {
+            if let monitor = mouseMonitor {
+                NSEvent.removeMonitor(monitor)
+                mouseMonitor = nil
+            }
+        }
+
+        deinit {
+            teardownMonitor()
         }
     }
 }

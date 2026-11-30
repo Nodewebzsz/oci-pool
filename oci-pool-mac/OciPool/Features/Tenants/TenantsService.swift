@@ -199,6 +199,177 @@ struct TenantsService {
         try throwIfApiFailed(raw)
     }
 
+    func createUserApiKey(tenantId: Int64, userId: String, publicKeyPem: String?) async throws -> [String: Any] {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/api-keys/create")
+        var body: [String: Any] = ["tenantId": "\(tenantId)", "userId": userId]
+        if let pem = publicKeyPem, !pem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["publicKeyPem"] = pem
+        }
+        let raw = try await client.postJSON(url, body: body)
+        try throwIfApiFailed(raw)
+        return parseEnvelopeDict(raw)
+    }
+
+    func getUserCredentials(tenantId: Int64, userId: String) async throws -> TenantUserCredentialsSummary {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/credentials", query: [
+            "tenantId": "\(tenantId)",
+            "userId": userId
+        ])
+        let raw = try await client.getJSON(url)
+        try throwIfApiFailed(raw)
+        let d = parseEnvelopeDict(raw)
+        var out = TenantUserCredentialsSummary()
+        out.userId = Self.str(d["userId"])
+        out.userName = Self.str(d["userName"])
+        out.currentPanelUser = (d["currentPanelUser"] as? Bool) ?? false
+        out.canManage = (d["canManage"] as? Bool) ?? true
+        out.region = Self.str(d["region"])
+        out.objectStorageNamespace = Self.str(d["objectStorageNamespace"])
+        out.s3Endpoint = Self.str(d["s3Endpoint"])
+        out.ocirHost = Self.str(d["ocirHost"])
+        if let n = d["maxSecretKeys"] as? Int { out.maxSecretKeys = n }
+        if let n = d["maxAuthTokens"] as? Int { out.maxAuthTokens = n }
+        if let arr = d["secretKeys"] as? [[String: Any]] {
+            out.secretKeys = arr.map { row in
+                TenantSecretKeyItem(
+                    id: Self.str(row["id"]),
+                    displayName: Self.str(row["displayName"]),
+                    lifecycleState: Self.str(row["lifecycleState"]),
+                    timeCreated: Self.fmtDate(row["timeCreated"])
+                )
+            }
+        }
+        if let arr = d["authTokens"] as? [[String: Any]] {
+            out.authTokens = arr.map { row in
+                TenantAuthTokenItem(
+                    id: Self.str(row["id"]),
+                    description: Self.str(row["description"]),
+                    lifecycleState: Self.str(row["lifecycleState"]),
+                    timeCreated: Self.fmtDate(row["timeCreated"])
+                )
+            }
+        }
+        if let caps = d["capabilities"] as? [String: Any] {
+            out.capabilities = TenantUserCapabilities(
+                canUseConsolePassword: (caps["canUseConsolePassword"] as? Bool) ?? true,
+                canUseApiKeys: (caps["canUseApiKeys"] as? Bool) ?? true,
+                canUseAuthTokens: (caps["canUseAuthTokens"] as? Bool) ?? true,
+                canUseCustomerSecretKeys: (caps["canUseCustomerSecretKeys"] as? Bool) ?? true,
+                canUseSmtpCredentials: (caps["canUseSmtpCredentials"] as? Bool) ?? false
+            )
+        }
+        return out
+    }
+
+    func createCustomerSecretKey(tenantId: Int64, userId: String, displayName: String) async throws -> [String: Any] {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/secret-keys/create")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "displayName": displayName
+        ])
+        try throwIfApiFailed(raw)
+        return parseEnvelopeDict(raw)
+    }
+
+    func deleteCustomerSecretKey(tenantId: Int64, userId: String, keyId: String) async throws {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/secret-keys/delete")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "keyId": keyId
+        ])
+        try throwIfApiFailed(raw)
+    }
+
+    func createAuthToken(tenantId: Int64, userId: String, description: String) async throws -> [String: Any] {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/auth-tokens/create")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "description": description
+        ])
+        try throwIfApiFailed(raw)
+        return parseEnvelopeDict(raw)
+    }
+
+    func deleteAuthToken(tenantId: Int64, userId: String, tokenId: String) async throws {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/auth-tokens/delete")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "tokenId": tokenId
+        ])
+        try throwIfApiFailed(raw)
+    }
+
+    func updateUserCapabilities(tenantId: Int64, userId: String, caps: TenantUserCapabilities) async throws {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/capabilities")
+        let raw = try await client.postJSON(url, body: [
+            "tenantId": "\(tenantId)",
+            "userId": userId,
+            "canUseConsolePassword": caps.canUseConsolePassword,
+            "canUseApiKeys": caps.canUseApiKeys,
+            "canUseAuthTokens": caps.canUseAuthTokens,
+            "canUseCustomerSecretKeys": caps.canUseCustomerSecretKeys,
+            "canUseSmtpCredentials": caps.canUseSmtpCredentials
+        ])
+        try throwIfApiFailed(raw)
+    }
+
+    func listPoliciesAudit(tenantId: Int64) async throws -> TenantPoliciesAuditResult {
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-policies", query: ["tenantId": "\(tenantId)"])
+        let raw = try await client.getJSON(url)
+        try throwIfApiFailed(raw)
+        let d = parseEnvelopeDict(raw)
+        var out = TenantPoliciesAuditResult()
+        out.totalPolicies = (d["totalPolicies"] as? Int) ?? 0
+        out.totalStatements = (d["totalStatements"] as? Int) ?? 0
+        out.highRiskCount = (d["highRiskCount"] as? Int) ?? 0
+        out.mediumRiskCount = (d["mediumRiskCount"] as? Int) ?? 0
+        if let arr = d["policies"] as? [[String: Any]] {
+            out.policies = arr.map { row in
+                let stmts = ((row["statements"] as? [[String: Any]]) ?? []).map { s in
+                    TenantPolicyStatementAudit(statement: Self.str(s["statement"]), risk: Self.str(s["risk"]))
+                }
+                return TenantPolicyAuditRow(
+                    id: Self.str(row["id"]),
+                    name: Self.str(row["name"]),
+                    description: Self.str(row["description"]),
+                    compartmentName: Self.str(row["compartmentName"]),
+                    risk: Self.str(row["risk"]),
+                    highRiskCount: (row["highRiskCount"] as? Int) ?? 0,
+                    statements: stmts
+                )
+            }
+        }
+        return out
+    }
+
+    private func parseEnvelopeDict(_ raw: Data) -> [String: Any] {
+        guard let root = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return [:] }
+        if let data = root["data"] as? [String: Any] { return data }
+        return root
+    }
+
+    private static func str(_ any: Any?) -> String {
+        guard let any = any, !(any is NSNull) else { return "" }
+        if let s = any as? String { return s }
+        if let n = any as? NSNumber { return n.stringValue }
+        return "\(any)"
+    }
+
+    private static func fmtDate(_ any: Any?) -> String {
+        if let ms = any as? Double {
+            let d = Date(timeIntervalSince1970: ms > 10_000_000_000 ? ms / 1000.0 : ms)
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
+            return f.string(from: d)
+        }
+        let s = str(any)
+        if s.count >= 16 { return String(s.prefix(16)).replacingOccurrences(of: "T", with: " ") }
+        return s.isEmpty ? "—" : s
+    }
+
     func getPasswordPolicy(tenantId: Int64) async throws -> [TenantPasswordPolicy] {
         let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/getPasspolicy")
         let raw = try await client.postJSON(url, body: ["tenantId": tenantId])

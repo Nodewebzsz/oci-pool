@@ -52,6 +52,18 @@ public class OciPermissionAspect {
         rule("InstanceDetailsServiceImpl", "doBootVolumeBackUp,doBootVolumeBackUpNoAuth,doBootVolumeBackUpNoAuthReplace",
                 "api-user", 1, "userId", "VOLUME_MANAGE");
         rule("BootVolumeServiceImpl", "handleShrink", "instance", 0, "", "VOLUME_MANAGE");
+        rule("OciObjectStorageParService", "getBucketDetails,listPreauthenticatedRequests", "tenant", 0, "", "BASIC_READ");
+        rule("OciObjectStorageParService", "updateBucket,createPreauthenticatedRequest,deletePreauthenticatedRequest", "tenant", 0, "", "VOLUME_MANAGE");
+        rule("OciContainerRegistryService", "getOverview,listImages,getImageDetail", "tenant", 0, "", "BASIC_READ");
+        rule("OciContainerRegistryService", "createRepository,updateRepository,deleteRepository,deleteImage,updateConfiguration", "tenant", 0, "", "VOLUME_MANAGE");
+        rule("OciBlockStorageService", "getOverview", "tenant", 0, "", "BASIC_READ");
+        rule("OciBlockStorageService", "createBlockVolume,updateBlockVolume,deleteBlockVolume,attachBlockVolume,detachBlockVolume,createVolumeBackup,deleteVolumeBackup,copyVolumeBackup,updateBootVolume,createBootVolumeBackup,deleteBootVolumeBackup,copyBootVolumeBackup", "tenant", 0, "", "VOLUME_MANAGE");
+        rule("OciBlockStorageService", "deleteBootVolume", "tenant", 0, "", "BOOT_VOLUME_DELETE");
+        rule("OciRunCommandService", "listExecutions,getExecution", "instance", 0, "", "BASIC_READ");
+        rule("OciRunCommandService", "createCommand,cancelCommand", "instance", 0, "", "INSTANCE_REINSTALL");
+        rule("OciNetworkService", "getOverview,getVcnDetail", "tenant", 0, "", "BASIC_READ");
+        rule("OciNetworkService", "createVcn,deleteVcn,createSubnet,deleteSubnet,mutateRouteRule,mutateSecurityListRule,mutateInternetGateway,mutateNatGateway,createReservedPublicIp,updateReservedPublicIp,deleteReservedPublicIp", "tenant", 0, "", "NETWORK_MANAGE");
+        rule("OciUserCredentialsService", "getUserCredentialsSummary,listPoliciesAudit,createCustomerSecretKey,deleteCustomerSecretKey,createAuthToken,deleteAuthToken,updateUserCapabilities", "tenant", 0, "", "USER_READ");
         rule("TenantServiceImpl", "listUsers,getPageUsers", "tenant", 0, "", "USER_READ");
         rule("TenantServiceImpl", "createUser", "tenant", 0, "", "USER_CREATE");
         rule("TenantServiceImpl", "deleteUser", "tenant", 0, "tenantId", "USER_DELETE");

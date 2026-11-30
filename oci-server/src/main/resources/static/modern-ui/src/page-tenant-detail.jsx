@@ -173,6 +173,15 @@ function TenantDetailPage({ density, ctx, navigate, updateDetailCtx }) {
       case 'disk-info':      return showDiskModal(shell, selectedRegion, activeRow);
       case 'security-rules': return showSecurityModal(shell, selectedRegion, activeRow);
       case 'database-case':  return showMysqlModal(shell, selectedRegion, activeRow);
+      case 'registry':
+        navigate('registry', { tenantId: activeRow.id });
+        return;
+      case 'block-storage':
+        navigate('blockStorage', { tenantId: activeRow.id });
+        return;
+      case 'network':
+        navigate('network', { tenantId: activeRow.id });
+        return;
     }
   };
 
@@ -184,6 +193,9 @@ function TenantDetailPage({ density, ctx, navigate, updateDetailCtx }) {
     { id: 'security-rules', label: '安全规则', icon: 'shield',     variant: 'outline'   },
     { id: 'resource-list',  label: '实例列表', icon: 'list',       variant: 'outline'   },
     { id: 'database-case',  label: '数据库管理', icon: 'database',   variant: 'outline'   },
+    { id: 'network',        label: tr('td.network'),      icon: 'network',    variant: 'outline'   },
+    { id: 'block-storage',  label: tr('td.blockStorage'), icon: 'hard-drive', variant: 'outline' },
+    { id: 'registry',       label: tr('td.registry'),     icon: 'box',        variant: 'outline'   },
   ];
 
   return (

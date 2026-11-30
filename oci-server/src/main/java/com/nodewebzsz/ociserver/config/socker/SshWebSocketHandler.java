@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jcraft.jsch.ChannelShell;
 import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.Session;
+import com.nodewebzsz.ociserver.config.socket.WebSocketSessionGuard;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.*;
@@ -21,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Qualifier("sshWebSocketHandler")
 public class SshWebSocketHandler extends TextWebSocketHandler {
 
+    @Autowired(required = false)
+    private WebSocketSessionGuard sessionGuard;
+
     private final Map<String, Session> sshSessions = new ConcurrentHashMap<>();
     private final Map<String, ChannelShell> sshChannels = new ConcurrentHashMap<>();
     private final Map<String, OutputStream> outputStreams = new ConcurrentHashMap<>();
@@ -28,11 +33,18 @@ public class SshWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
+        if (sessionGuard != null && !sessionGuard.registerAndVerify(session)) {
+            return;
+        }
         log.debug("WebSocket 建立: {}", session.getId());
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession webSocketSession, TextMessage message) throws Exception {
+        if (sessionGuard != null && !sessionGuard.verifyActive(webSocketSession)) {
+            closeSession(webSocketSession.getId());
+            return;
+        }
         Map<String, Object> request = objectMapper.readValue(message.getPayload(), Map.class);
         String type = (String) request.get("type");
 
@@ -97,6 +109,10 @@ public class SshWebSocketHandler extends TextWebSocketHandler {
                 int length;
                 try {
                     while ((length = in.read(buffer)) != -1) {
+                        if (sessionGuard != null && !sessionGuard.verifyActive(ws)) {
+                            closeSession(ws.getId());
+                            break;
+                        }
                         sendRaw(ws, new String(buffer, 0, length));
                     }
                 } catch (Exception ignored) {
@@ -141,6 +157,9 @@ public class SshWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        if (sessionGuard != null) {
+            sessionGuard.unregister(session);
+        }
         closeSession(session.getId());
     }
 

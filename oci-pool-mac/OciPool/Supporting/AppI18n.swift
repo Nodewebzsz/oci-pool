@@ -167,6 +167,11 @@ final class AppI18n: ObservableObject {
             ("发送失败:", "Send failed:"),
             ("同步失败：", "Sync failed: "),
             ("同步失败:", "Sync failed:"),
+            ("吊销失败：", "Revoke failed: "),
+            ("吊销失败:", "Revoke failed:"),
+            ("来源卷：", "Source Volume: "),
+            ("源备份：", "Source Backup: "),
+            ("端点：", "Endpoint: "),
             ("登录失败 ", "Login failed "),
             ("登录失败：", "Login failed: "),
             ("启动 Java 失败：", "Failed to start Java: "),
@@ -555,6 +560,119 @@ final class AppI18n: ObservableObject {
             },
             rule("^(.+?)（([0-9,]+)）$") { m, ns, t in
                 "\(t(g(m, ns, 1))) (\(g(m, ns, 2)))"
+            },
+            // 阶段 2-6 新增动态文案规则（PAR / IAM / OCIR / 块存储 / 网络管理）
+            rule("^([0-9.,]+)\\s*GB\\s*/\\s*唯一\\s*([0-9.,]+)\\s*GB$") { m, ns, _ in
+                "\(g(m, ns, 1)) GB / Unique \(g(m, ns, 2)) GB"
+            },
+            rule("^([0-9]+)\\s*VPUs\\s*\\((低成本|均衡|高性能|超高)\\)$") { m, ns, _ in
+                let tierMap = ["低成本": "Lower Cost", "均衡": "Balanced", "高性能": "Higher Perf", "超高": "Ultra High"]
+                let tier = tierMap[g(m, ns, 2)] ?? g(m, ns, 2)
+                return "\(g(m, ns, 1)) VPUs (\(tier))"
+            },
+            rule("^([0-9,]+)\\s*/\\s*([0-9,]+)\\s*个镜像$") { m, ns, _ in
+                "\(g(m, ns, 1)) / \(g(m, ns, 2)) images"
+            },
+            rule("^([0-9,]+)\\s*个镜像$") { m, ns, _ in "\(g(m, ns, 1)) images" },
+            rule("^([0-9,]+)\\s*块$") { m, ns, _ in g(m, ns, 1) },
+            rule("^(.+?)\\s*\\(([0-9,]+)\\s*条规则\\)$") { m, ns, _ in
+                "\(g(m, ns, 1)) (\(g(m, ns, 2)) rules)"
+            },
+            rule("^✓\\s*已保存至\\s*(.+)$") { m, ns, _ in "✓ Saved to \(g(m, ns, 1))" },
+            rule("^✓\\s*已创建容器仓库\\s*(.+)$") { m, ns, _ in "✓ Created repository \(g(m, ns, 1))" },
+            rule("^✓\\s*已删除仓库\\s*(.+)$") { m, ns, _ in "✓ Deleted repository \(g(m, ns, 1))" },
+            rule("^✓\\s*已删除镜像\\s*(.+)$") { m, ns, _ in "✓ Deleted image \(g(m, ns, 1))" },
+            rule("^✓\\s*已吊销\\s*PAR：(.+)$") { m, ns, _ in "✓ Revoked PAR: \(g(m, ns, 1))" },
+            rule("^✓\\s*已复制\\s+(.+)$") { m, ns, t in "✓ Copied \(t(g(m, ns, 1)))" },
+            rule("^✓\\s*已提交跨区复制到\\s*(.+)$") { m, ns, _ in "✓ Cross-region copy to \(g(m, ns, 1)) submitted" },
+            rule("^保存\\s+(.+)$") { m, ns, _ in "Save \(g(m, ns, 1))" },
+            rule("^公开\\s*([0-9,]+)\\s*·\\s*私有\\s*([0-9,]+)$") { m, ns, _ in
+                "Public \(g(m, ns, 1)) · Private \(g(m, ns, 2))"
+            },
+            rule("^互联网网关\\s*\\(IGW\\s*·\\s*([0-9,]+)\\)$") { m, ns, _ in
+                "Internet Gateways (IGW · \(g(m, ns, 1)))"
+            },
+            rule("^服务网关\\s*\\(Service Gateways\\s*·\\s*([0-9,]+)\\)$") { m, ns, _ in
+                "Service Gateways (\(g(m, ns, 1)))"
+            },
+            rule("^网络安全组\\s*\\(NSG\\s*·\\s*([0-9,]+)\\)$") { m, ns, _ in
+                "Network Security Groups (NSG · \(g(m, ns, 1)))"
+            },
+            rule("^子网\\s*([0-9,]+)\\s*·\\s*路由\\s*([0-9,]+)\\s*·\\s*安全\\s*([0-9,]+)\\s*·\\s*网关\\s*([0-9,]+)$") { m, ns, _ in
+                "Subnets \(g(m, ns, 1)) · Routes \(g(m, ns, 2)) · SecLists \(g(m, ns, 3)) · Gateways \(g(m, ns, 4))"
+            },
+            rule("^路由表\\s*([0-9,]+)\\s*·\\s*安全列表\\s*([0-9,]+)$") { m, ns, _ in
+                "Route Tables \(g(m, ns, 1)) · Security Lists \(g(m, ns, 2))"
+            },
+            rule("^已挂载\\s*([0-9,]+)\\s*·\\s*([0-9.,]+)\\s*GB$") { m, ns, _ in
+                "Attached \(g(m, ns, 1)) · \(g(m, ns, 2)) GB"
+            },
+            rule("^游离未挂载\\s*([0-9,]+)\\s*·\\s*([0-9.,]+)\\s*GB$") { m, ns, _ in
+                "Orphaned \(g(m, ns, 1)) · \(g(m, ns, 2)) GB"
+            },
+            rule("^已用存储（免费\\s*([0-9.,]+)\\s*GB）$") { m, ns, _ in
+                "Storage Used (Free \(g(m, ns, 1)) GB)"
+            },
+            rule("^快照备份（免费\\s*([0-9,]+)\\s*个）$") { m, ns, _ in
+                "Snapshots (Free \(g(m, ns, 1)))"
+            },
+            rule("^总块存储（免费\\s*([0-9.,]+)\\s*GB）$") { m, ns, _ in
+                "Total Storage (Free \(g(m, ns, 1)) GB)"
+            },
+            rule("^镜像层数\\s*([0-9,]+)$") { m, ns, _ in "\(g(m, ns, 1)) layers" },
+            rule("^生效中:\\s*([0-9,]+)\\s*·\\s*已过期:\\s*([0-9,]+)$") { m, ns, _ in
+                "Active: \(g(m, ns, 1))  ·  Expired: \(g(m, ns, 2))"
+            },
+            rule("^删除「(.+?)」后，对应 S3/rclone 客户端将立即失效。$") { m, ns, _ in
+                "Deleting \"\(g(m, ns, 1))\" will immediately revoke S3/rclone client access."
+            },
+            rule("^吊销「(.+?)」后将立即失效。$") { m, ns, _ in
+                "Revoking \"\(g(m, ns, 1))\" will take effect immediately."
+            },
+            rule("^吊销预认证请求「(.+?)」[?？]$") { m, ns, _ in
+                "Revoke PAR \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定删除 NAT 网关「(.+?)」[？?]$") { m, ns, _ in
+                "Delete NAT Gateway \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定删除 VCN「(.+?)」[？?]请先确保其下子网、网关与实例已清空。$") { m, ns, _ in
+                "Delete VCN \"\(g(m, ns, 1))\"? Ensure all subnets, gateways, and instances are removed first."
+            },
+            rule("^确定删除互联网网关「(.+?)」[？?]$") { m, ns, _ in
+                "Delete Internet Gateway \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定删除子网「(.+?)」[？?]$") { m, ns, _ in
+                "Delete subnet \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定删除目标\\s*(.+?)\\s*的路由规则[？?]$") { m, ns, _ in
+                "Delete route rule for \(g(m, ns, 1))?"
+            },
+            rule("^确定将「(.+?)」从实例「(.+?)」卸载[？?]$") { m, ns, _ in
+                "Detach \"\(g(m, ns, 1))\" from instance \"\(g(m, ns, 2))\"?"
+            },
+            rule("^确定将仓库「(.+?)」设为公开[？?]任何人均可通过地址匿名拉取镜像。$") { m, ns, _ in
+                "Make repository \"\(g(m, ns, 1))\" public? Anyone can pull images anonymously."
+            },
+            rule("^确定将仓库「(.+?)」设为私有[？?]切换后需要有效 Auth Token 才能拉取。$") { m, ns, _ in
+                "Make repository \"\(g(m, ns, 1))\" private? A valid Auth Token will be required to pull."
+            },
+            rule("^确定永久删除仓库「(.+?)」及其下全部镜像标签[？?]此操作不可恢复。$") { m, ns, _ in
+                "Permanently delete repository \"\(g(m, ns, 1))\" and all its image tags? This cannot be undone."
+            },
+            rule("^确定永久删除快照「(.+?)」[？?]$") { m, ns, _ in
+                "Permanently delete snapshot \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定永久删除数据盘「(.+?)」[？?]此操作不可恢复。$") { m, ns, _ in
+                "Permanently delete block volume \"\(g(m, ns, 1))\"? This cannot be undone."
+            },
+            rule("^确定永久删除游离引导卷「(.+?)」[？?]删除后无法恢复。$") { m, ns, _ in
+                "Permanently delete orphaned boot volume \"\(g(m, ns, 1))\"? This cannot be undone."
+            },
+            rule("^确定永久删除镜像「(.+?)」[？?]$") { m, ns, _ in
+                "Permanently delete image \"\(g(m, ns, 1))\"?"
+            },
+            rule("^确定永久释放保留公网 IP「(.+?)」[？?]释放后无法找回原 IP。$") { m, ns, _ in
+                "Permanently release reserved public IP \"\(g(m, ns, 1))\"? It cannot be recovered."
             }
         ]
     }()

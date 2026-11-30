@@ -823,6 +823,9 @@ public class TenantController extends BaseController{
     @Resource
     private com.nodewebzsz.ociserver.service.OciUserApiKeyService ociUserApiKeyService;
 
+    @Resource
+    private com.nodewebzsz.ociserver.service.OciUserCredentialsService ociUserCredentialsService;
+
     /**
      * 查询指定 OCI IAM 用户的 API 密钥列表（自动标出当前面板正在使用的密钥）
      */
@@ -838,6 +841,19 @@ public class TenantController extends BaseController{
             log.warn("查询 OCI 用户 API 密钥失败: {}", e.getMessage());
             return ApiResponse.error(e.getMessage());
         }
+    }
+
+    /**
+     * 为指定 OCI 用户创建/上传 API 密钥（自动生成时仅本次响应返回私钥，强制 no-store 禁止缓存）
+     */
+    @PostMapping("/oracle-users/api-keys/create")
+    @ResponseBody
+    public ResponseEntity<ApiResponse> createOciUserApiKey(
+            @RequestBody @Valid com.nodewebzsz.ociserver.pojo.request.CreateOciUserApiKeyRequest request) {
+        ApiResponse body = ociUserApiKeyService.createUserApiKey(request);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(body);
     }
 
     /**
@@ -857,6 +873,107 @@ public class TenantController extends BaseController{
             log.warn("吊销 OCI 用户 API 密钥失败: {}", e.getMessage());
             return ApiResponse.error(e.getMessage());
         }
+    }
+
+    /**
+     * 查询指定 OCI 用户的 S3 密钥、Auth Token 及能力开关汇总
+     */
+    @GetMapping("/oracle-users/credentials")
+    @ResponseBody
+    public ApiResponse getOciUserCredentials(@RequestParam String tenantId,
+                                             @RequestParam String userId) {
+        return ociUserCredentialsService.getUserCredentialsSummary(tenantId, userId);
+    }
+
+    /**
+     * 创建 S3 兼容对象存储 Customer Secret Key（仅本次响应返回 Secret Key，禁止缓存）
+     */
+    @PostMapping("/oracle-users/secret-keys/create")
+    @ResponseBody
+    public ResponseEntity<ApiResponse> createOciCustomerSecretKey(@RequestBody Map<String, Object> body) {
+        ApiResponse resp = ociUserCredentialsService.createCustomerSecretKey(
+                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
+                body != null && body.get("displayName") != null ? String.valueOf(body.get("displayName")) : ""
+        );
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(resp);
+    }
+
+    /**
+     * 删除 S3 Customer Secret Key
+     */
+    @PostMapping("/oracle-users/secret-keys/delete")
+    @ResponseBody
+    public ApiResponse deleteOciCustomerSecretKey(@RequestBody Map<String, Object> body) {
+        return ociUserCredentialsService.deleteCustomerSecretKey(
+                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
+                body != null && body.get("keyId") != null ? String.valueOf(body.get("keyId")) : ""
+        );
+    }
+
+    /**
+     * 创建 Auth Token（仅本次响应返回 Token 明文，禁止缓存）
+     */
+    @PostMapping("/oracle-users/auth-tokens/create")
+    @ResponseBody
+    public ResponseEntity<ApiResponse> createOciAuthToken(@RequestBody Map<String, Object> body) {
+        ApiResponse resp = ociUserCredentialsService.createAuthToken(
+                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
+                body != null && body.get("description") != null ? String.valueOf(body.get("description")) : ""
+        );
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(resp);
+    }
+
+    /**
+     * 吊销 Auth Token
+     */
+    @PostMapping("/oracle-users/auth-tokens/delete")
+    @ResponseBody
+    public ApiResponse deleteOciAuthToken(@RequestBody Map<String, Object> body) {
+        return ociUserCredentialsService.deleteAuthToken(
+                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
+                body != null && body.get("tokenId") != null ? String.valueOf(body.get("tokenId")) : ""
+        );
+    }
+
+    /**
+     * 更新 OCI 用户能力开关（禁止关闭当前面板活跃用户的 API Key 能力）
+     */
+    @PostMapping("/oracle-users/capabilities")
+    @ResponseBody
+    public ApiResponse updateOciUserCapabilities(@RequestBody Map<String, Object> body) {
+        return ociUserCredentialsService.updateUserCapabilities(
+                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
+                readOptionalBool(body, "canUseConsolePassword"),
+                readOptionalBool(body, "canUseApiKeys"),
+                readOptionalBool(body, "canUseAuthTokens"),
+                readOptionalBool(body, "canUseCustomerSecretKeys"),
+                readOptionalBool(body, "canUseSmtpCredentials")
+        );
+    }
+
+    /**
+     * 只读审计租户下所有 IAM Policy 与高危提权语句
+     */
+    @GetMapping("/oracle-policies")
+    @ResponseBody
+    public ApiResponse listOciPoliciesAudit(@RequestParam String tenantId) {
+        return ociUserCredentialsService.listPoliciesAudit(tenantId);
+    }
+
+    private static Boolean readOptionalBool(Map<String, Object> body, String key) {
+        if (body == null || !body.containsKey(key) || body.get(key) == null) {
+            return null;
+        }
+        return Boolean.valueOf(String.valueOf(body.get(key)));
     }
 
     /**
