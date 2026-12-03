@@ -44,23 +44,23 @@ struct OciSelectField: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     if let opt = selectedOption {
-                        Text(opt.title)
+                        Text(L(opt.title))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
                         if !opt.subtitle.isEmpty {
-                            Text(opt.subtitle)
+                            Text(L(opt.subtitle))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
                         }
                     } else if !selectedValue.isEmpty {
-                        Text(selectedValue)
+                        Text(L(selectedValue))
                             .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
                     } else {
-                        Text(placeholder)
+                        Text(L(placeholder))
                             .font(.system(size: 13.5))
                             .foregroundStyle(palette.textTertiary)
                             .lineLimit(1)
@@ -123,7 +123,7 @@ struct OciFilterSelectChip: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(isActive ? palette.accent : palette.warning)
                 }
-                Text(label)
+                Text(L(label))
                     .font(.system(size: 12, weight: isActive ? .semibold : .medium))
                     .foregroundStyle(isActive ? palette.onAccentSoft : palette.textPrimary)
                     .lineLimit(1)
@@ -216,7 +216,7 @@ struct OciSelectSheet: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13.5))
                             .foregroundStyle(palette.textTertiary)
-                        TextField("搜索名称或代码（共 \(options.count) 项）...", text: $searchText)
+                        TextField(L("搜索名称或代码（共 \(options.count) 项）..."), text: $searchText)
                             .font(.system(size: 13.5))
                             .foregroundStyle(palette.textPrimary)
                             .textInputAutocapitalization(.never)
@@ -242,7 +242,7 @@ struct OciSelectSheet: View {
                 // 可选自定义输入栏（例如填写列表之外的 OCI 区域代码）
                 if allowCustomInput {
                     HStack(spacing: 8) {
-                        TextField(customPlaceholder, text: $customText)
+                        TextField(L(customPlaceholder), text: $customText)
                             .font(.system(size: 13, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                             .textInputAutocapitalization(.never)
@@ -253,7 +253,7 @@ struct OciSelectSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border, lineWidth: 1))
 
-                        Button("使用") {
+                        Button(L("使用")) {
                             let val = customText.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !val.isEmpty else { return }
                             onSelect(val)
@@ -278,7 +278,7 @@ struct OciSelectSheet: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 24))
                             .foregroundStyle(palette.textTertiary)
-                        Text("未找到匹配选项")
+                        Text(L("未找到匹配选项"))
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -305,12 +305,12 @@ struct OciSelectSheet: View {
                                         }
 
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(option.title)
+                                            Text(L(option.title))
                                                 .font(.system(size: 14.5, weight: isSelected ? .bold : .medium))
                                                 .foregroundStyle(isSelected ? palette.accent : palette.textPrimary)
                                                 .lineLimit(1)
                                             if !option.subtitle.isEmpty {
-                                                Text(option.subtitle)
+                                                Text(L(option.subtitle))
                                                     .font(.system(size: 11.5, design: .monospaced))
                                                     .foregroundStyle(palette.textSecondary)
                                                     .lineLimit(1)
@@ -354,11 +354,11 @@ struct OciSelectSheet: View {
             }
             .padding(.top, 6)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(title)
+            .navigationTitle(L(title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

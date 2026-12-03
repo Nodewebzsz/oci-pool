@@ -73,6 +73,66 @@ final class OciPoolIOSTests: XCTestCase {
         XCTAssertEqual(dark.accentHex, "#35C177")
     }
 
+    @MainActor
+    func testLocaleTogglePersistenceAndTranslation() {
+        let suiteName = "com.nodewebzsz.ocipool.i18n.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            AppI18n.shared.setLocale(.zhCN, defaults: nil)
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let store = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(store.locale, .zhCN)
+        XCTAssertEqual(L("登录控制台"), "登录控制台")
+        XCTAssertEqual(L("界面风格"), "界面风格")
+
+        // 切换至英文并校验持久化与核心/动态翻译
+        store.toggleLocale()
+        XCTAssertEqual(store.locale, .enUS)
+        XCTAssertEqual(AppI18n.shared.locale, .enUS)
+
+        let reloaded = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(reloaded.locale, .enUS)
+
+        // 语言自称在英文模式下保持原样，避免用户误切后找不到中文选项
+        XCTAssertEqual(L("简体中文"), "简体中文")
+
+        // 登录页、主 Tab 与设置核心词条翻译校验
+        let staticSamples = [
+            "界面风格", "多租户 Oracle Cloud 池化运维平台", "远程服务端", "管理员凭据",
+            "登录控制台", "概览", "实例", "抢机", "租户", "更多", "界面语言", "极速开机"
+        ]
+        for zh in staticSamples {
+            let en = L(zh)
+            XCTAssertNotEqual(en, zh, "Expected translation for: \(zh)")
+            XCTAssertFalse(AppI18n.containsCJK(en), "Unexpected CJK remaining in '\(en)' for '\(zh)'")
+        }
+
+        // 动态正则与多段组合句式翻译校验
+        let dynamicSamples = [
+            "共 15 台",
+            "抢机任务 · 3 项运行中",
+            "运行 14d 6h",
+            "账龄 365天",
+            "有效 7 · 失效 2",
+            "多租户网关正常 · 接口延迟 34ms · 共 6 组预开配置",
+            "账号 admin 已启用双因素保护，请输入验证器中的 6 位动态口令"
+        ]
+        for zh in dynamicSamples {
+            let en = L(zh)
+            XCTAssertNotEqual(en, zh, "Expected dynamic translation for: \(zh)")
+            XCTAssertFalse(AppI18n.containsCJK(en), "Unexpected CJK remaining in '\(en)' for '\(zh)'")
+        }
+
+        // 启动参数 --lang=zh / --lang=en 解析校验
+        let session = AppSession(defaults: defaults)
+        session.applyLaunchArguments(["--lang=zh"], appearance: reloaded)
+        XCTAssertEqual(reloaded.locale, .zhCN)
+        session.applyLaunchArguments(["--lang=en"], appearance: reloaded)
+        XCTAssertEqual(reloaded.locale, .enUS)
+    }
+
     // MARK: - 2. 真实后端 JSON 解码测试
 
     @MainActor

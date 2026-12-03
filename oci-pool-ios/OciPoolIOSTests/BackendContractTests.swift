@@ -45,6 +45,27 @@ final class BackendContractTests: XCTestCase {
         return (resp, Data(json.utf8))
     }
 
+    @MainActor
+    func testClientDisplayVersionMatchesInstalledBundle() {
+        let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        XCTAssertNotNil(installed)
+        XCTAssertEqual(AppVersion.current, "v" + (installed ?? ""))
+        XCTAssertEqual(AppVersion.display(" v-2.3.45 "), "v2.3.45")
+        XCTAssertEqual(AppVersion.display(nil), "未知版本")
+    }
+
+    @MainActor
+    func testMissingServerVersionDoesNotUseClientVersion() async throws {
+        let client = makeMockClient()
+        ContractURLProtocol.handler = { req in
+            self.jsonResponse(req.url!, json: "{}")
+        }
+        let service = ApiTokenSysLogsBackendService(baseURL: "https://version-test.invalid", client: client)
+        let version = try await service.checkServerVersion()
+        XCTAssertEqual(version.currentVersion, "")
+        XCTAssertEqual(version.latestVersion, "")
+    }
+
     /// Spring 表单解码会先把字面量 + 转为空格，捕获最终请求而非仅检查编码辅助函数。
     @MainActor
     func testBootSaveFormPreservesPasswordAndUnicodeFields() async throws {

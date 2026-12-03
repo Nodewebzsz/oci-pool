@@ -42,7 +42,7 @@ struct MfaMemoMigrationHubView: View {
                         OciSectionHeader(title: "离线 MFA 令牌库（每 30 秒自动刷新）", systemImage: "iphone", trailingText: "\(remaining)s", palette: palette)
                         if session.mfaVault.isEmpty {
                             OciCard(palette: palette) {
-                                Text("暂无保存的 MFA 令牌，点击右上角「+ 密钥」可粘贴 otpauth:// 链接导入。")
+                                Text(L("暂无保存的 MFA 令牌，点击右上角「+ 密钥」可粘贴 otpauth:// 链接导入。"))
                                     .font(.system(size: 13))
                                     .foregroundStyle(palette.textSecondary)
                                     .frame(maxWidth: .infinity)
@@ -56,10 +56,10 @@ struct MfaMemoMigrationHubView: View {
                                     VStack(alignment: .leading, spacing: 10) {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(item.title)
+                                                Text(L(item.title))
                                                     .font(.system(size: 14.5, weight: .bold))
                                                     .foregroundStyle(palette.textPrimary)
-                                                Text("发行方: \(item.issuer)")
+                                                Text(L("发行方: \(item.issuer)"))
                                                     .font(.system(size: 11.5, design: .monospaced))
                                                     .foregroundStyle(palette.textSecondary)
                                             }
@@ -75,7 +75,7 @@ struct MfaMemoMigrationHubView: View {
                                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                             }
                                             .buttonStyle(.plain)
-                                            .accessibilityLabel("查看二维码")
+                                            .accessibilityLabel(L("查看二维码"))
 
                                             Button {
                                                 UIPasteboard.general.string = rawCode
@@ -89,11 +89,11 @@ struct MfaMemoMigrationHubView: View {
                                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                             }
                                             .buttonStyle(.plain)
-                                            .accessibilityLabel("复制动态口令")
+                                            .accessibilityLabel(L("复制动态口令"))
                                         }
 
                                         HStack(alignment: .center) {
-                                            Text(formatted)
+                                            Text(L(formatted))
                                                 .font(.system(size: 28, weight: .bold, design: .monospaced))
                                                 .tracking(2)
                                                 .foregroundStyle(palette.accent)
@@ -111,7 +111,7 @@ struct MfaMemoMigrationHubView: View {
                             }
                         }
 
-                        Text("支持直接粘贴 otpauth://totp/... 链接智能识别导入")
+                        Text(L("支持直接粘贴 otpauth://totp/... 链接智能识别导入"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,7 +123,7 @@ struct MfaMemoMigrationHubView: View {
                         }, palette: palette)
                         if session.memos.isEmpty {
                             OciCard(palette: palette) {
-                                Text("暂无运维备忘录，点击「+ 新建」添加加密运维笔记。")
+                                Text(L("暂无运维备忘录，点击「+ 新建」添加加密运维笔记。"))
                                     .font(.system(size: 13))
                                     .foregroundStyle(palette.textSecondary)
                                     .frame(maxWidth: .infinity)
@@ -137,12 +137,12 @@ struct MfaMemoMigrationHubView: View {
                                     OciCard(palette: palette, padding: 14) {
                                         VStack(alignment: .leading, spacing: 6) {
                                             HStack {
-                                                Label(memo.title, systemImage: memo.pinned ? "pin.fill" : "doc.text")
+                                                Label(L(memo.title), systemImage: memo.pinned ? "pin.fill" : "doc.text")
                                                     .font(.system(size: 14, weight: .bold))
                                                     .foregroundStyle(palette.textPrimary)
                                                     .lineLimit(1)
                                                 Spacer()
-                                                Text(memo.updatedAt)
+                                                Text(L(memo.updatedAt))
                                                     .font(.system(size: 11))
                                                     .foregroundStyle(palette.textTertiary)
                                                 Image(systemName: "chevron.right")
@@ -150,7 +150,7 @@ struct MfaMemoMigrationHubView: View {
                                                     .foregroundStyle(palette.textTertiary)
                                             }
                                             if !memo.preview.isEmpty {
-                                                Text(memo.preview)
+                                                Text(L(memo.preview))
                                                     .font(.system(size: 12))
                                                     .foregroundStyle(palette.textSecondary)
                                                     .lineLimit(3)
@@ -167,7 +167,7 @@ struct MfaMemoMigrationHubView: View {
                         OciSectionHeader(title: "全量数据迁移与冷备", systemImage: "arrow.left.arrow.right", palette: palette)
                         OciCard(palette: palette, padding: 14) {
                             VStack(alignment: .leading, spacing: 11) {
-                                Text("一键打包租户密钥、抢机配置、代理池、通知渠道与 MFA 备份为 AES 加密归档，支持跨服务器无损迁移。")
+                                Text(L("一键打包租户密钥、抢机配置、代理池、通知渠道与 MFA 备份为 AES 加密归档，支持跨服务器无损迁移。"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -188,7 +188,7 @@ struct MfaMemoMigrationHubView: View {
                                             }
                                         }
                                     } label: {
-                                        Label("导出加密包", systemImage: "arrow.down.to.line")
+                                        Label(L("导出加密包"), systemImage: "arrow.down.to.line")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(palette.onAccent)
                                             .frame(maxWidth: .infinity)
@@ -201,7 +201,7 @@ struct MfaMemoMigrationHubView: View {
                                     Button {
                                         showImportMigrationSheet = true
                                     } label: {
-                                        Label("导入恢复", systemImage: "arrow.up.to.line")
+                                        Label(L("导入恢复"), systemImage: "arrow.up.to.line")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
                                             .frame(maxWidth: .infinity)
@@ -221,11 +221,11 @@ struct MfaMemoMigrationHubView: View {
             }
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("MFA · 备忘录 · 迁移")
+        .navigationTitle(L("MFA · 备忘录 · 迁移"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("+ 密钥") {
+                Button(L("+ 密钥")) {
                     showAddMfaSheet = true
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -285,10 +285,10 @@ private struct MfaQrCodeSheet: View {
             VStack(spacing: 16) {
                 OciCard(palette: palette, padding: 18) {
                     VStack(spacing: 12) {
-                        Text(item.title)
+                        Text(L(item.title))
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
-                        Text("发行方：\(item.issuer)")
+                        Text(L("发行方：\(item.issuer)"))
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
 
@@ -303,7 +303,7 @@ private struct MfaQrCodeSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
 
-                        Text("使用 1Password / Google Authenticator / Apple 密码扫码即可导入")
+                        Text(L("使用 1Password / Google Authenticator / Apple 密码扫码即可导入"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                             .multilineTextAlignment(.center)
@@ -316,7 +316,7 @@ private struct MfaQrCodeSheet: View {
                         UIPasteboard.general.string = item.secretBase32
                         session.toast.show("已复制 Base32 密钥")
                     } label: {
-                        Label("复制 Base32 密钥", systemImage: "key")
+                        Label(L("复制 Base32 密钥"), systemImage: "key")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -330,7 +330,7 @@ private struct MfaQrCodeSheet: View {
                         UIPasteboard.general.string = otpauthURI
                         session.toast.show("已复制 otpauth:// 链接")
                     } label: {
-                        Label("复制 otpauth 链接", systemImage: "doc.on.doc")
+                        Label(L("复制 otpauth 链接"), systemImage: "doc.on.doc")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.onAccent)
                             .frame(maxWidth: .infinity)
@@ -345,11 +345,11 @@ private struct MfaQrCodeSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("MFA 迁移二维码")
+            .navigationTitle(L("MFA 迁移二维码"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -375,7 +375,7 @@ private struct MigrationImportSheet: View {
                 VStack(spacing: 14) {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 11) {
-                            Text("选择本地 .enc 加密归档")
+                            Text(L("选择本地 .enc 加密归档"))
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
 
@@ -385,7 +385,7 @@ private struct MigrationImportSheet: View {
                                 HStack {
                                     Image(systemName: selectedFileData == nil ? "doc.badge.plus" : "checkmark.circle.fill")
                                         .foregroundStyle(selectedFileData == nil ? palette.accent : palette.onSuccessSoft)
-                                    Text(selectedFileName.isEmpty ? "从“文件”选取迁移归档 (.enc)…" : "\(selectedFileName)（\(selectedFileData?.count ?? 0) 字节）")
+                                    Text(L(selectedFileName.isEmpty ? "从“文件”选取迁移归档 (.enc)…" : "\(selectedFileName)（\(selectedFileData?.count ?? 0) 字节）"))
                                         .font(.system(size: 12.5, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
@@ -398,10 +398,10 @@ private struct MigrationImportSheet: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text("解密主密钥（可选，导出响应头 X-MASTER-KEY）")
+                            Text(L("解密主密钥（可选，导出响应头 X-MASTER-KEY）"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
-                            SecureField("留空则使用服务端默认主密钥", text: $masterKey)
+                            SecureField(L("留空则使用服务端默认主密钥"), text: $masterKey)
                                 .font(.system(size: 13, design: .monospaced))
                                 .padding(11)
                                 .background(palette.recessed)
@@ -423,11 +423,11 @@ private struct MigrationImportSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("导入加密迁移归档")
+            .navigationTitle(L("导入加密迁移归档"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data, .item]) { result in
@@ -504,19 +504,19 @@ private struct MemoDetailSheet: View {
                     if isEditing {
                         OciCard(palette: palette) {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("标题")
+                                Text(L("标题"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
-                                TextField("笔记标题", text: $titleDraft)
+                                TextField(L("笔记标题"), text: $titleDraft)
                                     .textFieldStyle(.roundedBorder)
 
-                                Text("摘要（可选）")
+                                Text(L("摘要（可选）"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
-                                TextField("简要摘要", text: $summaryDraft)
+                                TextField(L("简要摘要"), text: $summaryDraft)
                                     .textFieldStyle(.roundedBorder)
 
-                                Text("完整正文")
+                                Text(L("完整正文"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 TextEditor(text: $contentDraft)
@@ -535,7 +535,7 @@ private struct MemoDetailSheet: View {
                         OciCard(palette: palette, padding: 15) {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text(titleDraft)
+                                    Text(L(titleDraft))
                                         .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(palette.textPrimary)
                                     Spacer()
@@ -544,20 +544,20 @@ private struct MemoDetailSheet: View {
                                     }
                                 }
                                 if !memo.updatedAt.isEmpty {
-                                    Text("更新于 \(memo.updatedAt)")
+                                    Text(L("更新于 \(memo.updatedAt)"))
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(palette.textTertiary)
                                 }
                                 if !summaryDraft.isEmpty && summaryDraft != contentDraft {
                                     OciRecessedBox(palette: palette, padding: 10) {
-                                        Text(summaryDraft)
+                                        Text(L(summaryDraft))
                                             .font(.system(size: 12.5))
                                             .foregroundStyle(palette.textSecondary)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                 }
                                 Divider().overlay(palette.border)
-                                Text(contentDraft.isEmpty ? "（无正文内容）" : contentDraft)
+                                Text(L(contentDraft.isEmpty ? "（无正文内容）" : contentDraft))
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(palette.textPrimary)
                                     .lineSpacing(4)
@@ -571,7 +571,7 @@ private struct MemoDetailSheet: View {
                                 UIPasteboard.general.string = contentDraft
                                 session.toast.show("已复制备忘录正文")
                             } label: {
-                                Label("复制全文", systemImage: "doc.on.doc")
+                                Label(L("复制全文"), systemImage: "doc.on.doc")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.textPrimary)
                                     .frame(maxWidth: .infinity)
@@ -584,7 +584,7 @@ private struct MemoDetailSheet: View {
                             Button {
                                 showDeleteConfirm = true
                             } label: {
-                                Label("删除", systemImage: "trash")
+                                Label(L("删除"), systemImage: "trash")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.danger)
                                     .frame(width: 96)
@@ -599,17 +599,17 @@ private struct MemoDetailSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(isEditing ? "编辑备忘录" : "备忘录详情")
+            .navigationTitle(L(isEditing ? "编辑备忘录" : "备忘录详情"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(isEditing ? "取消编辑" : "关闭") {
+                    Button(L(isEditing ? "取消编辑" : "关闭")) {
                         if isEditing { isEditing = false } else { dismiss() }
                     }
                 }
                 if !isEditing {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("编辑") { isEditing = true }
+                        Button(L("编辑")) { isEditing = true }
                             .font(.system(size: 13, weight: .semibold))
                     }
                 }

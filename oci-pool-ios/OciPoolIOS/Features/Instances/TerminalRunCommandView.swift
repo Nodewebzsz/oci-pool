@@ -67,7 +67,7 @@ struct TerminalRunCommandView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: sshConnected ? "bolt.slash" : "bolt.horizontal.fill")
                                     .font(.system(size: 11))
-                                Text(sshConnected ? "断开" : "SSH 连接")
+                                Text(L(sshConnected ? "断开" : "SSH 连接"))
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
                             .foregroundStyle(palette.onAccent)
@@ -83,7 +83,7 @@ struct TerminalRunCommandView: View {
                         Button {
                             dispatchCommand(item.cmd)
                         } label: {
-                            Text(item.label)
+                            Text(L(item.label))
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(item.label == "uptime & free" ? palette.accent : palette.textPrimary)
                                 .padding(.horizontal, 10)
@@ -109,14 +109,14 @@ struct TerminalRunCommandView: View {
                         Circle().fill(Color(hex: "f0a34b")).frame(width: 9, height: 9)
                         Circle().fill(Color(hex: "35c177")).frame(width: 9, height: 9)
                     }
-                    Text(terminalBuffer.windowTitle.isEmpty
+                    Text(L(terminalBuffer.windowTitle.isEmpty
                          ? "\(sshConfig.username.isEmpty ? "root" : sshConfig.username)@\(instance.displayName): ~"
-                         : terminalBuffer.windowTitle)
+                         : terminalBuffer.windowTitle))
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(palette.terminalMuted)
                         .lineLimit(1)
                     Spacer()
-                    Text(mode == .ssh ? "PTY 80×24" : "RunCommand")
+                    Text(L(mode == .ssh ? "PTY 80×24" : "RunCommand"))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Color(hex: "4ae390"))
                         .padding(.horizontal, 7)
@@ -155,7 +155,7 @@ struct TerminalRunCommandView: View {
                 }
 
                 HStack {
-                    Text(mode == .ssh ? "WebSocket /ws/ssh · \(sshConfig.host.isEmpty ? instance.publicIp : sshConfig.host):\(sshConfig.port)" : "OCI Agent 免密通道 · /api/oci/run-command")
+                    Text(L(mode == .ssh ? "WebSocket /ws/ssh · \(sshConfig.host.isEmpty ? instance.publicIp : sshConfig.host):\(sshConfig.port)" : "OCI Agent 免密通道 · /api/oci/run-command"))
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(palette.terminalMuted)
                         .lineLimit(1)
@@ -164,7 +164,7 @@ struct TerminalRunCommandView: View {
                         Circle()
                             .fill(session.isDemoMode || sshConnected || mode == .runCommand ? Color(hex: "4ae390") : Color(hex: "f0a34b"))
                             .frame(width: 6, height: 6)
-                        Text(mode == .ssh ? (session.isDemoMode ? "会话活跃" : sshStatusText) : (isExecutingRunCmd ? "执行中" : "就绪"))
+                        Text(L(mode == .ssh ? (session.isDemoMode ? "会话活跃" : sshStatusText) : (isExecutingRunCmd ? "执行中" : "就绪")))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(Color(hex: "4ae390"))
                     }
@@ -188,20 +188,20 @@ struct TerminalRunCommandView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     if let latest = executions.first {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("最近 RunCommand: \(latest.displayName)")
+                            Text(L("最近 RunCommand: \(latest.displayName)"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
-                            Text("状态 \(latest.lifecycleState) · 退出码 \(latest.exitCode.map(String.init) ?? "—")")
+                            Text(L("状态 \(latest.lifecycleState) · 退出码 \(latest.exitCode.map(String.init) ?? "—")"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.isDemoMode ? "最近 RunCommand: check-agent" : "暂无 RunCommand 执行记录")
+                            Text(L(session.isDemoMode ? "最近 RunCommand: check-agent" : "暂无 RunCommand 执行记录"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text(session.isDemoMode ? "退出码 0 · 耗时 1.4s · 10 分钟前" : "切换到免 SSH 远程命令即可直接下发脚本")
+                            Text(L(session.isDemoMode ? "退出码 0 · 耗时 1.4s · 10 分钟前" : "切换到免 SSH 远程命令即可直接下发脚本"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -218,7 +218,7 @@ struct TerminalRunCommandView: View {
                     Button {
                         handleAuxKey(key)
                     } label: {
-                        Text(key)
+                        Text(L(key))
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -238,7 +238,7 @@ struct TerminalRunCommandView: View {
                     Text("$")
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.accent)
-                    TextField("输入命令或粘贴脚本...", text: $commandInput)
+                    TextField(L("输入命令或粘贴脚本..."), text: $commandInput)
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(palette.textPrimary)
                         .textInputAutocapitalization(.never)
@@ -266,7 +266,7 @@ struct TerminalRunCommandView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "play")
                             .font(.system(size: 12, weight: .bold))
-                        Text("执行")
+                        Text(L("执行"))
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(palette.onAccent)
@@ -281,11 +281,11 @@ struct TerminalRunCommandView: View {
             .padding(.bottom, 10)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(instance.displayName)
+        .navigationTitle(L(instance.displayName))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("SSH 配置") {
+                Button(L("SSH 配置")) {
                     showSSHConfigSheet = true
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -302,19 +302,19 @@ struct TerminalRunCommandView: View {
                 VStack(spacing: 14) {
                     OciCard(palette: palette) {
                         VStack(spacing: 10) {
-                            TextField("主机 IP", text: $sshConfig.host)
+                            TextField(L("主机 IP"), text: $sshConfig.host)
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
                             HStack {
-                                TextField("用户名", text: $sshConfig.username)
+                                TextField(L("用户名"), text: $sshConfig.username)
                                     .textFieldStyle(.roundedBorder)
                                     .textInputAutocapitalization(.never)
-                                TextField("端口", text: $sshConfig.port)
+                                TextField(L("端口"), text: $sshConfig.port)
                                     .textFieldStyle(.roundedBorder)
                                     .keyboardType(.numberPad)
                                     .frame(width: 90)
                             }
-                            SecureField("SSH 登录密码", text: $sshConfig.password)
+                            SecureField(L("SSH 登录密码"), text: $sshConfig.password)
                                 .textFieldStyle(.roundedBorder)
                         }
                     }
@@ -337,11 +337,11 @@ struct TerminalRunCommandView: View {
                 }
                 .padding(16)
                 .background(palette.canvas.ignoresSafeArea())
-                .navigationTitle("SSH 连接凭据")
+                .navigationTitle(L("SSH 连接凭据"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { showSSHConfigSheet = false }
+                        Button(L("关闭")) { showSSHConfigSheet = false }
                     }
                 }
             }

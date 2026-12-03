@@ -13,7 +13,7 @@ struct MainTabShellView: View {
                 Group {
                     switch session.selectedTab {
                     case .monitor:
-                        MonitorDashboardView(session: session, palette: palette, density: appearance.density)
+                        MonitorDashboardView(session: session, appearance: appearance, palette: palette, density: appearance.density)
                     case .instances:
                         InstancesListView(session: session, palette: palette, density: appearance.density)
                     case .grab:
@@ -38,8 +38,10 @@ struct MainTabShellView: View {
                             VStack(spacing: 4) {
                                 Image(systemName: tab.systemImage)
                                     .font(.system(size: 19, weight: active ? .semibold : .regular))
-                                Text(tab.title)
+                                Text(L(tab.title))
                                     .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
                             .foregroundStyle(active ? palette.accent : palette.textSecondary)
                             .frame(maxWidth: .infinity)
@@ -47,7 +49,7 @@ struct MainTabShellView: View {
                             .padding(.bottom, 6)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tab.title)
+                        .accessibilityLabel(L(tab.title))
                     }
                 }
                 .background(palette.isDark ? Color(hex: "0a0f14") : palette.recessed)

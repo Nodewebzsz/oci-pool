@@ -150,13 +150,13 @@ struct BootCreateWorkbenchView: View {
                             .clipShape(Circle())
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text("Always Free 额度智能守护已启动")
+                                Text(L("Always Free 额度智能守护已启动"))
                                     .font(.system(size: 13.5, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
                                 StatusPill(text: "零扣费保障", tone: .success, palette: palette)
                             }
-                            Text("实时计算算力与存储配比，精准阻断超出永久免费额度的意外扣费配置。")
+                            Text(L("实时计算算力与存储配比，精准阻断超出永久免费额度的意外扣费配置。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -182,7 +182,7 @@ struct BootCreateWorkbenchView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "bolt.fill")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text("ARM 4C24G 满配")
+                                    Text(L("ARM 4C24G 满配"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                 }
                                 .foregroundStyle(palette.accent)
@@ -207,7 +207,7 @@ struct BootCreateWorkbenchView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "cpu")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text("AMD Micro 保活")
+                                    Text(L("AMD Micro 保活"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                 }
                                 .foregroundStyle(palette.teal)
@@ -228,7 +228,7 @@ struct BootCreateWorkbenchView: View {
                         VStack(alignment: .leading, spacing: 11) {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
-                                    Text("目标租户")
+                                    Text(L("目标租户"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
                                     Spacer()
@@ -256,13 +256,13 @@ struct BootCreateWorkbenchView: View {
                                     )
                                 } else {
                                     HStack(spacing: 10) {
-                                        Text(activeTenant.regionFlag)
+                                        Text(L(activeTenant.regionFlag))
                                             .font(.system(size: 18))
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(session.isMasked ? PrivacyMasker.maskName(activeTenant.name) : activeTenant.name)
+                                            Text(L(session.isMasked ? PrivacyMasker.maskName(activeTenant.name) : activeTenant.name))
                                                 .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
-                                            Text(activeTenant.regionCode)
+                                            Text(L(activeTenant.regionCode))
                                                 .font(.system(size: 11.5, design: .monospaced))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
@@ -279,7 +279,7 @@ struct BootCreateWorkbenchView: View {
                             if isEditing {
                                 VStack(alignment: .leading, spacing: 5) {
                                     HStack {
-                                        Text("可用域 (Availability Domain)")
+                                        Text(L("可用域 (Availability Domain)"))
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundStyle(palette.textSecondary)
                                         Spacer()
@@ -289,11 +289,11 @@ struct BootCreateWorkbenchView: View {
                                         Image(systemName: "building.columns")
                                             .font(.system(size: 14, weight: .semibold))
                                             .foregroundStyle(palette.textSecondary)
-                                        Text(editingTask?.availabilityDomains ?? "自动轮询")
+                                        Text(L(editingTask?.availabilityDomains ?? "自动轮询"))
                                             .font(.system(size: 13.5, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
                                         Spacer()
-                                        Text("\(activeTenant.regionFlag) \(activeTenant.regionCode)")
+                                        Text(L("\(activeTenant.regionFlag) \(activeTenant.regionCode)"))
                                             .font(.system(size: 11.5, design: .monospaced))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -306,11 +306,11 @@ struct BootCreateWorkbenchView: View {
                             } else {
                                 VStack(alignment: .leading, spacing: 5) {
                                     HStack {
-                                        Text("可用域 (Availability Domain)")
+                                        Text(L("可用域 (Availability Domain)"))
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundStyle(palette.textSecondary)
                                         Spacer()
-                                        Text("\(activeTenant.regionFlag) \(activeTenant.regionCode)")
+                                        Text(L("\(activeTenant.regionFlag) \(activeTenant.regionCode)"))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.textTertiary)
                                     }
@@ -333,7 +333,7 @@ struct BootCreateWorkbenchView: View {
                                         Image(systemName: "lightbulb")
                                             .font(.system(size: 13))
                                             .foregroundStyle(palette.warning)
-                                        Text("支持指定目标可用域（AD-1 / AD-2 / AD-3）或选择自动轮询该区域全部可用域。")
+                                        Text(L("支持指定目标可用域（AD-1 / AD-2 / AD-3）或选择自动轮询该区域全部可用域。"))
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -354,10 +354,10 @@ struct BootCreateWorkbenchView: View {
                                             .font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(palette.accent)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(shape.rawValue)
+                                            Text(L(shape.rawValue))
                                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                                 .foregroundStyle(palette.textPrimary)
-                                            Text("\(editingTask?.architecture ?? (shape.isARM ? "ARM64 Ampere" : "AMD x86")) · 架构与机型创建后不可修改")
+                                            Text(L("\(editingTask?.architecture ?? (shape.isARM ? "ARM64 Ampere" : "AMD x86")) · 架构与机型创建后不可修改"))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
@@ -394,7 +394,7 @@ struct BootCreateWorkbenchView: View {
                                         } label: {
                                             VStack(alignment: .leading, spacing: 5) {
                                                 HStack(spacing: 4) {
-                                                    Text(item.shortTitle)
+                                                    Text(L(item.shortTitle))
                                                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                                                         .foregroundStyle(active ? palette.accent : palette.textPrimary)
                                                         .lineLimit(1)
@@ -408,7 +408,7 @@ struct BootCreateWorkbenchView: View {
                                                             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                                     }
                                                 }
-                                                Text(item.subtitle)
+                                                Text(L(item.subtitle))
                                                     .font(.system(size: 10.5))
                                                     .foregroundStyle(palette.textSecondary)
                                                     .lineLimit(1)
@@ -462,17 +462,17 @@ struct BootCreateWorkbenchView: View {
                             OciRecessedBox(palette: palette, padding: 11) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
-                                        Text("系统引导卷容量")
+                                        Text(L("系统引导卷容量"))
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
                                         Spacer()
-                                        Text("\(Int(bootVolumeGB)) GB")
+                                        Text(L("\(Int(bootVolumeGB)) GB"))
                                             .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                             .foregroundStyle(palette.accent)
                                     }
                                     Slider(value: $bootVolumeGB, in: 50...250, step: 10)
                                         .tint(palette.accent)
-                                    Text("有效区间: 50 – 32,768 GB · 建议 100 GB (免费总上限 200 GB)")
+                                    Text(L("有效区间: 50 – 32,768 GB · 建议 100 GB (免费总上限 200 GB)"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -483,12 +483,12 @@ struct BootCreateWorkbenchView: View {
                                 Image(systemName: costEstimate.isAlwaysFree ? "checkmark.seal" : "exclamationmark.triangle")
                                     .foregroundStyle(costEstimate.isAlwaysFree ? palette.onSuccessSoft : palette.warning)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(costEstimate.isAlwaysFree
+                                    Text(L(costEstimate.isAlwaysFree
                                          ? "ARM 1:6 黄金配比已对齐 · 完全处于 Always Free 免费额度内"
-                                         : (costEstimate.warningMessage ?? "当前配置将产生按量费用"))
+                                         : (costEstimate.warningMessage ?? "当前配置将产生按量费用")))
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(costEstimate.isAlwaysFree ? palette.onSuccessSoft : palette.onWarningSoft)
-                                    Text("剩余配额利用: \(ocpu)/4 OCPU · 引导卷: \(Int(bootVolumeGB))/200 GB · \(costEstimate.isAlwaysFree ? "无隐性扣费风险" : "按量计费")")
+                                    Text(L("剩余配额利用: \(ocpu)/4 OCPU · 引导卷: \(Int(bootVolumeGB))/200 GB · \(costEstimate.isAlwaysFree ? "无隐性扣费风险" : "按量计费")"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -512,20 +512,20 @@ struct BootCreateWorkbenchView: View {
                                         .padding(.top, 2)
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack {
-                                            Text("沿用原任务系统镜像")
+                                            Text(L("沿用原任务系统镜像"))
                                                 .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
                                             Spacer()
                                             StatusPill(text: "不可修改", tone: .neutral, palette: palette)
                                         }
-                                        Text("编辑模式仅提交 OCPU、内存、引导卷、Root 密码、抢机时段与轮询间隔")
+                                        Text(L("编辑模式仅提交 OCPU、内存、引导卷、Root 密码、抢机时段与轮询间隔"))
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                 }
                             } else if !systemImages.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text("系统镜像 (OS Image)")
+                                    Text(L("系统镜像 (OS Image)"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
                                     OciSelectField(
@@ -553,15 +553,15 @@ struct BootCreateWorkbenchView: View {
                                         .padding(.top, 2)
                                     VStack(alignment: .leading, spacing: 4) {
                                         HStack {
-                                            Text(selectedImage?.displayName ?? "Canonical Ubuntu 24.04 LTS")
+                                            Text(L(selectedImage?.displayName ?? "Canonical Ubuntu 24.04 LTS"))
                                                 .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
                                             Spacer()
-                                            Text("官方源")
+                                            Text(L("官方源"))
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundStyle(palette.teal)
                                         }
-                                        Text("官方最新构建 Minimal 精简内核 · \(shape.isARM ? "aarch64" : "x86_64") 架构")
+                                        Text(L("官方最新构建 Minimal 精简内核 · \(shape.isARM ? "aarch64" : "x86_64") 架构"))
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -569,7 +569,7 @@ struct BootCreateWorkbenchView: View {
                             }
 
                             HStack {
-                                Text("认证鉴权方式")
+                                Text(L("认证鉴权方式"))
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
@@ -587,12 +587,12 @@ struct BootCreateWorkbenchView: View {
                                     Image(systemName: authMethod == .ssh ? "key" : "lock")
                                         .foregroundStyle(palette.accent)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(authMethod == .ssh ? "后端托管 SSH 公钥（自动注入）" : rootPasswordDraft)
+                                        Text(L(authMethod == .ssh ? "后端托管 SSH 公钥（自动注入）" : rootPasswordDraft))
                                             .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
-                                        Text(authMethod == .ssh ? "ED25519 · 开机时自动写入 authorized_keys" : "16 位强随机密码 · 点击右侧可复制或重生成")
+                                        Text(L(authMethod == .ssh ? "ED25519 · 开机时自动写入 authorized_keys" : "16 位强随机密码 · 点击右侧可复制或重生成"))
                                             .font(.system(size: 11))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -611,9 +611,9 @@ struct BootCreateWorkbenchView: View {
                                                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(palette.border, lineWidth: 1))
                                         }
                                         .buttonStyle(.plain)
-                                        .accessibilityLabel("复制 Root 密码")
+                                        .accessibilityLabel(L("复制 Root 密码"))
 
-                                        Button("重新生成") {
+                                        Button(L("重新生成")) {
                                             rootPasswordDraft = RootPasswordGenerator.generate()
                                             session.toast.show("已生成新的 16 位强 Root 密码")
                                         }
@@ -625,7 +625,7 @@ struct BootCreateWorkbenchView: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(palette.border, lineWidth: 1))
                                     } else {
-                                        Text("自动载入")
+                                        Text(L("自动载入"))
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(palette.teal)
                                             .padding(.horizontal, 9)
@@ -653,13 +653,13 @@ struct BootCreateWorkbenchView: View {
                                                 Image(systemName: preset.icon)
                                                     .font(.system(size: 12))
                                                     .foregroundStyle(active ? palette.accent : palette.textSecondary)
-                                                Text(preset.title)
+                                                Text(L(preset.title))
                                                     .font(.system(size: 12, weight: .semibold))
                                                     .foregroundStyle(active ? palette.accent : palette.textPrimary)
                                                     .lineLimit(1)
                                                     .minimumScaleFactor(0.85)
                                             }
-                                            Text(preset.subtitle)
+                                            Text(L(preset.subtitle))
                                                 .font(.system(size: 10.5))
                                                 .foregroundStyle(palette.textSecondary)
                                                 .lineLimit(1)
@@ -681,10 +681,10 @@ struct BootCreateWorkbenchView: View {
                             OciRecessedBox(palette: palette, padding: 11) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("轮询探测间隔")
+                                        Text(L("轮询探测间隔"))
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
-                                        Text("推荐 30–60s 避免触发速率限制")
+                                        Text(L("推荐 30–60s 避免触发速率限制"))
                                             .font(.system(size: 11))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -720,14 +720,14 @@ struct BootCreateWorkbenchView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("预估消耗")
+                        Text(L("预估消耗"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textSecondary)
                         HStack(alignment: .lastTextBaseline, spacing: 3) {
-                            Text(costEstimate.formattedMonthlyUSD)
+                            Text(L(costEstimate.formattedMonthlyUSD))
                                 .font(.system(size: 17, weight: .bold, design: .monospaced))
                                 .foregroundStyle(costEstimate.isAlwaysFree ? palette.onSuccessSoft : palette.warning)
-                            Text(costEstimate.isAlwaysFree ? "/ 月 (Always Free)" : "/ 月 (估算)")
+                            Text(L(costEstimate.isAlwaysFree ? "/ 月 (Always Free)" : "/ 月 (估算)"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
@@ -769,7 +769,7 @@ struct BootCreateWorkbenchView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: isEditing ? "checkmark.circle.fill" : "bolt.fill")
-                            Text(isEditing ? "保存任务配置" : "校验并启动抢机")
+                            Text(L(isEditing ? "保存任务配置" : "校验并启动抢机"))
                                 .font(.system(size: 14, weight: .semibold))
                         }
                         .foregroundStyle(palette.onAccent)
@@ -782,9 +782,9 @@ struct BootCreateWorkbenchView: View {
                     .disabled(isSubmitting)
                 }
 
-                Text(isEditing
+                Text(L(isEditing
                      ? "编辑保存将调用 /boot/updateBoot 直接更新原任务 #\(editingTask?.id ?? 0)，不会新建重复任务。"
-                     : "任务创建后由系统守护进程后台接管，放货成功将通过 Telegram / Bark 毫秒级通知。")
+                     : "任务创建后由系统守护进程后台接管，放货成功将通过 Telegram / Bark 毫秒级通知。"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.textTertiary)
                     .multilineTextAlignment(.center)
@@ -798,7 +798,7 @@ struct BootCreateWorkbenchView: View {
             }
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(isEditing ? "编辑抢机配置 #\(editingTask?.id ?? 0)" : "新建开机工作台")
+        .navigationTitle(L(isEditing ? "编辑抢机配置 #\(editingTask?.id ?? 0)" : "新建开机工作台"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if !didApplyInitialTenant {
@@ -832,10 +832,10 @@ struct BootCreateWorkbenchView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     HStack(spacing: 6) {
-                        Text(title)
+                        Text(L(title))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
-                        Text(badge)
+                        Text(L(badge))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(palette.teal)
                             .lineLimit(1)
@@ -850,7 +850,7 @@ struct BootCreateWorkbenchView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Text(valueText)
+                        Text(L(valueText))
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                             .frame(minWidth: 44)
@@ -870,7 +870,7 @@ struct BootCreateWorkbenchView: View {
                     .overlay(Capsule().stroke(palette.border, lineWidth: 1))
                 }
 
-                Text(hint)
+                Text(L(hint))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
             }

@@ -145,11 +145,11 @@ struct NetworkVpsHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("网络与 VPS 探针")
+        .navigationTitle(L("网络与 VPS 探针"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("立即探活") {
+                Button(L("立即探活")) {
                     if session.isDemoMode {
                         session.toast.show("演示模式：已触发全量 VPS 探活检测")
                     } else {
@@ -199,7 +199,7 @@ struct NetworkVpsHubView: View {
         OciSectionHeader(title: "实时探针链路 (ICMP / TCP / HTTP)", trailingText: "\(probeCount) 条", palette: palette)
         if session.networkProbes.isEmpty {
             OciCard(palette: palette) {
-                Text("当前暂无在线网络质量探针，请点击右上角「立即探活」或在服务端添加探测任务。")
+                Text(L("当前暂无在线网络质量探针，请点击右上角「立即探活」或在服务端添加探测任务。"))
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -211,7 +211,7 @@ struct NetworkVpsHubView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
                             Circle().fill(probe.latencyMs > 0 ? palette.success : palette.textTertiary).frame(width: 7, height: 7)
-                            Text(probe.instanceName)
+                            Text(L(probe.instanceName))
                                 .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -224,11 +224,11 @@ struct NetworkVpsHubView: View {
                             )
                         }
                         HStack {
-                            Text("\(probe.ip) · \(probe.protocols)")
+                            Text(L("\(probe.ip) · \(probe.protocols)"))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
                             Spacer()
-                            Text("\(probe.packetLossText) · \(probe.jitterText)")
+                            Text(L("\(probe.packetLossText) · \(probe.jitterText)"))
                                 .foregroundStyle(palette.textSecondary)
                         }
                         .font(.system(size: 11.5, design: .monospaced))
@@ -262,7 +262,7 @@ struct NetworkVpsHubView: View {
 
         OciCard(palette: palette) {
             VStack(alignment: .leading, spacing: 11) {
-                Toggle("开启定时 IP 被墙/可达性巡检", isOn: $ipConfig.ipCheckEnabled)
+                Toggle(L("开启定时 IP 被墙/可达性巡检"), isOn: $ipConfig.ipCheckEnabled)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
                     .tint(palette.accent)
@@ -299,7 +299,7 @@ struct NetworkVpsHubView: View {
             OciCard(palette: palette) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("正在拉取三网探测节点配置…")
+                    Text(L("正在拉取三网探测节点配置…"))
                         .font(.system(size: 13))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -313,7 +313,7 @@ struct NetworkVpsHubView: View {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text(node.title)
+                                    Text(L(node.title))
                                         .font(.system(size: 14, weight: .bold))
                                         .foregroundStyle(palette.textPrimary)
                                     StatusPill(
@@ -322,13 +322,13 @@ struct NetworkVpsHubView: View {
                                         palette: palette
                                     )
                                 }
-                                Text(node.serverIp.isEmpty ? "尚未配置探测 VPS 地址" : "\(node.username)@\(node.serverIp):\(node.sshPort)")
+                                Text(L(node.serverIp.isEmpty ? "尚未配置探测 VPS 地址" : "\(node.username)@\(node.serverIp):\(node.sshPort)"))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Button("配置 ›") {
+                            Button(L("配置 ›")) {
                                 editingCarrierNode = node
                             }
                             .font(.system(size: 12.5, weight: .semibold))
@@ -351,7 +351,7 @@ struct NetworkVpsHubView: View {
         OciSectionHeader(title: "已纳管实例与公网节点", systemImage: "cube", trailingText: "\(session.instances.count) 台", palette: palette)
         if session.instances.isEmpty {
             OciCard(palette: palette) {
-                Text("暂无已纳管实例")
+                Text(L("暂无已纳管实例"))
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -362,14 +362,14 @@ struct NetworkVpsHubView: View {
                 let ipLabel = inst.publicIp.isEmpty ? "无公网 IP" : inst.publicIp
                 OciCard(palette: palette, padding: 13) {
                     HStack(spacing: 10) {
-                        Text(inst.regionFlag)
+                        Text(L(inst.regionFlag))
                             .font(.system(size: 18))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(inst.displayName)
+                            Text(L(inst.displayName))
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
-                            Text("\(ipLabel) · \(inst.regionCode)")
+                            Text(L("\(ipLabel) · \(inst.regionCode)"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
@@ -428,7 +428,7 @@ struct NetworkVpsHubView: View {
 
         OciCard(palette: palette) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("1. 优先主数据源策略")
+                Text(L("1. 优先主数据源策略"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
 
@@ -440,7 +440,7 @@ struct NetworkVpsHubView: View {
                             if opt.id == "ipapi_is" { selectedRepKeyTab = .ipapiIs }
                             if opt.id == "proxycheck" { selectedRepKeyTab = .proxyCheck }
                         } label: {
-                            Text(opt.label)
+                            Text(L(opt.label))
                                 .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                 .foregroundStyle(selected ? palette.accent : palette.textPrimary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -457,14 +457,14 @@ struct NetworkVpsHubView: View {
                     }
                 }
 
-                Text(activeModeDesc)
+                Text(L(activeModeDesc))
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Divider().overlay(palette.border)
 
-                Text("2. 切换服务配置 API Key（附官方获取入口）")
+                Text(L("2. 切换服务配置 API Key（附官方获取入口）"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
 
@@ -481,7 +481,7 @@ struct NetworkVpsHubView: View {
                                     Circle()
                                         .fill(selected ? palette.onAccent : (itemMeta.configured ? palette.success : palette.textTertiary))
                                         .frame(width: 6, height: 6)
-                                    Text(item.name)
+                                    Text(L(item.name))
                                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                 }
                                 .foregroundStyle(selected ? palette.onAccent : palette.textPrimary)
@@ -499,7 +499,7 @@ struct NetworkVpsHubView: View {
                 OciRecessedBox(palette: palette, padding: 11) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
-                            Text(activeTab.name)
+                            Text(L(activeTab.name))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             StatusPill(text: activeTab.role, tone: .neutral, palette: palette)
@@ -512,12 +512,12 @@ struct NetworkVpsHubView: View {
                             )
                         }
 
-                        Text(activeTab.summary)
+                        Text(L(activeTab.summary))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Text("额度：\(activeTab.quota) · \(activeTab.guide)")
+                        Text(L("额度：\(activeTab.quota) · \(activeTab.guide)"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -526,7 +526,7 @@ struct NetworkVpsHubView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.up.right.square")
                                     .font(.system(size: 11.5, weight: .semibold))
-                                Text(activeTab.signupLabel)
+                                Text(L(activeTab.signupLabel))
                                     .font(.system(size: 12, weight: .semibold))
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -549,9 +549,9 @@ struct NetworkVpsHubView: View {
                         HStack(spacing: 8) {
                             Group {
                                 if showRepKeyPlain {
-                                    TextField(placeholder, text: inputBind)
+                                    TextField(L(placeholder), text: inputBind)
                                 } else {
-                                    SecureField(placeholder, text: inputBind)
+                                    SecureField(L(placeholder), text: inputBind)
                                 }
                             }
                             .font(.system(size: 12.5, design: .monospaced))
@@ -576,7 +576,7 @@ struct NetworkVpsHubView: View {
                         .opacity(clearBind.wrappedValue ? 0.55 : 1)
 
                         if meta.source == "db" {
-                            Toggle("清空面板中已保存的 \(activeTab.name) Key", isOn: Binding(
+                            Toggle(L("清空面板中已保存的 \(activeTab.name) Key"), isOn: Binding(
                                 get: { clearBind.wrappedValue },
                                 set: { checked in
                                     clearBind.wrappedValue = checked
@@ -677,13 +677,13 @@ struct NetworkVpsHubView: View {
     private func metricCard(title: String, value: String, sub: String, tint: Color) -> some View {
         OciCard(palette: palette, padding: 11) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 17, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.textTertiary)
             }

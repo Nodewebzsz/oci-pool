@@ -3,18 +3,21 @@ import SwiftUI
 /// 03 · 系统监控（概览）：5 项真实 KPI、号池主账号画像、宿主机遥测、快捷运维动作、实时开机动态
 struct MonitorDashboardView: View {
     let session: AppSession
+    var appearance: AppearanceStore? = nil
     let palette: AppPalette
     let density: DensityMode
 
     var body: some View {
         ScrollView {
             VStack(spacing: density.sectionSpacing) {
-                // 顶栏（品牌 Logo + 概览 + 通知/头像）
-                HStack(spacing: 10) {
+                // 顶栏（品牌 Logo + 概览 + 语言/通知/头像）
+                HStack(spacing: 8) {
                     BrandMarkView(palette: palette, size: 28)
-                    Text("概览")
+                    Text(L("概览"))
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Text("OCI-POOL")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.onAccentSoft)
@@ -23,6 +26,30 @@ struct MonitorDashboardView: View {
                         .background(palette.accentSoft)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     Spacer()
+                    if let appearance {
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                appearance.toggleLocale()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "globe")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.accent)
+                                Text(appearance.locale.shortLabel)
+                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(palette.textPrimary)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .background(palette.card)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .accessibilityLabel(L("切换界面语言"))
+                    }
                     Button {
                         session.navigationPath.append(.messageCenter)
                     } label: {
@@ -35,7 +62,7 @@ struct MonitorDashboardView: View {
                                 .clipShape(Circle())
                                 .overlay(Circle().stroke(palette.border, lineWidth: 1))
                             if session.unreadMessageCount > 0 {
-                                Text(session.unreadMessageCount > 99 ? "99+" : "\(session.unreadMessageCount)")
+                                Text(L(session.unreadMessageCount > 99 ? "99+" : "\(session.unreadMessageCount)"))
                                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 4.5)
@@ -47,7 +74,7 @@ struct MonitorDashboardView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("站内消息中心")
+                    .accessibilityLabel(L("站内消息中心"))
 
                     Button {
                         session.selectedTab = .more
@@ -60,7 +87,7 @@ struct MonitorDashboardView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("更多与外观设置")
+                    .accessibilityLabel(L("更多与外观设置"))
                 }
 
                 // 态势标题区（按真实后端连通性与运行中任务数动态显示，不再写死“运行中”）
@@ -80,7 +107,7 @@ struct MonitorDashboardView: View {
                         return runningTaskCount > 0 ? .success : .neutral
                     }()
                     StatusPill(text: engineText, tone: engineTone, palette: palette, showDot: true)
-                    Text("集群运维态势")
+                    Text(L("集群运维态势"))
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                     HStack(spacing: 5) {
@@ -89,7 +116,7 @@ struct MonitorDashboardView: View {
                             .foregroundStyle(palette.teal)
                         let rttText = session.endpointLatencyMs > 0 ? "接口延迟 \(session.endpointLatencyMs)ms" : "实时同步中"
                         let schedText = runningTaskCount > 0 ? " · \(runningTaskCount) 项任务调度中" : " · 共 \(session.bootTasks.count) 组预开配置"
-                        Text("多租户网关\(session.endpointReachable || session.isDemoMode ? "正常" : "异常") · \(rttText)\(schedText)")
+                        Text(L("多租户网关\(session.endpointReachable || session.isDemoMode ? "正常" : "异常") · \(rttText)\(schedText)"))
                             .font(.system(size: 12.5))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -101,7 +128,7 @@ struct MonitorDashboardView: View {
                     OciCard(palette: palette, padding: 13) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("总 API 数")
+                                Text(L("总 API 数"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
@@ -112,7 +139,7 @@ struct MonitorDashboardView: View {
                                     .background(palette.accentSoft)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
-                            Text("\(session.dashboardStats.totalApiCalls)")
+                            Text(L("\(session.dashboardStats.totalApiCalls)"))
                                 .font(.system(size: 26, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                             let portraitTotal = session.tenantPortrait.activeCount + session.tenantPortrait.invalidCount
@@ -125,7 +152,7 @@ struct MonitorDashboardView: View {
                                 Circle()
                                     .fill(session.tenantPortrait.invalidCount > 0 ? palette.warning : palette.teal)
                                     .frame(width: 6, height: 6)
-                                Text(apiStatusText)
+                                Text(L(apiStatusText))
                                     .font(.system(size: 11))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
@@ -137,7 +164,7 @@ struct MonitorDashboardView: View {
                     OciCard(palette: palette, padding: 13) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("总 BOOT 实例数")
+                                Text(L("总 BOOT 实例数"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
@@ -150,22 +177,22 @@ struct MonitorDashboardView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("\(session.dashboardStats.totalBootInstances)")
+                                Text(L("\(session.dashboardStats.totalBootInstances)"))
                                     .font(.system(size: 26, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
-                                Text("台")
+                                Text(L("台"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                             }
                             let runningCount = session.instances.filter(\.isRunning).count
                             let stoppedCount = max(0, session.instances.count - runningCount)
                             HStack(spacing: 4) {
-                                Text("云实例 \(runningCount) 运行")
+                                Text(L("云实例 \(runningCount) 运行"))
                                     .foregroundStyle(palette.accent)
                                 if stoppedCount > 0 {
                                     Text("·")
                                         .foregroundStyle(palette.textTertiary)
-                                    Text("\(stoppedCount) 停")
+                                    Text(L("\(stoppedCount) 停"))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                             }
@@ -193,7 +220,7 @@ struct MonitorDashboardView: View {
                                 .frame(width: 26, height: 26)
                                 .background(palette.accentSoft)
                                 .clipShape(Circle())
-                            Text("号池主账号画像")
+                            Text(L("号池主账号画像"))
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -230,7 +257,7 @@ struct MonitorDashboardView: View {
                 OciCard(palette: palette, padding: density.cardPadding) {
                     VStack(spacing: 12) {
                         HStack {
-                            Label("宿主机实时遥测", systemImage: "cpu")
+                            Label(L("宿主机实时遥测"), systemImage: "cpu")
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -262,15 +289,15 @@ struct MonitorDashboardView: View {
                         OciRecessedBox(palette: palette, padding: 11) {
                             VStack(spacing: 6) {
                                 HStack {
-                                    Label("实时网络吞吐", systemImage: "arrow.up.arrow.down")
+                                    Label(L("实时网络吞吐"), systemImage: "arrow.up.arrow.down")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                     Spacer()
                                     HStack(spacing: 6) {
-                                        Text("↑ \(session.systemMetrics.uploadSpeedText)")
+                                        Text(L("↑ \(session.systemMetrics.uploadSpeedText)"))
                                             .foregroundStyle(palette.accent)
                                         Text("·").foregroundStyle(palette.textTertiary)
-                                        Text("↓ \(session.systemMetrics.downloadSpeedText)")
+                                        Text(L("↓ \(session.systemMetrics.downloadSpeedText)"))
                                             .foregroundStyle(palette.teal)
                                     }
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -323,7 +350,7 @@ struct MonitorDashboardView: View {
                 OciCard(palette: palette, padding: density.cardPadding) {
                     VStack(spacing: 10) {
                         HStack {
-                            Label("最新开机与捕获动态", systemImage: "terminal")
+                            Label(L("最新开机与捕获动态"), systemImage: "terminal")
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -331,7 +358,7 @@ struct MonitorDashboardView: View {
                                 session.navigationPath.append(.liveBootLogs)
                             } label: {
                                 HStack(spacing: 2) {
-                                    Text("全部日志")
+                                    Text(L("全部日志"))
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 11, weight: .semibold))
                                 }
@@ -351,16 +378,16 @@ struct MonitorDashboardView: View {
                                             palette: palette,
                                             mono: true
                                         )
-                                        Text(entry.source)
+                                        Text(L(entry.source))
                                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                             .lineLimit(1)
                                         Spacer()
-                                        Text(entry.timestamp)
+                                        Text(L(entry.timestamp))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.textTertiary)
                                     }
-                                    Text(entry.message)
+                                    Text(L(entry.message))
                                         .font(.system(size: 12))
                                         .foregroundStyle(palette.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -397,17 +424,17 @@ struct MonitorDashboardView: View {
     private func kpiSmallCard(title: String, value: String, footText: String, tone: PillTone) -> some View {
         OciCard(palette: palette, padding: 11) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 19, weight: .bold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Text(footText)
+                Text(L(footText))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(tone == .success ? palette.onSuccessSoft : palette.textSecondary)
                     .padding(.horizontal, 6)
@@ -424,14 +451,14 @@ struct MonitorDashboardView: View {
     private func portraitTile(title: String, value: String, detail: String) -> some View {
         OciRecessedBox(palette: palette, padding: 11) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 18, weight: .bold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
-                Text(detail)
+                Text(L(detail))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)
@@ -443,14 +470,14 @@ struct MonitorDashboardView: View {
     private func metricRow(title: String, percentText: String, detail: String, ratio: Double, tint: Color) -> some View {
         VStack(spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
                 Spacer()
-                Text(percentText)
+                Text(L(percentText))
                     .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
-                Text(detail)
+                Text(L(detail))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)
@@ -465,7 +492,7 @@ struct MonitorDashboardView: View {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(primary ? palette.onAccent : tint)
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(primary ? palette.onAccent : palette.textPrimary)
                     .lineLimit(1)

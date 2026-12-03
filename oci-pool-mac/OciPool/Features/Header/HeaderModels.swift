@@ -46,19 +46,36 @@ struct VersionCheckInfo: Equatable {
     var needUpdate: Bool = false
     var latestVersion: String = ""
     var currentVersion: String = ""
+    var serverVersion: String = ""
     /// GitHub asset browser_download_url for the .dmg
     var dmgURL: String = ""
     var dmgFileName: String = ""
 
+    /// 当前版本来自本机；只有已发布的 DMG 才能用于客户端更新。
+    static func clientCheck(appVersion: String, serverVersion: String = "", releaseVersion: String = "", dmgURL: String = "") -> VersionCheckInfo {
+        let current = display(appVersion)
+        let asset = URL(string: dmgURL)
+        let hasDMG = asset?.scheme == "https" && asset?.pathExtension.lowercased() == "dmg"
+        let latest = hasDMG ? display(releaseVersion) : ""
+        return VersionCheckInfo(
+            needUpdate: !current.isEmpty && !latest.isEmpty && current.compare(latest, options: .numeric) == .orderedAscending,
+            latestVersion: latest,
+            currentVersion: current,
+            serverVersion: display(serverVersion),
+            dmgURL: hasDMG ? dmgURL : "",
+            dmgFileName: hasDMG ? (asset?.lastPathComponent ?? "") : ""
+        )
+    }
+
     /// Strip `v-` / `v` for UI (1.0.0, not v-1.0.0).
     var currentDisplay: String {
         let d = Self.display(currentVersion)
-        return d.isEmpty ? "1.0.0" : d
+        return d.isEmpty ? "—" : d
     }
 
     var latestDisplay: String {
         let d = Self.display(latestVersion)
-        return d.isEmpty ? currentDisplay : d
+        return d.isEmpty ? "—" : d
     }
 
     static func display(_ version: String) -> String {

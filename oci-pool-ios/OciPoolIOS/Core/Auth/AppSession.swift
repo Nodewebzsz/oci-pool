@@ -278,7 +278,7 @@ final class AppSession {
         endpointStatusNote = "演示预览"
         loadDemoCatalog()
         authStage = .authenticated
-        toast.show("已进入演示预览模式（\(DemoDataCatalog.appVersion)）")
+        toast.show("已进入演示预览模式（\(AppVersion.current)）")
     }
 
     func signOut() async {
@@ -1150,6 +1150,12 @@ final class AppSession {
             }
             if arg.hasPrefix("--mode="), let mode = AppAppearanceMode(rawValue: String(arg.dropFirst(7))) {
                 appearance.mode = mode
+            }
+            if arg.hasPrefix("--lang="), let loc = AppLocale(flexibleRaw: String(arg.dropFirst(7))) {
+                appearance.locale = loc
+            }
+            if arg.hasPrefix("--locale="), let loc = AppLocale(flexibleRaw: String(arg.dropFirst(9))) {
+                appearance.locale = loc
             }
             if arg.hasPrefix("--server=") {
                 selectRemoteServer(String(arg.dropFirst(9)))

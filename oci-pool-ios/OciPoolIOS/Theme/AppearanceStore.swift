@@ -299,6 +299,12 @@ final class AppearanceStore {
     var density: DensityMode {
         didSet { persist() }
     }
+    var locale: AppLocale {
+        didSet {
+            persist()
+            AppI18n.shared.setLocale(locale, defaults: nil)
+        }
+    }
     private(set) var accentByDesign: [String: String]
 
     init(defaults: UserDefaults = .standard) {
@@ -307,13 +313,21 @@ final class AppearanceStore {
         let savedAccentRaw = defaults.string(forKey: "appAccent") ?? savedMap[savedDesign.rawValue] ?? savedDesign.defaultAccent.rawValue
         let savedModeRaw = defaults.string(forKey: "appAppearance") ?? savedDesign.defaultMode.rawValue
         let savedDensityRaw = defaults.string(forKey: "appDensity") ?? DensityMode.comfortable.rawValue
+        let savedLocale = defaults.string(forKey: AppI18n.localeKey).flatMap(AppLocale.init(flexibleRaw:)) ?? .zhCN
 
         self.defaults = defaults
         self.design = savedDesign
         self.mode = AppAppearanceMode(rawValue: savedModeRaw) ?? savedDesign.defaultMode
         self.accent = AccentPreset(rawValue: savedAccentRaw) ?? savedDesign.defaultAccent
         self.density = DensityMode(rawValue: savedDensityRaw) ?? .comfortable
+        self.locale = savedLocale
         self.accentByDesign = savedMap
+        AppI18n.shared.setLocale(savedLocale, defaults: nil)
+    }
+
+    /// 切换界面语言（简体中文 ↔ English）并自动持久化
+    func toggleLocale() {
+        locale = (locale == .enUS ? .zhCN : .enUS)
     }
 
     /// 切换设计风格，自动恢复该风格上次选用的强调色并同步默认明暗建议
@@ -347,6 +361,7 @@ final class AppearanceStore {
         defaults.set(mode.rawValue, forKey: "appAppearance")
         defaults.set(accent.rawValue, forKey: "appAccent")
         defaults.set(density.rawValue, forKey: "appDensity")
+        defaults.set(locale.rawValue, forKey: AppI18n.localeKey)
         defaults.set(accentByDesign, forKey: "appAccentByDesign")
     }
 }

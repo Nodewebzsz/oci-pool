@@ -58,7 +58,7 @@ struct TenantsListView: View {
                 // 单行紧凑顶栏
                 HStack(spacing: 7) {
                     BrandMarkView(palette: palette, size: 26)
-                    Text("租户管理")
+                    Text(L("租户管理"))
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                     StatusPill(text: "\(session.tenants.count)", tone: .neutral, palette: palette, mono: true)
@@ -75,7 +75,7 @@ struct TenantsListView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("切换脱敏")
+                    .accessibilityLabel(L("切换脱敏"))
 
                     Button {
                         session.runTenantHealthCheck()
@@ -88,7 +88,7 @@ struct TenantsListView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("批量健康检测")
+                    .accessibilityLabel(L("批量健康检测"))
 
                     Button {
                         showImportSheet = true
@@ -96,7 +96,7 @@ struct TenantsListView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("API 导入")
+                            Text(L("API 导入"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundStyle(palette.onAccent)
@@ -114,7 +114,7 @@ struct TenantsListView: View {
                 let ratePercent = totalTenantsCount > 0 ? Int(Double(activeTenantsCount) / Double(totalTenantsCount) * 100) : 100
                 HStack(spacing: 6) {
                     Circle().fill(palette.teal).frame(width: 7, height: 7)
-                    Text("\(activeTenantsCount)/\(totalTenantsCount) 个租户就绪 · 跨区 API 正常 · 探活率 \(ratePercent)%")
+                    Text(L("\(activeTenantsCount)/\(totalTenantsCount) 个租户就绪 · 跨区 API 正常 · 探活率 \(ratePercent)%"))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
@@ -138,7 +138,7 @@ struct TenantsListView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14))
                         .foregroundStyle(palette.textTertiary)
-                    TextField("搜索租户别名 / 邮箱 / 区域 / OCID...", text: $searchText)
+                    TextField(L("搜索租户别名 / 邮箱 / 区域 / OCID..."), text: $searchText)
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.textPrimary)
                         .textInputAutocapitalization(.never)
@@ -166,7 +166,7 @@ struct TenantsListView: View {
                                     } else if tab == .alerted && !active {
                                         Image(systemName: "bell").font(.system(size: 10.5))
                                     }
-                                    Text(tabTitle(tab))
+                                    Text(L(tabTitle(tab)))
                                         .font(.system(size: 12, weight: active ? .semibold : .medium))
                                         .lineLimit(1)
                                 }
@@ -193,7 +193,7 @@ struct TenantsListView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(palette.warning)
                             .padding(.top, 1)
-                        Text("提示：支持极速开机预设、区域订阅扩展、安全规则放行、IAM 密钥治理与验证码安全导出；点击「···」可改名、同步实例或移除租户。")
+                        Text(L("提示：支持极速开机预设、区域订阅扩展、安全规则放行、IAM 密钥治理与验证码安全导出；点击「···」可改名、同步实例或移除租户。"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -273,7 +273,7 @@ struct TenantsListView: View {
             VStack(alignment: .leading, spacing: 10) {
                 // Row 1: 国旗 + 租户名 + 主区域标记 + 状态/延迟胶囊
                 HStack(alignment: .top, spacing: 10) {
-                    Text(tenant.regionFlag)
+                    Text(L(tenant.regionFlag))
                         .font(.system(size: 20))
                         .frame(width: 38, height: 38)
                         .background(palette.tile)
@@ -281,7 +281,7 @@ struct TenantsListView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(displayName)
+                            Text(L(displayName))
                                 .font(.system(size: 15.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -303,10 +303,10 @@ struct TenantsListView: View {
                         }
 
                         HStack(spacing: 5) {
-                            Text(displayEmail)
+                            Text(L(displayEmail))
                                 .lineLimit(1)
                             Text("·").foregroundStyle(palette.borderStrong)
-                            Text(tenant.regionCode)
+                            Text(L(tenant.regionCode))
                                 .fontWeight(.medium)
                                 .foregroundStyle(tenant.isActive ? palette.textPrimary : palette.danger)
                                 .lineLimit(1)
@@ -338,14 +338,14 @@ struct TenantsListView: View {
                 if tenant.isActive {
                     OciRecessedBox(palette: palette, padding: 9) {
                         HStack(spacing: 6) {
-                            Text(tenant.instanceSummary)
+                            Text(L(tenant.instanceSummary))
                                 .fontWeight(.semibold)
                                 .foregroundStyle(palette.textPrimary)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("ARM \(tenant.armOcpuUsed)/\(tenant.armOcpuLimit)C")
+                            Text(L("ARM \(tenant.armOcpuUsed)/\(tenant.armOcpuLimit)C"))
                                 .foregroundStyle(palette.accent)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("卷 \(tenant.bootVolumeUsedGB)/\(tenant.bootVolumeLimitGB)G")
+                            Text(L("卷 \(tenant.bootVolumeUsedGB)/\(tenant.bootVolumeLimitGB)G"))
                                 .foregroundStyle(palette.textSecondary)
                             Spacer()
                             Text(String(format: "$%.2f", tenant.estimatedMonthlyUSD))
@@ -366,7 +366,7 @@ struct TenantsListView: View {
                                 Button {
                                     quickBootTenant = tenant
                                 } label: {
-                                    Label("极速开机", systemImage: "bolt.fill")
+                                    Label(L("极速开机"), systemImage: "bolt.fill")
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.accent)
                                         .padding(.horizontal, 9)
@@ -400,7 +400,7 @@ struct TenantsListView: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("更多租户维护操作")
+                                .accessibilityLabel(L("更多租户维护操作"))
                             }
                         }
 
@@ -408,7 +408,7 @@ struct TenantsListView: View {
                             session.navigationPath.append(.tenantQuota(tenant, .quota))
                         } label: {
                             HStack(spacing: 2) {
-                                Text("详情")
+                                Text(L("详情"))
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10.5, weight: .bold))
                             }
@@ -420,11 +420,11 @@ struct TenantsListView: View {
                     }
                 } else {
                     HStack {
-                        Label(tenant.errorMessage ?? "API 私钥失效或租户已停用", systemImage: "key")
+                        Label(L(tenant.errorMessage ?? "API 私钥失效或租户已停用"), systemImage: "key")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(palette.danger)
                         Spacer()
-                        Button("重新授权") {
+                        Button(L("重新授权")) {
                             reauthTenant = tenant
                         }
                         .font(.system(size: 11.5, weight: .semibold))
@@ -448,7 +448,7 @@ struct TenantsListView: View {
 
     private func footerJumpChip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(palette.textPrimary)
                 .padding(.horizontal, 8.5)

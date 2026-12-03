@@ -118,7 +118,7 @@ struct TenantApiImportSheet: View {
                                 .frame(width: 24, height: 24)
                                 .background(palette.accent)
                                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            Text("API 配置快速导入")
+                            Text(L("API 配置快速导入"))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             if parsedCount > 0 {
@@ -133,7 +133,7 @@ struct TenantApiImportSheet: View {
                                     session.toast.show("剪贴板暂无文本内容", isError: true)
                                 }
                             } label: {
-                                Label("粘贴读取", systemImage: "doc.on.clipboard")
+                                Label(L("粘贴读取"), systemImage: "doc.on.clipboard")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(palette.accent)
                                     .padding(.horizontal, 10)
@@ -167,7 +167,7 @@ struct TenantApiImportSheet: View {
                             }
                         }
 
-                        Text("粘贴 Oracle Cloud Console 配置文件（可同时包含 PEM 私钥块），系统将自动解析并填充下方全部字段。")
+                        Text(L("粘贴 Oracle Cloud Console 配置文件（可同时包含 PEM 私钥块），系统将自动解析并填充下方全部字段。"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -182,7 +182,7 @@ struct TenantApiImportSheet: View {
                             fieldRow(title: "自定义名称", placeholder: "如 sg-singapore-main", text: $customName)
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text("主区域 (Region)")
+                                Text(L("主区域 (Region)"))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 OciSelectField(
@@ -214,7 +214,7 @@ struct TenantApiImportSheet: View {
                                     Button {
                                         showPemFilePicker = true
                                     } label: {
-                                        Label("选 .pem 文件", systemImage: "folder")
+                                        Label(L("选 .pem 文件"), systemImage: "folder")
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundStyle(palette.teal)
                                     }
@@ -261,7 +261,7 @@ struct TenantApiImportSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(prefillTenantName.isEmpty ? "API 导入租户" : "重新授权 · \(prefillTenantName)")
+            .navigationTitle(L(prefillTenantName.isEmpty ? "API 导入租户" : "重新授权 · \(prefillTenantName)"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if !prefillTenantName.isEmpty && customName.isEmpty {
@@ -294,7 +294,7 @@ struct TenantApiImportSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -322,10 +322,10 @@ struct TenantApiImportSheet: View {
 
     private func fieldRow(title: String, placeholder: String, text: Binding<String>, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)
-            TextField(placeholder, text: text)
+            TextField(L(placeholder), text: text)
                 .font(mono ? .system(size: 12.5, design: .monospaced) : .system(size: 13))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

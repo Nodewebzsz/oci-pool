@@ -1839,8 +1839,8 @@ struct ApiTokenSysLogsBackendService {
         let raw = try await client.getJSON(baseURL, path: "/api/version/check")
         let obj = JSONParse.object(raw) ?? [:]
         return VersionCheckResult(
-            currentVersion: JSONParse.nonEmptyString(obj["currentVersion"]) ?? DemoDataCatalog.appVersion,
-            latestVersion: JSONParse.nonEmptyString(obj["latestVersion"]) ?? DemoDataCatalog.appVersion,
+            currentVersion: JSONParse.nonEmptyString(obj["currentVersion"]) ?? "",
+            latestVersion: JSONParse.nonEmptyString(obj["latestVersion"]) ?? "",
             deployType: JSONParse.nonEmptyString(obj["deployType"]) ?? "jar",
             needUpdate: JSONParse.bool(obj["needUpdate"])
         )

@@ -506,11 +506,7 @@ struct SidebarView: View {
     }
 
     private var displayVersion: String {
-        if !header.version.currentVersion.isEmpty {
-            return header.version.currentVersion.replacingOccurrences(of: "^[vV]-?", with: "", options: .regularExpression)
-        }
-        let s = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        return s?.replacingOccurrences(of: "^[vV]-?", with: "", options: .regularExpression) ?? "1.1.21"
+        VersionCheckInfo.display(HeaderViewModel.appMarketingVersion)
     }
 
     // Web sidebar 各分部图标色:服务=accent 代理=cyan 资源=violet 系统=orange 工具=info 开发=violet

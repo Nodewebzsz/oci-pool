@@ -25,11 +25,11 @@ struct ProxyEditorSheet: View {
                 VStack(spacing: 14) {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 11) {
-                            TextField("自定义备注名（如 JP-SOCKS5）", text: $customName)
+                            TextField(L("自定义备注名（如 JP-SOCKS5）"), text: $customName)
                                 .textFieldStyle(.roundedBorder)
 
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("代理协议")
+                                Text(L("代理协议"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 OciSegmentedControl(
@@ -41,26 +41,26 @@ struct ProxyEditorSheet: View {
                             }
 
                             HStack(spacing: 8) {
-                                TextField("主机 IP / 域名", text: $proxyHost)
+                                TextField(L("主机 IP / 域名"), text: $proxyHost)
                                     .textFieldStyle(.roundedBorder)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                TextField("端口", text: $proxyPort)
+                                TextField(L("端口"), text: $proxyPort)
                                     .textFieldStyle(.roundedBorder)
                                     .keyboardType(.numberPad)
                                     .frame(width: 88)
                             }
 
                             HStack(spacing: 8) {
-                                TextField("用户名（可选）", text: $proxyUsername)
+                                TextField(L("用户名（可选）"), text: $proxyUsername)
                                     .textFieldStyle(.roundedBorder)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                SecureField("密码（可选）", text: $proxyPassword)
+                                SecureField(L("密码（可选）"), text: $proxyPassword)
                                     .textFieldStyle(.roundedBorder)
                             }
 
-                            Toggle("强制代理（不通时拒绝直连防封）", isOn: $forceProxy)
+                            Toggle(L("强制代理（不通时拒绝直连防封）"), isOn: $forceProxy)
                                 .font(.system(size: 13, weight: .medium))
                                 .tint(palette.teal)
                         }
@@ -104,7 +104,7 @@ struct ProxyEditorSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(editingNode == nil ? "新增代理节点" : "编辑代理节点")
+            .navigationTitle(L(editingNode == nil ? "新增代理节点" : "编辑代理节点"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if let node = editingNode {
@@ -119,7 +119,7 @@ struct ProxyEditorSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -150,7 +150,7 @@ struct CloudflareRecordSheet: View {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("记录类型")
+                            Text(L("记录类型"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             OciSelectField(
@@ -167,18 +167,18 @@ struct CloudflareRecordSheet: View {
                                 onSelect: { type = $0 }
                             )
                         }
-                        TextField("记录名（如 @ / www / api）", text: $name)
+                        TextField(L("记录名（如 @ / www / api）"), text: $name)
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        TextField("记录值（IP 地址或目标域名）", text: $content)
+                        TextField(L("记录值（IP 地址或目标域名）"), text: $content)
                             .font(.system(size: 13, design: .monospaced))
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
 
                         if !isEdgeOne && ["A", "AAAA", "CNAME"].contains(type) {
-                            Toggle("开启 Cloudflare 代理 (小云朵)", isOn: $proxied)
+                            Toggle(L("开启 Cloudflare 代理 (小云朵)"), isOn: $proxied)
                                 .font(.system(size: 13, weight: .medium))
                                 .tint(palette.warning)
                         }
@@ -252,7 +252,7 @@ struct CloudflareRecordSheet: View {
                         HStack(spacing: 6) {
                             if isDeleting { ProgressView().tint(palette.danger) }
                             Image(systemName: "trash")
-                            Text("删除此解析记录")
+                            Text(L("删除此解析记录"))
                                 .font(.system(size: 13.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.danger)
@@ -269,7 +269,7 @@ struct CloudflareRecordSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(isEditing ? "编辑 DNS 记录" : "新增 \(isEdgeOne ? "EdgeOne" : "Cloudflare") 记录")
+            .navigationTitle(L(isEditing ? "编辑 DNS 记录" : "新增 \(isEdgeOne ? "EdgeOne" : "Cloudflare") 记录"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if let rec = editingRecord {
@@ -286,7 +286,7 @@ struct CloudflareRecordSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -310,11 +310,11 @@ struct MfaAddKeySheet: View {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
                         HStack {
-                            Text("支持粘贴 otpauth:// 链接自动解析")
+                            Text(L("支持粘贴 otpauth:// 链接自动解析"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                             Spacer()
-                            Button("剪贴板解析") {
+                            Button(L("剪贴板解析")) {
                                 if let text = UIPasteboard.general.string {
                                     parseOtpAuth(text)
                                 }
@@ -323,11 +323,11 @@ struct MfaAddKeySheet: View {
                             .foregroundStyle(palette.accent)
                             .buttonStyle(.plain)
                         }
-                        TextField("密钥备注名（如 Oracle 主控）", text: $keyName)
+                        TextField(L("密钥备注名（如 Oracle 主控）"), text: $keyName)
                             .textFieldStyle(.roundedBorder)
-                        TextField("签发方 (Issuer)", text: $issuer)
+                        TextField(L("签发方 (Issuer)"), text: $issuer)
                             .textFieldStyle(.roundedBorder)
-                        TextField("Base32 密钥 (Secret)", text: $secretKey)
+                        TextField(L("Base32 密钥 (Secret)"), text: $secretKey)
                             .font(.system(size: 13, design: .monospaced))
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.characters)
@@ -366,11 +366,11 @@ struct MfaAddKeySheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("新增 MFA 密钥")
+            .navigationTitle(L("新增 MFA 密钥"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -410,9 +410,9 @@ struct MemoCreateSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(spacing: 10) {
-                        TextField("笔记标题", text: $title)
+                        TextField(L("笔记标题"), text: $title)
                             .textFieldStyle(.roundedBorder)
-                        TextField("简要摘要（可选）", text: $summary)
+                        TextField(L("简要摘要（可选）"), text: $summary)
                             .textFieldStyle(.roundedBorder)
                         TextEditor(text: $content)
                             .font(.system(size: 13))
@@ -452,11 +452,11 @@ struct MemoCreateSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("新建运维备忘录")
+            .navigationTitle(L("新建运维备忘录"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -511,28 +511,28 @@ struct CarrierVpsEditorSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
-                        Toggle("启用 \(initialNode.title) 探测节点", isOn: $enabled)
+                        Toggle(L("启用 \(initialNode.title) 探测节点"), isOn: $enabled)
                             .font(.system(size: 13.5, weight: .semibold))
                             .tint(palette.accent)
 
-                        TextField("服务器 IP 或域名", text: $serverIp)
+                        TextField(L("服务器 IP 或域名"), text: $serverIp)
                             .font(.system(size: 13, design: .monospaced))
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
 
                         HStack(spacing: 8) {
-                            TextField("SSH 用户名", text: $username)
+                            TextField(L("SSH 用户名"), text: $username)
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                            TextField("端口", text: $sshPort)
+                            TextField(L("端口"), text: $sshPort)
                                 .textFieldStyle(.roundedBorder)
                                 .keyboardType(.numberPad)
                                 .frame(width: 84)
                         }
 
-                        SecureField("SSH 密码", text: $password)
+                        SecureField(L("SSH 密码"), text: $password)
                             .textFieldStyle(.roundedBorder)
                     }
                 }
@@ -557,7 +557,7 @@ struct CarrierVpsEditorSheet: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isTesting { ProgressView().controlSize(.small) }
-                            Text(isTesting ? "测试中…" : "测试 SSH 连接")
+                            Text(L(isTesting ? "测试中…" : "测试 SSH 连接"))
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -594,11 +594,11 @@ struct CarrierVpsEditorSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("配置 \(initialNode.title)")
+            .navigationTitle(L("配置 \(initialNode.title)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -669,7 +669,7 @@ struct NotifyChannelConfigSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
-                        Toggle("启用 \(channelName)", isOn: $enabled)
+                        Toggle(L("启用 \(channelName)"), isOn: $enabled)
                             .font(.system(size: 13.5, weight: .semibold))
                             .tint(palette.success)
 
@@ -678,9 +678,9 @@ struct NotifyChannelConfigSheet: View {
                             HStack(spacing: 8) {
                                 Group {
                                     if showSecretText {
-                                        TextField("Bot Token (如 123456:ABC...)", text: $botToken)
+                                        TextField(L("Bot Token (如 123456:ABC...)"), text: $botToken)
                                     } else {
-                                        SecureField("Bot Token (如 123456:ABC...)", text: $botToken)
+                                        SecureField(L("Bot Token (如 123456:ABC...)"), text: $botToken)
                                     }
                                 }
                                 .font(.system(size: 13, design: .monospaced))
@@ -695,18 +695,18 @@ struct NotifyChannelConfigSheet: View {
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(showSecretText ? "隐藏 Token" : "显示 Token")
+                                .accessibilityLabel(L(showSecretText ? "隐藏 Token" : "显示 Token"))
                             }
-                            TextField("Chat ID（用户或群组数字 ID）", text: $chatId)
+                            TextField(L("Chat ID（用户或群组数字 ID）"), text: $chatId)
                                 .font(.system(size: 13, design: .monospaced))
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                            TextField("会话备注名（可选）", text: $chatName)
+                            TextField(L("会话备注名（可选）"), text: $chatName)
                                 .textFieldStyle(.roundedBorder)
 
                         case "bark":
-                            TextField("Bark 服务地址（默认 https://api.day.app）", text: $barkUrl)
+                            TextField(L("Bark 服务地址（默认 https://api.day.app）"), text: $barkUrl)
                                 .font(.system(size: 13, design: .monospaced))
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
@@ -716,12 +716,12 @@ struct NotifyChannelConfigSheet: View {
                                 .textFieldStyle(.roundedBorder)
 
                         default: // dingtalk / feishu
-                            TextField("机器人 Webhook URL", text: $webhook)
+                            TextField(L("机器人 Webhook URL"), text: $webhook)
                                 .font(.system(size: 13, design: .monospaced))
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                            SecureField("加签密钥 Secret（可选）", text: $secret)
+                            SecureField(L("加签密钥 Secret（可选）"), text: $secret)
                                 .font(.system(size: 13, design: .monospaced))
                                 .textFieldStyle(.roundedBorder)
                         }
@@ -731,7 +731,7 @@ struct NotifyChannelConfigSheet: View {
                 if isHydrating {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("正在同步服务端当前 \(channelName) 配置…")
+                        Text(L("正在同步服务端当前 \(channelName) 配置…"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -742,11 +742,11 @@ struct NotifyChannelConfigSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(palette.danger)
-                            Text("配置拉取失败（已阻止保存以防空值覆盖）：\(err)")
+                            Text(L("配置拉取失败（已阻止保存以防空值覆盖）：\(err)"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.danger)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("重试") {
+                            Button(L("重试")) {
                                 Task { await hydrateFromServer() }
                             }
                             .font(.system(size: 12, weight: .semibold))
@@ -776,7 +776,7 @@ struct NotifyChannelConfigSheet: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isTesting { ProgressView().controlSize(.small) }
-                            Text(isTesting ? "发送中…" : "测试推送")
+                            Text(L(isTesting ? "发送中…" : "测试推送"))
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -815,11 +815,11 @@ struct NotifyChannelConfigSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("配置 \(channelName)")
+            .navigationTitle(L("配置 \(channelName)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
             .task {
@@ -896,20 +896,20 @@ struct BlockVolumeEditSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 12) {
-                        TextField("卷显示名称", text: $displayName)
+                        TextField(L("卷显示名称"), text: $displayName)
                             .textFieldStyle(.roundedBorder)
 
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("卷容量（\(volume.kindLabel)）")
+                                Text(L("卷容量（\(volume.kindLabel)）"))
                                     .font(.system(size: 13.5, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text("当前 \(Int(minSizeGB)) GB · 仅支持在线扩容")
+                                Text(L("当前 \(Int(minSizeGB)) GB · 仅支持在线扩容"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(palette.textSecondary)
                             }
                             Spacer()
-                            Text("\(Int(sizeGB)) GB")
+                            Text(L("\(Int(sizeGB)) GB"))
                                 .font(.system(size: 15, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.accent)
                         }
@@ -917,7 +917,7 @@ struct BlockVolumeEditSheet: View {
                             .tint(palette.accent)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("VPU 性能档位")
+                            Text(L("VPU 性能档位"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             OciSelectField(
@@ -970,11 +970,11 @@ struct BlockVolumeEditSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("扩容与 VPU 调优")
+            .navigationTitle(L("扩容与 VPU 调优"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -999,15 +999,15 @@ struct BlockVolumeBackupSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
-                        Text("目标卷：\(volume.name) (\(volume.sizeGB) GB)")
+                        Text(L("目标卷：\(volume.name) (\(volume.sizeGB) GB)"))
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
 
-                        TextField("快照备份名称（可选，留空自动命名）", text: $backupName)
+                        TextField(L("快照备份名称（可选，留空自动命名）"), text: $backupName)
                             .textFieldStyle(.roundedBorder)
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("备份类型")
+                            Text(L("备份类型"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             OciSelectField(
@@ -1055,11 +1055,11 @@ struct BlockVolumeBackupSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("创建卷快照备份")
+            .navigationTitle(L("创建卷快照备份"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

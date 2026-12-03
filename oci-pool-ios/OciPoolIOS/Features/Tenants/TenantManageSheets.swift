@@ -56,16 +56,16 @@ struct TenantRenameSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("租户显示别名")
+                        Text(L("租户显示别名"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.textSecondary)
-                        TextField("输入易辨识的租户备注名称", text: $aliasDraft)
+                        TextField(L("输入易辨识的租户备注名称"), text: $aliasDraft)
                             .font(.system(size: 14, weight: .medium))
                             .padding(11)
                             .background(palette.recessed)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border, lineWidth: 1))
-                        Text("仅修改 OCI-Pool 面板中的租户备注名，不影响 OCI 云端 Tenancy 名称。")
+                        Text(L("仅修改 OCI-Pool 面板中的租户备注名，不影响 OCI 云端 Tenancy 名称。"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -78,11 +78,11 @@ struct TenantRenameSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("修改租户别名")
+            .navigationTitle(L("修改租户别名"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L("取消")) { dismiss() }
                 }
             }
         }
@@ -144,10 +144,10 @@ struct TenantExportVerificationSheet: View {
                                 .font(.system(size: 16))
                                 .foregroundStyle(palette.accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("安全导出：\(tenant.name)")
+                                Text(L("安全导出：\(tenant.name)"))
                                     .font(.system(size: 14.5, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text("包含 OCI Config 与私钥凭据，导出前需通过管理员通道二次验证。")
+                                Text(L("包含 OCI Config 与私钥凭据，导出前需通过管理员通道二次验证。"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -158,7 +158,7 @@ struct TenantExportVerificationSheet: View {
                         } label: {
                             HStack(spacing: 6) {
                                 if isSendingCode { ProgressView().controlSize(.small) }
-                                Text(codeSent ? "重新发送导出验证码" : "发送导出验证码")
+                                Text(L(codeSent ? "重新发送导出验证码" : "发送导出验证码"))
                                     .font(.system(size: 13, weight: .semibold))
                             }
                             .foregroundStyle(palette.accent)
@@ -170,7 +170,7 @@ struct TenantExportVerificationSheet: View {
                         .disabled(isSendingCode)
                         .buttonStyle(.plain)
 
-                        TextField("输入 6 位安全导出验证码", text: $verifyCode)
+                        TextField(L("输入 6 位安全导出验证码"), text: $verifyCode)
                             .font(.system(size: 15, weight: .semibold, design: .monospaced))
                             .keyboardType(.numberPad)
                             .padding(11)
@@ -194,11 +194,11 @@ struct TenantExportVerificationSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("验证码安全导出")
+            .navigationTitle(L("验证码安全导出"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") {
+                    Button(L("关闭")) {
                         cleanupTempFile()
                         dismiss()
                     }
@@ -301,16 +301,16 @@ struct TenantDeleteConfirmSheet: View {
             VStack(spacing: 14) {
                 OciCard(palette: palette, borderColor: palette.dangerBorder) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("高危操作：从号池移除租户", systemImage: "exclamationmark.triangle.fill")
+                        Label(L("高危操作：从号池移除租户"), systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(palette.danger)
-                        Text("将从 OCI-Pool 删除租户「\(tenant.name)」的 API 配置与关联定时抢机任务（不会销毁 OCI 云端已运行实例）。")
+                        Text(L("将从 OCI-Pool 删除租户「\(tenant.name)」的 API 配置与关联定时抢机任务（不会销毁 OCI 云端已运行实例）。"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
-                        Text("请输入租户全称「\(tenant.name)」以确认删除：")
+                        Text(L("请输入租户全称「\(tenant.name)」以确认删除："))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
-                        TextField(tenant.name, text: $confirmInput)
+                        TextField(L(tenant.name), text: $confirmInput)
                             .font(.system(size: 13.5, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -326,7 +326,7 @@ struct TenantDeleteConfirmSheet: View {
                 } label: {
                     HStack(spacing: 6) {
                         if isDeleting { ProgressView().tint(.white).scaleEffect(0.85) }
-                        Text("确认永久移除此租户")
+                        Text(L("确认永久移除此租户"))
                             .font(.system(size: 13.5, weight: .bold))
                     }
                     .foregroundStyle(.white)
@@ -342,11 +342,11 @@ struct TenantDeleteConfirmSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("删除租户确认")
+            .navigationTitle(L("删除租户确认"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L("取消")) { dismiss() }
                         .font(.system(size: 13.5, weight: .medium))
                 }
             }

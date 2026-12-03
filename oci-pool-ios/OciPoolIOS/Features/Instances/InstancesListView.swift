@@ -52,7 +52,7 @@ struct InstancesListView: View {
                 // 单行紧凑顶栏
                 HStack(spacing: 8) {
                     BrandMarkView(palette: palette, size: 26)
-                    Text("实例")
+                    Text(L("实例"))
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                     StatusPill(text: "共 \(session.instances.count) 台", tone: .neutral, palette: palette)
@@ -69,7 +69,7 @@ struct InstancesListView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("切换隐私脱敏")
+                    .accessibilityLabel(L("切换隐私脱敏"))
 
                     Button {
                         Task { await session.refreshAll() }
@@ -82,7 +82,7 @@ struct InstancesListView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("刷新实例列表")
+                    .accessibilityLabel(L("刷新实例列表"))
 
                     Button {
                         session.navigationPath.append(.bootCreate(session.tenants.first))
@@ -90,7 +90,7 @@ struct InstancesListView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "plus")
                                 .font(.system(size: 12, weight: .bold))
-                            Text("快速开机")
+                            Text(L("快速开机"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .lineLimit(1)
                         }
@@ -108,7 +108,7 @@ struct InstancesListView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14))
                         .foregroundStyle(palette.textTertiary)
-                    TextField("搜索实例名 / IP / 租户 / OCID...", text: $searchText)
+                    TextField(L("搜索实例名 / IP / 租户 / OCID..."), text: $searchText)
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.textPrimary)
                         .textInputAutocapitalization(.never)
@@ -204,7 +204,7 @@ struct InstancesListView: View {
                 if let dot = dotColor, !active {
                     Circle().fill(dot).frame(width: 6, height: 6)
                 }
-                Text(label)
+                Text(L(label))
                     .font(.system(size: 12, weight: active ? .semibold : .medium))
                     .foregroundStyle(active ? palette.onAccent : palette.textPrimary)
                     .lineLimit(1)
@@ -229,7 +229,7 @@ struct InstancesListView: View {
                     Image(systemName: item.isRunning ? "gauge.with.needle" : "power")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(item.isRunning ? palette.teal : palette.textTertiary)
-                    Text(item.displayName)
+                    Text(L(item.displayName))
                         .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
@@ -245,9 +245,9 @@ struct InstancesListView: View {
 
                 // 区域与所属租户
                 HStack(spacing: 6) {
-                    Text("\(item.regionFlag) \(item.regionCode) (\(item.availabilityDomain))")
+                    Text(L("\(item.regionFlag) \(item.regionCode) (\(item.availabilityDomain))"))
                     Text("·").foregroundStyle(palette.borderStrong)
-                    Text(displayTenant)
+                    Text(L(displayTenant))
                         .lineLimit(1)
                 }
                 .font(.system(size: 12))
@@ -257,24 +257,24 @@ struct InstancesListView: View {
                 OciRecessedBox(palette: palette, padding: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(item.shape)
+                            Text(L(item.shape))
                                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(item.isRunning ? palette.accent : palette.textPrimary)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("\(item.ocpus) OCPU")
+                            Text(L("\(item.ocpus) OCPU"))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("\(item.memoryInGBs) GB 内存")
+                            Text(L("\(item.memoryInGBs) GB 内存"))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                         }
                         HStack(spacing: 6) {
-                            Text("\(item.bootVolumeSizeInGBs) GB NVMe")
+                            Text(L("\(item.bootVolumeSizeInGBs) GB NVMe"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("VPU \(item.vpusPerGB)")
+                            Text(L("VPU \(item.vpusPerGB)"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -286,7 +286,7 @@ struct InstancesListView: View {
                     Image(systemName: "globe")
                         .font(.system(size: 13))
                         .foregroundStyle(item.isRunning ? palette.teal : palette.textTertiary)
-                    Text(displayIP)
+                    Text(L(displayIP))
                         .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(item.isRunning ? palette.textPrimary : palette.textSecondary)
                         .lineLimit(1)
@@ -295,7 +295,7 @@ struct InstancesListView: View {
                             UIPasteboard.general.string = item.publicIp
                             session.toast.show("已复制公网 IP：\(item.publicIp)")
                         } label: {
-                            Text("复制")
+                            Text(L("复制"))
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .padding(.horizontal, 6)
@@ -305,7 +305,7 @@ struct InstancesListView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Text(item.hasIpv6 ? "IPv6 已开启" : "无 IPv6")
+                    Text(L(item.hasIpv6 ? "IPv6 已开启" : "无 IPv6"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(palette.textSecondary)
                         .padding(.horizontal, 6)
@@ -316,18 +316,18 @@ struct InstancesListView: View {
                     if item.isRunning {
                         HStack(spacing: 4) {
                             Circle().fill(palette.teal).frame(width: 5.5, height: 5.5)
-                            Text("主 VNIC")
+                            Text(L("主 VNIC"))
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(palette.teal)
                         }
                     } else {
-                        Text("已停止")
+                        Text(L("已停止"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textTertiary)
                     }
                 }
 
-                Text("创建时间: \(item.timeCreated)")
+                Text(L("创建时间: \(item.timeCreated)"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textTertiary)
 
@@ -338,7 +338,7 @@ struct InstancesListView: View {
                     Button {
                         session.navigationPath.append(.terminal(item, .ssh))
                     } label: {
-                        Label("终端连接", systemImage: "terminal")
+                        Label(L("终端连接"), systemImage: "terminal")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(item.isRunning ? palette.textPrimary : palette.textTertiary)
                             .padding(.horizontal, 9)
@@ -352,7 +352,7 @@ struct InstancesListView: View {
                     Button {
                         session.navigationPath.append(.instanceDetail(item))
                     } label: {
-                        Label("网络管理", systemImage: "arrow.left.arrow.right")
+                        Label(L("网络管理"), systemImage: "arrow.left.arrow.right")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                             .padding(.horizontal, 9)
@@ -365,7 +365,7 @@ struct InstancesListView: View {
                     Button {
                         Task { await session.toggleInstancePower(item) }
                     } label: {
-                        Label(item.isRunning ? "停止" : "启动", systemImage: item.isRunning ? "power" : "play.fill")
+                        Label(L(item.isRunning ? "停止" : "启动"), systemImage: item.isRunning ? "power" : "play.fill")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(item.isRunning ? palette.danger : palette.onAccent)
                             .padding(.horizontal, 9)
@@ -381,7 +381,7 @@ struct InstancesListView: View {
                         session.navigationPath.append(.instanceDetail(item))
                     } label: {
                         HStack(spacing: 2) {
-                            Text("详情")
+                            Text(L("详情"))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10.5, weight: .bold))
                         }

@@ -845,6 +845,12 @@ private struct AboutSheet: View {
                         )
                 )
 
+                if !header.version.serverVersion.isEmpty {
+                    Text(L("服务端") + " v" + header.version.serverVersion)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(textMuted)
+                }
+
                 if header.version.needUpdate {
                     Button(action: { header.requestUpdate() }) {
                         HStack(spacing: 6) {
@@ -878,7 +884,7 @@ private struct AboutSheet: View {
                 Text(L(value))
                     .font(.system(size: 15, weight: .heavy, design: .monospaced))
                     .foregroundColor(textPrimary)
-                if showTag {
+                if showTag && !header.version.latestVersion.isEmpty {
                     Text(L(header.version.needUpdate ? "可更新" : "最新"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(header.version.needUpdate

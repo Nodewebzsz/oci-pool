@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 版本单一来源：VERSION 文件 + oci-server application.yml 的 oci.version / oci.ssh-version。
+# 版本单一来源：VERSION；同步服务端与 Mac / iOS 工程的版本配置。
 # 默认 patch+1，也可传参覆盖（例如 ./tools/bump-version.sh 1.2.3 或 VERSION=1.2.3）。
 # 输出最终版本号到 stdout。
 set -euo pipefail
@@ -46,9 +46,7 @@ fi
 # 写回 VERSION 文件，作为下次递增的基准
 printf '%s\n' "$NEW" > "$VERSION_FILE"
 
-# 精确更新 oci 块中的 version / ssh-version，避免误伤其它 version 键
-perl -0pi -e \
-  "s/^oci:\n  version: [^\n]*\n  ssh-version: [^\n]*/oci:\n  version: ${NEW}\n  ssh-version: v-${NEW}/m" \
-  "$APPLICATION_YML"
+# 同步服务端与原生工程默认值，避免直接使用 Xcode 构建旧版本。
+python3 tools/sync-version.py
 
 echo "$NEW"

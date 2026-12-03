@@ -1,6 +1,20 @@
 import Foundation
 import CryptoKit
 
+/// 客户端版本始终读取安装包；服务端版本由接口单独提供。
+enum AppVersion {
+    static var current: String {
+        display(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    }
+
+    static func display(_ raw: String?) -> String {
+        var version = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if version.lowercased().hasPrefix("v-") { version = String(version.dropFirst(2)) }
+        else if version.lowercased().hasPrefix("v") { version = String(version.dropFirst()) }
+        return version.isEmpty ? "未知版本" : "v" + version
+    }
+}
+
 // MARK: - 开机规格校验、Always Free 免费守护与美元月费估算（对齐 page-tenant-boot-create.jsx）
 
 enum ComputeShape: String, CaseIterable, Identifiable, Sendable {
