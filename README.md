@@ -109,6 +109,28 @@ OCI-Pool 提供完整的 Oracle Cloud (OCI) 资源生命周期管理、自动化
 
 ## 快速开始
 
+### iOS 自签安装与源码构建
+
+Release 提供 `OciPool-iOS-版本号-unsigned.ipa`，为 **iOS 17+ 真机 Release 未签名包**。下载后通过 AltStore、SideStore 或 Sideloadly 等支持当前系统的工具，用自己的 Apple ID 或开发者证书重新签名安装。无需项目作者的证书；账号能力、安装有效期和续签要求由 Apple 及所用工具决定。此 IPA 无法直接点击安装，也不是模拟器包或 App Store 分发包。
+
+当前版本没有小组件、App Group 或 iCloud 容器，只提供一个自签包。覆盖升级时应保持签名身份及最终 Bundle ID 一致，避免生成独立应用或失去原钥匙串会话的访问权限。
+
+在安装完整 Xcode 的 Mac 上，从仓库根目录执行（Python 3.9+，无需登录 Apple 开发者账号）：
+
+```bash
+# 默认读取根目录 VERSION，构建号使用当前 Git 提交数量
+python3 scripts/package_ios.py
+
+# 可指定版本、构建号与输出目录
+python3 scripts/package_ios.py 1.1.67 --build-number 100 --output-dir dist
+```
+
+脚本复用 `oci-pool-ios/.build/ipa/DerivedData`，通过构建参数注入版本号，不修改 Xcode 工程；验证真机平台、版本与 ZIP 完整性，在副本中移除旧签名和描述文件，成功后才替换目标 IPA。构建失败会返回非零状态，保留原有 IPA。输出 SHA-256，可与 Release 中的 `SHA256SUMS.txt` 核对。
+
+源码 ZIP 或浅克隆不具备完整 Git 历史时，请显式传入 `--build-number`；后续升级使用递增构建号。
+
+`bash scripts/release_local.sh` 会在发布提交的隔离 worktree 内同时构建 JAR、DMG、IPA，校验后上传草稿 Release，再正式发布；GitHub Actions 的备用 Release 工作流也包含同样的 IPA 构建和校验步骤。
+
 ### 环境要求
 
 | 组件 | 版本 |

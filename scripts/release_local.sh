@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地构建并发布 GitHub Release（server JAR + macOS DMG + SHA256SUMS.txt）。
+# 本地构建并发布 GitHub Release（server JAR + macOS DMG + iOS 未签名 IPA + SHA256SUMS.txt）。
 #
 # 版本号自增与 Docker 镜像仍由 CI「镜像构建与推送」完成；本脚本等待该流水线结束，
 # 在 origin/master 的独立 git worktree 中构建，不改动当前工作区。
@@ -106,14 +106,14 @@ echo "    仓库:   $REPO"
 echo "    提交:   $TARGET_SHA (origin/master)"
 echo "    输出:   $OUT_DIR"
 echo "    Release: $([ "$RELEASE_STATE" = draft ] && echo '复用已有草稿' || echo '新建')"
-echo "    产物:   oci-pool-release.jar  OciPool-$VERSION.dmg  SHA256SUMS.txt"
+echo "    产物:   oci-pool-release.jar  OciPool-$VERSION.dmg  OciPool-iOS-$VERSION-unsigned.ipa  SHA256SUMS.txt"
 
 if [ "$DRY_RUN" = true ]; then
   echo "==> Dry run：未构建、未上传"
   exit 0
 fi
 
-for tool in mvn xcodebuild; do
+for tool in mvn xcodebuild python3; do
   command -v "$tool" >/dev/null || { echo "缺少工具: $tool" >&2; exit 1; }
 done
 if [ -z "${MAXMIND_LICENSE_KEY:-}" ] && [ "${ALLOW_NO_GEOIP:-0}" != "1" ]; then
@@ -138,17 +138,21 @@ ln -s "$ROOT_DIR/oci-pool-mac/.build/cache" "$WORKTREE/oci-pool-mac/.build/cache
 echo "==> 构建 server JAR 与 macOS DMG..."
 (cd "$WORKTREE/oci-pool-mac" && VERSION="$VERSION" bash ./build-dmg.sh)
 
+echo "==> 构建 iOS 未签名 IPA..."
+python3 "$WORKTREE/scripts/package_ios.py" "$VERSION" --output-dir "$WORKTREE/dist"
+
 JAR="$WORKTREE/oci-server/target/oci-pool-release.jar"
 DMG="$WORKTREE/oci-pool-mac/.build/OciPool-$VERSION.dmg"
-for f in "$JAR" "$DMG"; do
+IPA="$WORKTREE/dist/OciPool-iOS-$VERSION-unsigned.ipa"
+for f in "$JAR" "$DMG" "$IPA"; do
   [ -f "$f" ] || { echo "缺少产物: $f" >&2; exit 1; }
 done
 
 mkdir -p "$OUT_DIR"
-cp -f "$JAR" "$DMG" "$OUT_DIR/"
+cp -f "$JAR" "$DMG" "$IPA" "$OUT_DIR/"
 (
   cd "$OUT_DIR"
-  shasum -a 256 oci-pool-release.jar "OciPool-$VERSION.dmg" > SHA256SUMS.txt
+  shasum -a 256 oci-pool-release.jar "OciPool-$VERSION.dmg" "OciPool-iOS-$VERSION-unsigned.ipa" > SHA256SUMS.txt
   shasum -a 256 -c SHA256SUMS.txt
 )
 
@@ -163,6 +167,9 @@ RANGE="$TARGET_SHA"
   git log --no-merges --pretty=format:'- %s' "$RANGE" \
     | grep -viE '\[skip ci\]|bump version|chore: bump|^-\s*merge\b|merge branch|merge remote-tracking' \
     | grep -v '^$' || echo "- 常规更新与优化"
+  echo ""
+  echo "### iOS 自签安装包"
+  echo "OciPool-iOS-$VERSION-unsigned.ipa 为 iOS 17+ 真机未签名 Release 包，需通过 AltStore、SideStore 或 Sideloadly 等工具使用自己的 Apple ID/证书重新签名安装；有效期由账号及工具决定。"
 } > "$NOTES"
 cat "$NOTES"
 
@@ -188,6 +195,7 @@ upload() {
 echo "==> 上传产物..."
 upload "$OUT_DIR/oci-pool-release.jar"
 upload "$OUT_DIR/OciPool-$VERSION.dmg"
+upload "$OUT_DIR/OciPool-iOS-$VERSION-unsigned.ipa"
 upload "$OUT_DIR/SHA256SUMS.txt"
 
 echo "==> 发布 Release..."
@@ -199,6 +207,7 @@ echo "==> 清理旧版本本地产物..."
 find "$OUT_DIR" -maxdepth 1 -type f \
   ! -name "oci-pool-release.jar" \
   ! -name "OciPool-$VERSION.dmg" \
+  ! -name "OciPool-iOS-$VERSION-unsigned.ipa" \
   ! -name "SHA256SUMS.txt" \
   ! -name ".release-notes.*" \
   -delete

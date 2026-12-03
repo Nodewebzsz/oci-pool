@@ -47,6 +47,9 @@ jobs:
           java-version: '11'
       - name: Build DMG
         working-directory: oci-pool-mac
+        env:
+          VERSION: ${{ inputs.version }}
+          MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
         run: |
           chmod +x build-dmg.sh
           ./build-dmg.sh
@@ -58,10 +61,32 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  build-ios:
+    name: Build unsigned iOS IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test IPA packaging
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: Build device Release for user re-signing
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          python3 -c 'import os,pathlib; assert os.environ["RELEASE_VERSION"] == pathlib.Path("VERSION").read_text().strip(), "Release version must match VERSION"'
+          python3 scripts/package_ios.py "$RELEASE_VERSION"
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/OciPool-iOS-*-unsigned.ipa
+          if-no-files-found: error
+
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-server, build-mac]
+    needs: [build-server, build-mac, build-ios]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,7 +138,19 @@ jobs:
               | grep -viE '\[skip ci\]|bump version|chore: bump|^-\s*merge\b|merge branch|merge remote-tracking' \
               | grep -v '^$' || echo "- 常规更新与优化"
           } > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### iOS 自签安装包
+          `OciPool-iOS-版本号-unsigned.ipa` 为 iOS 17+ 真机未签名 Release 包，需使用自己的 Apple ID/证书通过 AltStore、SideStore 或 Sideloadly 等工具重新签名安装；有效期由账号及工具决定。
+          EOF
           cat notes.md
+      - name: Verify release checksums
+        run: |
+          mkdir release-assets
+          cp artifacts/server-jar/oci-pool-release.jar artifacts/mac-dmg/*.dmg artifacts/ios-ipa/*.ipa release-assets/
+          cd release-assets
+          shasum -a 256 oci-pool-release.jar *.dmg *.ipa > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,8 +159,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "OCI-Pool ${{ steps.rtag.outputs.TAG }}" \
             --notes-file notes.md \
-            artifacts/server-jar/oci-pool-release.jar \
-            artifacts/mac-dmg/*.dmg
+            release-assets/*
       - name: Send Telegram Release Notification
         if: success()
         continue-on-error: true
