@@ -26,6 +26,11 @@ function TenantQuotaPage({ density, ctx, navigate }) {
   const [pageSize, setPageSize] = useStateQuota(20);
   const [hasNextPage, setHasNextPage] = useStateQuota(false);
   const [hoveredRowId, setHoveredRowId] = useStateQuota(null);
+  // 独立 Always Free 汇总状态（与明细分页、每页条数与服务类型解耦）
+  const [summaryData, setSummaryData] = useStateQuota(null);
+  const [summaryTenantId, setSummaryTenantId] = useStateQuota('');
+  const [summaryLoading, setSummaryLoading] = useStateQuota(false);
+  const [summaryError, setSummaryError] = useStateQuota('');
 
   const serviceOptions = useMemoQuota(() => [
     { id: 'compute', title: '计算 (Compute)' },
@@ -94,7 +99,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
         if (!active) return;
         const list = Array.isArray(j) ? j : [];
         if (list.length === 0) {
-          setTenantOptions([{ id: String(ctx.tenantId), label: '主账号' }]);
+          setTenantOptions([{ id: String(ctx.tenantId), rawName: '主账号', regDisplay: '' }]);
           setSelectedTenantId(String(ctx.tenantId));
         } else {
           const opts = list.map(t => {
@@ -102,7 +107,8 @@ function TenantQuotaPage({ density, ctx, navigate }) {
             const regDisplay = regName ? ` · ${regName}` : '';
             return {
               id: String(t.id),
-              label: `${t.tenancyName || t.userName || t.tenantId || t.id}${regDisplay}`,
+              rawName: String(t.tenancyName || t.userName || t.tenantId || t.id),
+              regDisplay,
             };
           });
           setTenantOptions(opts);
@@ -113,7 +119,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
       })
       .catch(() => {
         if (active) {
-          setTenantOptions([{ id: String(ctx.tenantId), label: '主账号' }]);
+          setTenantOptions([{ id: String(ctx.tenantId), rawName: '主账号', regDisplay: '' }]);
           setSelectedTenantId(String(ctx.tenantId));
         }
       });
@@ -121,10 +127,37 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     return () => { active = false; };
   }, [ctx?.tenantId]);
 
-  // 2. 查询配额数据
-  const queryQuota = useCallbackQuota(async (targetPage = 0, targetSize = pageSize) => {
+  // 2.0 独立加载 Always Free 汇总（不随明细分页与每页条数变化）
+  const loadAlwaysFreeSummary = useCallbackQuota(async (targetTid, force = false) => {
+    const tid = String(targetTid || selectedTenantId || ctx?.tenantId || '');
+    if (!tid) return;
+    if (!force && summaryTenantId === tid && summaryData && !summaryError) return;
+    setSummaryLoading(true);
+    setSummaryError('');
+    if (summaryTenantId !== tid) setSummaryData(null);
+    try {
+      const res = await window.ociApi.request(`/tenants/quota/always-free-summary?tenantId=${encodeURIComponent(tid)}`);
+      if (!res || res.status === 'error' || res.error) {
+        throw new Error(res?.error || '获取汇总失败');
+      }
+      setSummaryData(res);
+      setSummaryTenantId(tid);
+    } catch (err) {
+      setSummaryData(null);
+      setSummaryTenantId(tid);
+      setSummaryError(err?.message || String(err));
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [selectedTenantId, ctx?.tenantId, summaryTenantId, summaryData, summaryError]);
+
+  // 2. 查询配额数据（仅在首次查询、切换租户或显式 refreshSummary=true 时刷新顶部摘要）
+  const queryQuota = useCallbackQuota(async (targetPage = 0, targetSize = pageSize, refreshSummary = false) => {
     const tid = selectedTenantId || ctx?.tenantId;
     if (!tid) return;
+    if (refreshSummary || String(summaryTenantId) !== String(tid) || !summaryData) {
+      loadAlwaysFreeSummary(tid, refreshSummary);
+    }
 
     setLoading(true);
     setItems([]); // 查询与翻页时立即清空旧数据，杜绝旧数据与 loading 共存！
@@ -172,7 +205,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, ctx?.tenantId, service, pageSize, inferType, shell]);
+  }, [selectedTenantId, ctx?.tenantId, service, pageSize, inferType, shell, loadAlwaysFreeSummary, summaryTenantId, summaryData]);
 
   // 切换每页条数
   const handlePageSizeChange = (newSize) => {
@@ -184,14 +217,15 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     return items.some(it => Boolean(it.instanceType));
   }, [items]);
 
-  // 格式化副标题
+  // 格式化副标题（联动全局隐私脱敏）
   const tenantSubtitle = useMemoQuota(() => {
     if (!tenant) return '';
-    const tName = getTenantName(tenant) || tenant.userName || tenant.id || '';
+    const rawName = getTenantName(tenant) || tenant.userName || tenant.id || '';
+    const tName = shell.privacyMasked && window.maskName ? window.maskName(rawName) : rawName;
     const reg = getTenantRegion(tenant) || '';
     const regName = (typeof regionSimpleName === 'function') ? regionSimpleName(reg) : reg;
     return regName ? `${tName} · ${regName}` : tName;
-  }, [tenant]);
+  }, [tenant, shell.privacyMasked]);
 
   // 状态点与进度条颜色
   const getUsageColor = (pct) => {
@@ -205,6 +239,79 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     if (item.totalValue > 0 && item.availableValue < item.totalValue * 0.2) return 'var(--orange)';
     return 'var(--accent)';
   };
+
+  // Always Free 三格摘要（独立汇总接口，不随分页或每页条数改变；明确区分未查询/加载中/失败/实时占用与免费基准/服务限额）
+  const alwaysFreeSummary = useMemoQuota(() => {
+    const currentTid = String(selectedTenantId || ctx?.tenantId || '');
+    const matched = summaryTenantId === currentTid ? summaryData : null;
+    const errText = summaryTenantId === currentTid ? summaryError : '';
+
+    let armValue, armSub, armTint;
+    if (summaryLoading && !matched) {
+      armValue = '查询中…';
+      armSub = '免费基准 4 核 · 24 GB';
+      armTint = 'var(--cyan)';
+    } else if (errText) {
+      armValue = '查询失败';
+      armSub = errText;
+      armTint = 'var(--danger)';
+    } else if (matched?.armCore?.found) {
+      const c = matched.armCore;
+      const m = matched.armMemory;
+      armValue = `已用 ${c.used} 核（免费基准 ${c.freeBaseline || 4} 核）`;
+      armSub = m?.found
+        ? `服务限额 ${c.total} 核 · 内存已用 ${m.used} GB（基准 ${m.freeBaseline || 24} GB / 限额 ${m.total} GB）`
+        : `服务限额 ${c.total} 核 · 可用 ${c.available} 核`;
+      armTint = Number(c.used) >= Number(c.freeBaseline || 4) ? 'var(--orange)' : 'var(--cyan)';
+    } else {
+      armValue = '未查询 · 基准 4 OCPU';
+      armSub = 'Always Free 免费基准 4 核 · 24 GB（点击查询获取实时占用）';
+      armTint = 'var(--cyan)';
+    }
+
+    let storageValue, storageSub, storageTint;
+    if (summaryLoading && !matched) {
+      storageValue = '查询中…';
+      storageSub = '免费基准 200 GB';
+      storageTint = 'var(--accent)';
+    } else if (errText) {
+      storageValue = '查询失败';
+      storageSub = '点击刷新重试汇总';
+      storageTint = 'var(--danger)';
+    } else if (matched?.blockStorage?.found) {
+      const s = matched.blockStorage;
+      storageValue = `已用 ${s.used} GB（免费基准 ${s.freeBaseline || 200} GB）`;
+      storageSub = `服务限额 ${s.total} GB · 可用 ${s.available} GB（跨引导卷与块卷）`;
+      storageTint = Number(s.used) >= Number(s.freeBaseline || 200) ? 'var(--orange)' : 'var(--accent)';
+    } else if (matched) {
+      storageValue = '未返回块存储限额';
+      storageSub = 'Always Free 免费基准 200 GB';
+      storageTint = 'var(--fg-2)';
+    } else {
+      storageValue = '未查询 · 基准 200 GB';
+      storageSub = 'Always Free 引导卷与块存储池基准 200 GB（点击查询获取实时占用）';
+      storageTint = 'var(--accent)';
+    }
+
+    const regionCount = Math.max(1, tenantOptions.length || 0);
+    const activeReg = matched?.region || regionLabel || (tenant ? (getTenantRegion(tenant) || '主区域') : '当前区域');
+    const planLabel = tenant?.accountTypeName || tenant?.accountType || 'Always Free / 标准';
+    const statusText = summaryLoading
+      ? '汇总查询中…'
+      : (errText ? '汇总失败' : (matched ? '实时汇总 · 不随分页变化' : '未查询'));
+    const statusColor = errText ? 'var(--danger)' : (matched ? 'var(--accent)' : 'var(--fg-3)');
+
+    return {
+      planLabel,
+      statusText,
+      statusColor,
+      cards: [
+        { title: 'ARM 算力 (Ampere A1)', value: armValue, sub: armSub, tint: armTint, icon: 'cpu' },
+        { title: '块存储池 (Block Volume)', value: storageValue, sub: storageSub, tint: storageTint, icon: 'hard-drive' },
+        { title: '已纳管区域', value: `${regionCount} 区域`, sub: `当前：${activeReg}`, tint: 'var(--info)', icon: 'globe' },
+      ],
+    };
+  }, [selectedTenantId, ctx?.tenantId, summaryTenantId, summaryData, summaryLoading, summaryError, tenantOptions, regionLabel, tenant]);
 
   return (
     <div style={{
@@ -274,7 +381,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
           <Button variant="secondary" size="sm" icon="arrow-left" onClick={() => navigate('tenants')}>
             返回列表
           </Button>
-          <Button variant="secondary" size="sm" icon="refresh-cw" loading={loading} onClick={() => queryQuota(page)}>
+          <Button variant="secondary" size="sm" icon="refresh-cw" loading={loading || summaryLoading} onClick={() => queryQuota(page, pageSize, true)}>
             刷新
           </Button>
         </div>
@@ -301,7 +408,68 @@ function TenantQuotaPage({ density, ctx, navigate }) {
         </div>
       )}
 
-      {/* ── 3. 筛选栏（Filter Bar） ───────────────────────────── */}
+      {/* ── 3. Always Free 免费额度透视三卡摘要（对齐 iOS） ─────── */}
+      <div style={{
+        padding: '12px 16px',
+        background: 'var(--bg-1)',
+        border: '1px solid var(--border)',
+        borderRadius: 8,
+        display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, color: 'var(--fg-0)' }}>
+            <Icon name="shield-check" size={14} style={{ color: 'var(--accent)' }} />
+            <span>Always Free 免费额度透视</span>
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span style={{
+              padding: '2px 8px', borderRadius: 999, fontSize: 10.5, fontWeight: 600,
+              background: `color-mix(in oklab, ${alwaysFreeSummary.statusColor} 14%, transparent)`,
+              color: alwaysFreeSummary.statusColor,
+            }}>
+              {alwaysFreeSummary.statusText}
+            </span>
+            <span style={{
+              padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600,
+              background: 'color-mix(in oklab, var(--accent) 14%, transparent)',
+              color: 'var(--accent)',
+            }}>
+              {alwaysFreeSummary.planLabel}
+            </span>
+          </div>
+        </div>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}>
+          {alwaysFreeSummary.cards.map((c, idx) => (
+            <div key={idx} style={{
+              padding: '10px 12px',
+              background: 'var(--bg-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 7,
+              display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0,
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ fontSize: 11, color: 'var(--fg-2)', fontWeight: 500 }}>{c.title}</span>
+                <Icon name={c.icon} size={13} style={{ color: c.tint }} />
+              </div>
+              <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: c.tint, lineHeight: 1.2 }}>
+                {c.value}
+              </div>
+              <div style={{
+                fontSize: 10.5, color: 'var(--fg-3)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }} title={c.sub}>
+                {c.sub}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── 4. 筛选栏（Filter Bar） ───────────────────────────── */}
       <div style={{
         padding: '10px 16px',
         background: 'var(--bg-1)',
@@ -319,9 +487,12 @@ function TenantQuotaPage({ density, ctx, navigate }) {
                 height={32}
                 width="100%"
               >
-                {tenantOptions.map(o => (
-                  <option key={o.id} value={o.id}>{o.label}</option>
-                ))}
+                {tenantOptions.map(o => {
+                  const shownName = shell.privacyMasked && window.maskName && o.rawName !== '主账号'
+                    ? window.maskName(o.rawName)
+                    : o.rawName;
+                  return <option key={o.id} value={o.id}>{`${shownName}${o.regDisplay || ''}`}</option>;
+                })}
               </CustomDropdown>
             </div>
           )}
@@ -345,7 +516,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
           variant="primary"
           icon="search"
           loading={loading}
-          onClick={() => queryQuota(0)}
+          onClick={() => queryQuota(0, pageSize, true)}
         >
           查询
         </Button>

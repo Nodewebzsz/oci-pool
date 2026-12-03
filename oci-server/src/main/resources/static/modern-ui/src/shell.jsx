@@ -8,8 +8,27 @@ function ShellProvider({ children }) {
   const [modal, setModal] = React.useState(null);   // { title, size, body, footer, onClose }
   const [drawer, setDrawer] = React.useState(null); // { title, subtitle, statusDot, body, width, onClose }
   const [confirm, setConfirm] = React.useState(null); // { title, body, danger, requireText, confirmLabel, onConfirm }
+  const [privacyMasked, setPrivacyMaskedState] = React.useState(() => {
+    try {
+      const saved = localStorage.getItem('oci_privacy_masked');
+      if (saved === 'false' || saved === '0') return false;
+      return true;
+    } catch { return true; }
+  });
 
   const nextId = React.useRef(1);
+
+  const setPrivacyMasked = React.useCallback((next) => {
+    setPrivacyMaskedState(prev => {
+      const val = typeof next === 'function' ? Boolean(next(prev)) : Boolean(next);
+      try { localStorage.setItem('oci_privacy_masked', val ? 'true' : 'false'); } catch {}
+      return val;
+    });
+  }, []);
+
+  const togglePrivacyMasked = React.useCallback(() => {
+    setPrivacyMasked(prev => !prev);
+  }, [setPrivacyMasked]);
 
   const showToast = React.useCallback((msg, opts = {}) => {
     const id = nextId.current++;
@@ -46,7 +65,8 @@ function ShellProvider({ children }) {
 
   const value = React.useMemo(() => ({
     showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, confirm: confirmDialog, closeAll,
-  }), [showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, confirmDialog, closeAll]);
+    privacyMasked, setPrivacyMasked, togglePrivacyMasked,
+  }), [showToast, openModal, closeModal, openDrawer, closeDrawer, openConfirm, closeConfirm, confirmDialog, closeAll, privacyMasked, setPrivacyMasked, togglePrivacyMasked]);
 
   // \u66b4\u9732\u5230 window,\u65b9\u4fbf\u975e-hook \u4f4d\u7f6e\u8c03\u7528\uff08\u5982 app.jsx \u7684 navigate\uff09
   React.useEffect(() => {
@@ -627,7 +647,9 @@ function RowActionMenu({ anchorEl, items, header, columns = 2, width = 280, onCl
             key={a.id}
             type="button"
             disabled={a.disabled}
+            title={a.disabledReason || a.title || undefined}
             onClick={() => {
+              if (a.disabled) return;
               onClose();
               if (typeof a.onClick === 'function') a.onClick(a);
               else if (typeof onAction === 'function') onAction(a.id, a);
@@ -637,10 +659,10 @@ function RowActionMenu({ anchorEl, items, header, columns = 2, width = 280, onCl
               padding: '6px 9px',
               background: 'transparent', border: 'none',
               borderRadius: 5,
-              color: a.color || 'var(--fg-1)',
+              color: a.disabled ? 'var(--fg-3)' : (a.color || 'var(--fg-1)'),
               fontFamily: 'inherit', fontSize: 11.5, fontWeight: 500,
               cursor: a.disabled ? 'not-allowed' : 'pointer',
-              opacity: a.disabled ? 0.5 : 1,
+              opacity: a.disabled ? 0.58 : 1,
               textAlign: 'left',
               whiteSpace: 'nowrap',
               transition: 'background 80ms',
@@ -651,8 +673,11 @@ function RowActionMenu({ anchorEl, items, header, columns = 2, width = 280, onCl
             }}
             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
           >
-            <Icon name={a.icon} size={12} style={{ color: a.color, flexShrink: 0 }} />
-            <span>{a.label}</span>
+            <Icon name={a.icon} size={12} style={{ color: a.disabled ? 'var(--fg-3)' : a.color, flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{a.label}</span>
+            {a.disabled && a.disabledReason && (
+              <Icon name="lock" size={11} style={{ color: 'var(--fg-3)', flexShrink: 0 }} />
+            )}
           </button>
         );
       })}

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>云存储与镜像仓库 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #060a0d;
+    color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151c21" stroke="#323c44" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#f6f9fb"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+      <h1 class="text-[15.5px] font-bold" style="color:#f6f9fb;">存储 · 镜像 · 邮件</h1>
+    </div>
+    <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></div>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-6 space-y-4">
+  <!-- 4-Way Cloud Resource Tabs -->
+  <div class="grid grid-cols-4 gap-1 p-1 rounded-xl" style="background:#151c21;border:1px solid #232a2f;">
+    <div class="py-2 rounded-lg text-center text-[11.5px] font-semibold" style="background:#0d1216;color:#35c177;border:1px solid rgba(53,193,119,0.35);">块存储</div>
+    <div class="py-2 rounded-lg text-center text-[11.5px] font-medium" style="color:#8695a0;">对象存储</div>
+    <div class="py-2 rounded-lg text-center text-[11.5px] font-medium" style="color:#8695a0;">容器镜像</div>
+    <div class="py-2 rounded-lg text-center text-[11.5px] font-medium" style="color:#8695a0;">邮件服务</div>
+  </div>
+
+  <!-- Block Storage Section (page-block-storage.jsx) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#ef852e;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">块存储与引导卷（150 / 200 GB 免费池）</span>
+      </div>
+      <span class="text-[11px] font-semibold" style="color:#35c177;">+ 新建卷</span>
+    </div>
+
+    <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-[13.5px] font-mono font-bold" style="color:#f6f9fb;">boot-tokyo-arm-01</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold" style="background:#151c21;color:#8695a0;">引导卷</span>
+        </div>
+        <span class="font-mono text-[12px] font-bold" style="color:#35c177;">100 GB</span>
+      </div>
+      <div class="flex items-center justify-between text-[11px] font-mono" style="color:#8695a0;">
+        <span>挂载：tokyo-arm-prod-01</span>
+        <span>VPU 10 · 均衡性能</span>
+      </div>
+      <div class="flex items-center gap-1.5 pt-1">
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">扩容容量</span>
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">调整 VPU</span>
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">创建备份</span>
+      </div>
+    </div>
+    <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-[13.5px] font-mono font-bold" style="color:#f6f9fb;">data-backup-vol-01</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold" style="background:#151c21;color:#8695a0;">块存储卷</span>
+        </div>
+        <span class="font-mono text-[12px] font-bold" style="color:#35c177;">50 GB</span>
+      </div>
+      <div class="flex items-center justify-between text-[11px] font-mono" style="color:#8695a0;">
+        <span>挂载：singapore-gateway-02</span>
+        <span>VPU 20 · 均衡性能</span>
+      </div>
+      <div class="flex items-center gap-1.5 pt-1">
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">扩容容量</span>
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">调整 VPU</span>
+        <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background:#151c21;color:#c8d4dc;">创建备份</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Object Storage Bucket (ObjectPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#00b6be;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">对象存储桶（Object Storage）</span>
+      </div>
+      <span class="text-[11px] font-mono" style="color:#8695a0;">免费 20 GB</span>
+    </div>
+    <div class="rounded-xl p-3.5 space-y-2" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center justify-between">
+        <span class="text-[13.5px] font-mono font-bold" style="color:#f6f9fb;">oci-pool-backups</span>
+        <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold" style="background:rgba(0,182,190,0.14);color:#00b6be;">私有访问</span>
+      </div>
+      <div class="flex items-center justify-between text-[11.5px] font-mono" style="color:#8695a0;">
+        <span>Standard · ap-tokyo-1</span>
+        <span>86 对象 · 1.24 GB</span>
+      </div>
+      <div class="flex items-center justify-between pt-2 text-[11px]" style="border-top:1px solid #232a2f;">
+        <span style="color:#8695a0;">支持生成预认证直链 (PAR) 与在线上传</span>
+        <span class="font-semibold" style="color:#35c177;">浏览文件 ›</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Container Registry OCIR (RegistryPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#8b7bd8;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">容器镜像仓库（OCIR）</span>
+      </div>
+      <span class="text-[11px] font-mono" style="color:#8695a0;">nrt.ocir.io</span>
+    </div>
+    <div class="rounded-xl p-3.5 flex items-center justify-between" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="min-w-0">
+        <div class="text-[13px] font-mono font-bold truncate" style="color:#f6f9fb;">oci-pool/server:v1.1.65</div>
+        <div class="text-[11px] font-mono mt-0.5" style="color:#8695a0;">linux/arm64 · 142 MB · 私有仓库</div>
+      </div>
+      <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium shrink-0" style="background:#151c21;color:#c8d4dc;">拉取命令</span>
+    </div>
+  </section>
+
+  <!-- OCI Email Delivery (MailPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#6898e8;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">OCI Email 邮件传递</span>
+      </div>
+      <span class="text-[11px] font-mono" style="color:#35c177;">DKIM / SPF 通过</span>
+    </div>
+    <div class="rounded-xl p-3.5 flex items-center justify-between" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="min-w-0">
+        <div class="text-[13px] font-mono font-bold truncate" style="color:#f6f9fb;">noreply@example.com</div>
+        <div class="text-[11px] mt-0.5" style="color:#8695a0;">SMTP 凭证已配置 · 今日投递 14 封（100% 到达）</div>
+      </div>
+      <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0" style="background:rgba(104,152,232,0.14);color:#6898e8;">发信测试</span>
+    </div>
+  </section>
+
+  <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#323c44;"></div></div>
+</main>
+
+</body>
+</html>

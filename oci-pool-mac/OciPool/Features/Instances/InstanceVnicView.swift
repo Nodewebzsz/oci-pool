@@ -101,8 +101,57 @@ struct InstanceVnicService {
     }
 
     func refresh(ociInstanceId: String) async throws -> (vnics: [VnicItem], stats: VnicStatistics, tenantId: String, primarySubnet: String) {
-        // Web refresh 走 /oci/vnic/refresh 再 load；直接 load 即可
+        let url = try client.makeURL(baseURL, path: "/oci/vnic/refresh", query: ["instanceId": ociInstanceId])
+        let raw = try await client.getJSON(url)
+        if let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
+            let ok = (root["success"] as? Bool) ?? true
+            if !ok {
+                throw APIError.serverMessage(InstanceJSON.string(root["message"]).isEmpty ? "刷新失败" : InstanceJSON.string(root["message"]))
+            }
+            if let data = root["data"] as? [String: Any], data["vnicList"] != nil {
+                let list = (data["vnicList"] as? [[String: Any]]) ?? []
+                let vnics = list.map { parseVnic($0) }
+                var stats = VnicStatistics()
+                if let s = data["statistics"] as? [String: Any] {
+                    stats.totalVnicCount = InstanceJSON.int(s["totalVnicCount"])
+                    stats.activeVnicCount = InstanceJSON.int(s["activeVnicCount"])
+                    stats.secondaryVnicCount = InstanceJSON.int(s["secondaryVnicCount"])
+                    stats.totalIpv6Count = InstanceJSON.int(s["totalIpv6Count"])
+                }
+                let tenantId = InstanceJSON.string(data["tenantId"])
+                let primarySubnet = (data["primaryVnic"] as? [String: Any]).map { InstanceJSON.string($0["subnetId"]) } ?? ""
+                return (vnics, stats, tenantId, primarySubnet)
+            }
+        }
         return try await loadData(ociInstanceId: ociInstanceId)
+    }
+
+    func changeVnicSpecIp(
+        ociInstanceId: String,
+        vnicId: String,
+        tenantId: Int64,
+        compartmentId: String,
+        cidrRanges: [String]
+    ) async throws -> String {
+        let url = try client.makeURL(baseURL, path: "/oci/vnic/changeSpecIp")
+        var body: [String: Any] = [
+            "instanceId": ociInstanceId,
+            "vnicId": vnicId,
+            "cidrRanges": cidrRanges
+        ]
+        if tenantId > 0 { body["tenantId"] = tenantId }
+        if !compartmentId.isEmpty { body["compartmentId"] = compartmentId }
+        let raw = try await client.postJSON(url, body: body)
+        let msg = try parseMsg(raw, fallback: "VNIC 公网 IP 切换成功")
+        if let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+           let details = obj["details"] as? [String: Any] {
+            let oldIp = InstanceJSON.string(details["oldIp"])
+            let newIp = InstanceJSON.string(details["newIp"])
+            if !newIp.isEmpty {
+                return "\(msg)：\(oldIp.isEmpty ? "—" : oldIp) → \(newIp)"
+            }
+        }
+        return msg
     }
 
     func configureLoadBalancer(ociInstanceId: String) async throws -> String {
@@ -184,6 +233,11 @@ final class InstanceVnicViewModel: ObservableObject {
     @Published var ipv6Target: VnicItem?
     @Published var formIpv6AddCount = "1"
 
+    // 按 VNIC 切换指定 IPv4 弹窗
+    @Published var showChangeIp = false
+    @Published var changeIpTarget: VnicItem?
+    @Published var formChangeIpCidr = ""
+
     init(item: InstanceItem, session: AppSession = .shared) {
         self.item = item
         self.session = session
@@ -212,6 +266,62 @@ final class InstanceVnicViewModel: ObservableObject {
         } catch {
             errorText = error.localizedDescription
             vnics = []
+        }
+    }
+
+    /// 调用后端 `/oci/vnic/refresh` 强制从云端同步最新 VNIC 状态
+    func forceRefresh() async {
+        guard !ociId.isEmpty else {
+            errorText = "缺少 OCI 实例 OCID"
+            return
+        }
+        isLoading = true
+        errorText = nil
+        defer { isLoading = false }
+        do {
+            let r = try await service.refresh(ociInstanceId: ociId)
+            vnics = r.vnics
+            stats = r.stats
+            primarySubnet = r.primarySubnet
+            if formSubnet.isEmpty { formSubnet = r.primarySubnet }
+            ToastCenter.shared.success("已从云端同步最新 VNIC 信息")
+        } catch {
+            errorText = error.localizedDescription
+            ToastCenter.shared.error(error.localizedDescription)
+        }
+    }
+
+    func openChangeIp(_ v: VnicItem) {
+        changeIpTarget = v
+        formChangeIpCidr = ""
+        formError = nil
+        showChangeIp = true
+    }
+
+    func submitChangeIp() {
+        guard let v = changeIpTarget else { return }
+        let ranges = formChangeIpCidr
+            .split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        Task {
+            isBusy = true
+            formError = nil
+            do {
+                let msg = try await service.changeVnicSpecIp(
+                    ociInstanceId: ociId,
+                    vnicId: v.vnicId,
+                    tenantId: item.tenantId,
+                    compartmentId: item.compartmentId,
+                    cidrRanges: ranges
+                )
+                showChangeIp = false
+                ToastCenter.shared.success(msg)
+                await forceRefresh()
+            } catch {
+                formError = error.localizedDescription
+            }
+            isBusy = false
         }
     }
 
@@ -430,6 +540,7 @@ struct InstanceVnicView: View {
         }
         .sheet(isPresented: $model.showCreate) { createSheet }
         .sheet(isPresented: $model.showIpv6) { ipv6Sheet }
+        .sheet(isPresented: $model.showChangeIp) { changeVnicIpSheet }
     }
 
     private var header: some View {
@@ -451,8 +562,8 @@ struct InstanceVnicView: View {
                     .lineLimit(1)
             }
             Spacer()
-            AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.isLoading) {
-                Task { await model.reload() }
+            AppButton(title: "强制刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.isLoading) {
+                Task { await model.forceRefresh() }
             }
             if onBack == nil {
                 AppButton(title: "关闭", kind: .secondary) { presentationMode.wrappedValue.dismiss() }
@@ -585,6 +696,9 @@ struct InstanceVnicView: View {
             }
             HStack(spacing: 8) {
                 Spacer()
+                AppButton(title: "切换 IPv4", systemImage: "arrow.triangle.2.circlepath", kind: .secondary) {
+                    model.openChangeIp(v)
+                }
                 AppButton(title: "添加 IPv6", kind: .secondary) { model.openAddIpv6(v) }
                 if !v.isPrimary {
                     AppButton(title: "删除", kind: .danger) { model.deleteVnic(v) }
@@ -671,18 +785,45 @@ struct InstanceVnicView: View {
         AppSheetChrome(
             title: "添加 IPv6",
             systemImage: "globe",
-            width: 400,
-            height: 240,
+            width: 430,
+            height: 310,
             fixedSize: true,
             onClose: { model.showIpv6 = false },
             footer: {
                 HStack {
                     AppButton(title: "取消", kind: .secondary) { model.showIpv6 = false }
-                    AppButton(title: "创建", kind: .primary, isLoading: model.isBusy) { model.submitIpv6() }
+                    AppButton(title: "确认分配并重启", kind: .danger, isLoading: model.isBusy) {
+                        // NOTE: 后端 VnicManagementController.createIpv6 分配后会自动执行实例强制重启（RESET），必须二次确认
+                        let targetName = model.ipv6Target?.vnicDisplayName ?? model.ipv6Target?.vnicId ?? "当前 VNIC"
+                        let confirmed = AppAlert.confirm(
+                            title: "确认新增 IPv6 并强制重启？",
+                            message: "为 \(targetName) 分配 IPv6 后，后端会自动对该实例执行强制重启（RESET），期间 SSH 与网络服务会短暂中断。是否继续？",
+                            confirmTitle: "确认分配并重启",
+                            style: .critical
+                        )
+                        if confirmed {
+                            model.submitIpv6()
+                        }
+                    }
                 }
             },
             content: {
                 VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(AppTheme.danger)
+                            .padding(.top, 1)
+                        Text(L("高危提示：为 VNIC 分配新 IPv6 后，后端将自动对实例执行强制重启（RESET）以生效，可能导致短暂断网。"))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(dark ? Color.white.opacity(0.9) : Color.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(AppTheme.dangerSoft(dark)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppTheme.danger.opacity(0.6), lineWidth: 1))
+
                     Text(L(model.ipv6Target?.vnicDisplayName ?? model.ipv6Target?.vnicId ?? ""))
                         .font(.system(size: 12))
                         .foregroundColor(AppSheetSurface.mutedText(dark))
@@ -691,6 +832,51 @@ struct InstanceVnicView: View {
                     }
                     if let e = model.formError, !e.isEmpty {
                         Text(L(e)).font(.system(size: 12)).foregroundColor(AppTheme.danger)
+                    }
+                }
+            }
+        )
+        .environmentObject(appearance)
+    }
+
+    private var changeVnicIpSheet: some View {
+        let target = model.changeIpTarget
+        return AppSheetChrome(
+            title: "切换网卡公网 IPv4",
+            systemImage: "arrow.triangle.2.circlepath",
+            width: 450,
+            height: 300,
+            fixedSize: true,
+            onClose: { model.showChangeIp = false },
+            footer: {
+                HStack {
+                    AppButton(title: "取消", kind: .secondary, enabled: !model.isBusy) { model.showChangeIp = false }
+                    AppButton(title: "确认切换", kind: .primary, isLoading: model.isBusy, enabled: !model.isBusy) {
+                        model.submitChangeIp()
+                    }
+                }
+            },
+            content: {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L("目标网卡：\(target?.vnicDisplayName.isEmpty == false ? (target?.vnicDisplayName ?? "") : (target?.vnicId ?? "—"))"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(AppSheetSurface.primaryText(dark))
+                        .lineLimit(1)
+                    Text(L("当前公网 IPv4：\(target?.publicIp.isEmpty == false ? (target?.publicIp ?? "—") : "—")"))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(AppSheetSurface.mutedText(dark))
+                    FormFieldRow(label: "目标 CIDR 范围（可选，多个用逗号分隔，留空随机分配）") {
+                        AppTextField(
+                            text: $model.formChangeIpCidr,
+                            placeholder: "例如 140.238.0.0/16, 152.70.0.0/16",
+                            leadingSystemImage: "network"
+                        )
+                    }
+                    if let e = model.formError, !e.isEmpty {
+                        Text(L(e))
+                            .font(.system(size: 12))
+                            .foregroundColor(AppTheme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

@@ -728,6 +728,13 @@ public class OciController  extends BaseController{
         return oracleInstanceService.deleteInstanceRecord(id);
     }
 
+    /** JSON 请求体传递重装密码，避免密码进入 URL 与访问日志。 */
+    @PostMapping(value = "/instance/quickDD", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "text/event-stream;charset=UTF-8")
+    public SseEmitter quickDdSsePost(@RequestBody DDRequest request, HttpServletResponse resp) {
+        return quickDdSse(request, resp);
+    }
+
     @GetMapping(value = "/instance/quickDD", produces = "text/event-stream;charset=UTF-8")
     public SseEmitter quickDdSse(DDRequest request, HttpServletResponse resp) {
         // 关闭反向代理缓冲（如 Nginx）

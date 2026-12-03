@@ -761,6 +761,22 @@ struct TenantsService {
         return (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) ?? [:]
     }
 
+    /// 独立汇总 Always Free 核心占用（ARM A1 + 块存储），不随明细分页改变
+    func alwaysFreeQuotaSummary(tenantId: Int64) async throws -> TenantAlwaysFreeSummary {
+        let url = try client.makeURL(baseURL, path: "/tenants/quota/always-free-summary", query: [
+            "tenantId": "\(tenantId)"
+        ])
+        let raw = try await client.getJSON(url)
+        guard let dict = (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) else {
+            throw APIError.serverMessage("配额汇总响应无效")
+        }
+        let summary = TenantAlwaysFreeSummary.parse(dict)
+        if summary.status == "error" || !summary.error.isEmpty {
+            throw APIError.serverMessage(summary.error.isEmpty ? "获取 Always Free 汇总失败" : summary.error)
+        }
+        return summary
+    }
+
     // MARK: - Export / Import
 
     func sendExportCode() async throws {

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCI-Pool iPhone 13 Pro Max 原型预览工作台</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", sans-serif;
+      background: #111317; color: #eef2f6; min-height: 100vh;
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: #181c22; border: 1px solid #272e38; border-radius: 14px; padding: 14px 18px;
+    }
+    .title { font-size: 16px; font-weight: 600; margin: 0; }
+    .sub { font-size: 12px; color: #94a3b8; margin: 4px 0 0; }
+    .btn-group { display: inline-flex; gap: 4px; background: #101318; border: 1px solid #272e38; border-radius: 10px; padding: 3px; }
+    button {
+      border: 0; background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 500;
+      padding: 6px 12px; border-radius: 7px; cursor: pointer;
+    }
+    button.active { background: #35c177; color: #041008; font-weight: 600; }
+    .nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .nav button { background: #181c22; border: 1px solid #272e38; }
+    .nav button.active { background: #cc785c; border-color: #cc785c; color: #fff; }
+    .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 32px; padding: 10px 0 36px; }
+    .col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .label { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .phone {
+      width: 428px; height: 926px; max-width: 100%; border-radius: 52px; padding: 12px;
+      background: #090a0c; box-shadow: 0 28px 70px rgba(0,0,0,0.55), inset 0 0 0 2px #343942;
+      transform-origin: top center;
+    }
+    .screen {
+      width: 100%; height: 100%; border-radius: 40px; overflow-y: auto; overflow-x: hidden;
+      background: #0d1216;
+    }
+    .screen img { width: 100%; height: auto; display: block; }
+    .screen iframe { width: 100%; height: 100%; border: 0; display: block; }
+    @media (max-width: 960px) {
+      .phone { width: 360px; height: 778px; border-radius: 44px; }
+      .screen { border-radius: 34px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1 class="title">OCI-Pool iPhone 13 Pro Max（428×926pt）双风格原型预览</h1>
+        <p class="sub">支持 PNG 高保真稿 / HTML 实时渲染切换 · 方向键 ←/→ 切屏 · 双机同步滚动</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="btn-group">
+          <button id="rPng" class="active">PNG 高清稿</button>
+          <button id="rHtml">HTML 实时渲染</button>
+        </div>
+        <div class="btn-group">
+          <button id="mBoth" class="active">双风格对照</button>
+          <button id="mClaude">仅 Claude 浅色</button>
+          <button id="mClassic">仅经典深色</button>
+        </div>
+      </div>
+    </div>
+    <div id="nav" class="nav"></div>
+    <div class="stage">
+      <div id="colClaude" class="col">
+        <div class="label"><span class="dot" style="background:#cc785c"></span>Claude 浅色 (#f5f0e8 / #cc785c)</div>
+        <div class="phone"><div id="scrClaude" class="screen" style="background:#f5f0e8"></div></div>
+      </div>
+      <div id="colClassic" class="col">
+        <div class="label"><span class="dot" style="background:#35c177"></span>经典深色 (#060a0d / #35c177)</div>
+        <div class="phone"><div id="scrClassic" class="screen" style="background:#060a0d"></div></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const PAGES = [
+      ['01-auth', '01. 登录连接'],
+      ['09-verify', '02. 二步验证'],
+      ['02-monitor', '03. 概览大盘'],
+      ['03-instances', '04. 实例列表'],
+      ['04-instance-detail', '05. 实例详情'],
+      ['10-terminal', '06. SSH 终端'],
+      ['05-grab', '07. 预开列表'],
+      ['06-boot-create', '08. 开机工作台'],
+      ['11-logs', '09. 实时日志'],
+      ['07-tenants', '10. 租户管理'],
+      ['13-tenant-quota', '11. 配额费用'],
+      ['08-more', '12. 更多设置'],
+      ['12-ai-chat', '13. AI 助手'],
+      ['14-proxy-regions', '14. 代理测速'],
+      ['15-network-ip-vps', '15. 网络/IP/VPS'],
+      ['16-domain-cdn', '16. 域名/CDN'],
+      ['17-storage-registry-mail', '17. 存储/镜像/邮件'],
+      ['18-notify-security', '18. 通知/安全'],
+      ['19-mfa-memo-migration', '19. MFA/备忘/迁移'],
+      ['20-apitoken-syslogs', '20. Token/日志'],
+      ['21-messages', '21. 消息中心'],
+      ['22-tenant-regions', '22. 区域/极速开机'],
+      ['23-security-rules', '23. 安全规则'],
+      ['24-vnic-manage', '24. VNIC 网卡'],
+      ['25-tenant-iam', '25. IAM/密钥'],
+    ];
+    let idx = 0, render = 'png', mode = 'both';
+    const nav = document.getElementById('nav');
+    const scrClaude = document.getElementById('scrClaude');
+    const scrClassic = document.getElementById('scrClassic');
+
+    function draw() {
+      nav.innerHTML = '';
+      PAGES.forEach(([slug, name], i) => {
+        const b = document.createElement('button');
+        b.textContent = name;
+        if (i === idx) b.className = 'active';
+        b.onclick = () => { idx = i; draw(); };
+        nav.appendChild(b);
+      });
+      const slug = PAGES[idx][0];
+      if (render === 'png') {
+        scrClaude.innerHTML = `<img src="designs/claude-light-${slug}.png" />`;
+        scrClassic.innerHTML = `<img src="designs/classic-dark-${slug}.png" />`;
+      } else {
+        scrClaude.innerHTML = `<iframe src="designs/claude-light-${slug}.html"></iframe>`;
+        scrClassic.innerHTML = `<iframe src="designs/classic-dark-${slug}.html"></iframe>`;
+      }
+      scrClaude.scrollTop = 0; scrClassic.scrollTop = 0;
+      document.getElementById('colClaude').style.display = (mode === 'both' || mode === 'claude') ? 'flex' : 'none';
+      document.getElementById('colClassic').style.display = (mode === 'both' || mode === 'classic') ? 'flex' : 'none';
+      document.getElementById('rPng').classList.toggle('active', render === 'png');
+      document.getElementById('rHtml').classList.toggle('active', render === 'html');
+      document.getElementById('mBoth').classList.toggle('active', mode === 'both');
+      document.getElementById('mClaude').classList.toggle('active', mode === 'claude');
+      document.getElementById('mClassic').classList.toggle('active', mode === 'classic');
+    }
+    document.getElementById('rPng').onclick = () => { render = 'png'; draw(); };
+    document.getElementById('rHtml').onclick = () => { render = 'html'; draw(); };
+    document.getElementById('mBoth').onclick = () => { mode = 'both'; draw(); };
+    document.getElementById('mClaude').onclick = () => { mode = 'claude'; draw(); };
+    document.getElementById('mClassic').onclick = () => { mode = 'classic'; draw(); };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { idx = (idx - 1 + PAGES.length) % PAGES.length; draw(); }
+      if (e.key === 'ArrowRight') { idx = (idx + 1) % PAGES.length; draw(); }
+    });
+    draw();
+  </script>
+</body>
+</html>

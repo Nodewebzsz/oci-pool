@@ -54,6 +54,66 @@ class PanelCorsTest {
     }
 
     @Test
+    void allowsSameOriginRequestsBehindTrustedHttpsReverseProxy() throws Exception {
+        MetricsConfig config = config("127.0.0.1", "https://other.example");
+
+        // 受信任反代卸载 HTTPS 后转发至 HTTP：同源非预检请求应正常放行，且不返回 ACAO
+        MockHttpServletRequest trustedRequest = new MockHttpServletRequest("POST", "/api/userInfo");
+        trustedRequest.setScheme("http");
+        trustedRequest.setRemoteAddr("127.0.0.1");
+        trustedRequest.addHeader("Host", "panel.example");
+        trustedRequest.addHeader("Origin", "https://panel.example");
+        trustedRequest.addHeader("X-Forwarded-Proto", "https");
+        MockHttpServletResponse trustedResponse = new MockHttpServletResponse();
+        MockFilterChain trustedChain = new MockFilterChain();
+        config.corsFilter().doFilter(trustedRequest, trustedResponse, trustedChain);
+        assertEquals(200, trustedResponse.getStatus());
+        assertNotNull(trustedChain.getRequest());
+        assertNull(trustedResponse.getHeader("Access-Control-Allow-Origin"));
+
+        // 非受信任来源伪造 X-Forwarded-Proto：不得放行，必须被 CORS 拦截为 403
+        MockHttpServletRequest untrustedPeerRequest = new MockHttpServletRequest("POST", "/api/userInfo");
+        untrustedPeerRequest.setScheme("http");
+        untrustedPeerRequest.setRemoteAddr("192.0.2.2");
+        untrustedPeerRequest.addHeader("Host", "panel.example");
+        untrustedPeerRequest.addHeader("Origin", "https://panel.example");
+        untrustedPeerRequest.addHeader("X-Forwarded-Proto", "https");
+        MockHttpServletResponse untrustedPeerResponse = new MockHttpServletResponse();
+        MockFilterChain untrustedPeerChain = new MockFilterChain();
+        config.corsFilter().doFilter(untrustedPeerRequest, untrustedPeerResponse, untrustedPeerChain);
+        assertEquals(403, untrustedPeerResponse.getStatus());
+        assertNull(untrustedPeerChain.getRequest());
+
+        // 真正跨域的未授权来源：即使来自受信任反代也必须拦截为 403
+        MockHttpServletRequest evilOriginRequest = new MockHttpServletRequest("POST", "/api/userInfo");
+        evilOriginRequest.setScheme("http");
+        evilOriginRequest.setRemoteAddr("127.0.0.1");
+        evilOriginRequest.addHeader("Host", "panel.example");
+        evilOriginRequest.addHeader("Origin", "https://evil.example");
+        evilOriginRequest.addHeader("X-Forwarded-Proto", "https");
+        MockHttpServletResponse evilOriginResponse = new MockHttpServletResponse();
+        MockFilterChain evilOriginChain = new MockFilterChain();
+        config.corsFilter().doFilter(evilOriginRequest, evilOriginResponse, evilOriginChain);
+        assertEquals(403, evilOriginResponse.getStatus());
+        assertNull(evilOriginChain.getRequest());
+
+        // 显式配置的外部合法跨域来源：仍走标准 CORS 流程并输出 ACAO 与 ACAC
+        MockHttpServletRequest allowedCrossOriginRequest = new MockHttpServletRequest("GET", "/api/userInfo");
+        allowedCrossOriginRequest.setScheme("http");
+        allowedCrossOriginRequest.setRemoteAddr("127.0.0.1");
+        allowedCrossOriginRequest.addHeader("Host", "panel.example");
+        allowedCrossOriginRequest.addHeader("Origin", "https://other.example");
+        allowedCrossOriginRequest.addHeader("X-Forwarded-Proto", "https");
+        MockHttpServletResponse allowedCrossOriginResponse = new MockHttpServletResponse();
+        MockFilterChain allowedCrossOriginChain = new MockFilterChain();
+        config.corsFilter().doFilter(allowedCrossOriginRequest, allowedCrossOriginResponse, allowedCrossOriginChain);
+        assertEquals(200, allowedCrossOriginResponse.getStatus());
+        assertNotNull(allowedCrossOriginChain.getRequest());
+        assertEquals("https://other.example", allowedCrossOriginResponse.getHeader("Access-Control-Allow-Origin"));
+        assertEquals("true", allowedCrossOriginResponse.getHeader("Access-Control-Allow-Credentials"));
+    }
+
+    @Test
     void controllerMappingsDoNotGrantTheirOwnCrossOriginAccess() throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
                 new LoginController(), new OpenBootController(), new DashBoardController()).build();
@@ -73,6 +133,10 @@ class PanelCorsTest {
     }
 
     private MetricsConfig config(String origins) {
-        return new MetricsConfig(new PanelRequestOrigins(new ClientIpResolver(""), origins));
+        return config("", origins);
+    }
+
+    private MetricsConfig config(String trustedProxies, String origins) {
+        return new MetricsConfig(new PanelRequestOrigins(new ClientIpResolver(trustedProxies), origins));
     }
 }

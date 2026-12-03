@@ -44,7 +44,10 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     List<Tenant> findByParenId(Long parentId);
 
 
-    @Query("SELECT COUNT(b.tenantId) FROM Tenant b")
+    /**
+     * 统计主账号总数（排除多区扩展子记录），与租户管理页及号池主账号画像口径保持一致
+     */
+    @Query("SELECT COUNT(b.id) FROM Tenant b WHERE (b.parenId IS NULL OR b.parenId = 0) AND (b.isHomeRegion IS NULL OR b.isHomeRegion = true)")
     Long queryDistinctByTenantId();
 
     List<Tenant> queryByUserName(String userName);

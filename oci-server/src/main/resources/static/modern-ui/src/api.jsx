@@ -79,5 +79,44 @@
     return page;
   }
 
-  global.ociApi = Object.freeze({ ApiError, request, getPage });
+  async function stream(path, options, onEvent) {
+    const response = await request(path, {
+      ...options, responseType: 'raw',
+      headers: { ...options.headers, Accept: 'text/event-stream' },
+    });
+    if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
+      throw new ApiError('SSE 响应格式错误', { path });
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '', event = 'message', data = [];
+    const line = value => {
+      if (value === '') {
+        if (data.length) onEvent(event, data.join('\n'));
+        event = 'message'; data = [];
+      } else if (value.startsWith('event:')) {
+        event = value.slice(6).replace(/^ /, '');
+      } else if (value.startsWith('data:')) {
+        data.push(value.slice(5).replace(/^ /, ''));
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        pending += decoder.decode(value, { stream: !done });
+        let end;
+        while ((end = pending.indexOf('\n')) >= 0) {
+          line(pending.slice(0, end).replace(/\r$/, ''));
+          pending = pending.slice(end + 1);
+        }
+        if (done) break;
+      }
+      if (pending) line(pending.replace(/\r$/, ''));
+      line('');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  global.ociApi = Object.freeze({ ApiError, request, getPage, stream });
 })(window);

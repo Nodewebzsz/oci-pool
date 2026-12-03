@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>API Token 与系统日志 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #060a0d;
+    color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151c21" stroke="#323c44" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#f6f9fb"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+      <h1 class="text-[15.5px] font-bold" style="color:#f6f9fb;">API Token 与系统日志</h1>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[11.5px] font-mono font-semibold" style="background:#151c21;color:#c8d4dc;">OpenAPI</span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-6 space-y-4">
+  <!-- 2-Way Switch -->
+  <div class="p-1 rounded-xl grid grid-cols-2 gap-1" style="background:#151c21;border:1px solid #232a2f;">
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12.5px] font-semibold" style="background:#0d1216;color:#35c177;border:1px solid rgba(53,193,119,0.35);"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg> API Token</div>
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12.5px] font-medium" style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg> 系统守护日志</div>
+  </div>
+
+  <!-- Active API Token Card (KeyConfigPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <span class="text-[12px] font-semibold" style="color:#8695a0;">开发者接入令牌（OpenAPI v1）</span>
+      <span class="text-[11.5px] font-semibold flex items-center gap-1" style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> 新建令牌</span>
+    </div>
+    <div class="rounded-xl p-3.5 space-y-3" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(139,123,216,0.15);color:#8b7bd8;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg></div>
+          <div>
+            <div class="text-[13.5px] font-bold" style="color:#f6f9fb;">ios-mobile-prod</div>
+            <div class="text-[10.5px] font-mono" style="color:#8695a0;">创建于 2026-10-12 · 永不过期</div>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold" style="background:rgba(53,193,119,0.14);color:#35c177;">已启用</span>
+      </div>
+
+      <div class="px-3 py-2.5 rounded-xl flex items-center justify-between font-mono text-[12px]" style="background:#151c21;color:#f6f9fb;">
+        <span>ocip_live_9f3a••••••••7c2e</span>
+        <div class="flex items-center gap-2.5" style="color:#8695a0;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+          <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="px-3 py-2 rounded-xl text-[11.5px] font-medium flex items-center justify-center gap-1.5" style="background:#151c21;color:#c8d4dc;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>
+          <span>查看 cURL 示例</span>
+        </div>
+        <div class="px-3 py-2 rounded-xl text-[11.5px] font-medium flex items-center justify-center gap-1.5" style="background:#151c21;color:#c8d4dc;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>导出 OpenAPI JSON</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- System Daemon Logs Terminal (SysLogsPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#00b6be;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">服务端系统日志（oci-server v1.1.65）</span>
+      </div>
+      <span class="text-[11px] font-semibold" style="color:#35c177;">导出诊断包</span>
+    </div>
+    <div class="rounded-xl overflow-hidden" style="background:#080c10;border:1px solid #1f2930;">
+      <div class="px-3.5 py-2 flex items-center justify-between text-[11px] font-mono text-[#9fb0bc]" style="background:#0f161b;border-bottom:1px solid #1f2930;">
+        <span>logs/oci-pool-system.log</span>
+        <span class="text-[#35c177]">● 实时追踪</span>
+      </div>
+      <div class="divide-y divide-[#1f262c]">
+
+        <div class="px-3.5 py-2.5 space-y-1">
+          <div class="flex items-center gap-1.5 text-[10.5px] font-mono">
+            <span class="text-[#7c8c96]">10:42:10</span>
+            <span class="px-1.5 py-0.2 rounded font-bold" style="background:rgba(104,152,232,0.16);color:#6898e8;">INFO</span>
+            <span class="text-[#9fb0bc]">[SaTokenAuth]</span>
+          </div>
+          <p class="font-mono text-[11.5px] leading-[1.5] text-[#dce4ea]">管理员 admin 通过 TOTP 双因素校验 · 签发移动端会话令牌 (TTL 30d)</p>
+        </div>
+        <div class="px-3.5 py-2.5 space-y-1">
+          <div class="flex items-center gap-1.5 text-[10.5px] font-mono">
+            <span class="text-[#7c8c96]">10:40:00</span>
+            <span class="px-1.5 py-0.2 rounded font-bold" style="background:rgba(53,193,119,0.16);color:#35c177;">INFO</span>
+            <span class="text-[#9fb0bc]">[HealthCron]</span>
+          </div>
+          <p class="font-mono text-[11.5px] leading-[1.5] text-[#dce4ea]">多租户定时巡检完成 · 12 有效 / 2 失效 · 耗时 1.82s</p>
+        </div>
+        <div class="px-3.5 py-2.5 space-y-1">
+          <div class="flex items-center gap-1.5 text-[10.5px] font-mono">
+            <span class="text-[#7c8c96]">10:35:18</span>
+            <span class="px-1.5 py-0.2 rounded font-bold" style="background:rgba(239,133,46,0.18);color:#ef852e;">WARN</span>
+            <span class="text-[#9fb0bc]">[ProxyPool]</span>
+          </div>
+          <p class="font-mono text-[11.5px] leading-[1.5] text-[#dce4ea]">节点 us-west-04 连续 3 次探活超时，已自动隔离并切换备用出口</p>
+        </div>
+        <div class="px-3.5 py-2.5 space-y-1">
+          <div class="flex items-center gap-1.5 text-[10.5px] font-mono">
+            <span class="text-[#7c8c96]">10:12:04</span>
+            <span class="px-1.5 py-0.2 rounded font-bold" style="background:rgba(104,152,232,0.16);color:#6898e8;">INFO</span>
+            <span class="text-[#9fb0bc]">[SqliteBackup]</span>
+          </div>
+          <p class="font-mono text-[11.5px] leading-[1.5] text-[#dce4ea]">本地数据库自动快照校验通过 · 体积 18.4 MB</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#323c44;"></div></div>
+</main>
+
+</body>
+</html>

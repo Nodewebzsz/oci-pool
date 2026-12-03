@@ -11,6 +11,11 @@ const CONTINENT_CN = {
   africa:   tr('tenant.ca0760'),
 };
 const tenantLabel = tenant => getTenantName(tenant) || tenant?.userName || '';
+const maskedTenantLabel = (shell, tenant) => {
+  const raw = tenantLabel(tenant);
+  const isMasked = shell ? Boolean(shell.privacyMasked) : Boolean(window.__ocipShell && window.__ocipShell.privacyMasked);
+  return isMasked && raw && window.maskName ? window.maskName(raw) : raw;
+};
 // 区域别名：code → simpleName / cn，未知则回退 code（对齐租户详情页显示）
 const regionSimpleName = (code) => {
   const r = REGIONS.find(x => x.code === code);
@@ -1728,7 +1733,7 @@ function useApiImportModal() {
     const render = () => {
       if (closed) return;
       shell.openModal({
-        title: isEditingManaged ? `调整受限 API 权限 · ${getTenantName(tenantObj) || state.alias}` : tr('tenant.bcfef1'),
+        title: isEditingManaged ? `调整受限 API 权限 · ${maskedTenantLabel(shell, tenantObj) || state.alias}` : tr('tenant.bcfef1'),
         subtitle: isEditingManaged
           ? '提供具有 IAM 管理权限的临时 API 凭据以更新云端策略与身份域角色（原管理密钥不会落盘）'
           : tr('tenant.86816b'),
@@ -2360,7 +2365,7 @@ function useTenantDetailDrawer() {
     const render = () => {
       shell.openModal({
         title: tr('tenant.631592'),
-        subtitle: <span><span className="mono">{getTenantName(tenant)}</span> · {getTenantAlias(tenant) || '-'} · {tenant._ui?.hasChildren ? tr('tenant.054252') : tr('tenant.1df5c2')}</span>,
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · {getTenantAlias(tenant) || '-'} · {tenant._ui?.hasChildren ? tr('tenant.054252') : tr('tenant.1df5c2')}</span>,
         icon: 'diamond',
         iconColor: 'var(--accent)',
         size: 'xl',
@@ -2793,7 +2798,7 @@ function showDiskModal(shell, tenant, row) {
   // 主 modal:硬盘信息表格
   const renderList = () => {
     shell.openModal({
-      title: tr('tenant.6042c1').replace('{0}',getTenantName(tenant)),
+      title: tr('tenant.6042c1').replace('{0}', maskedTenantLabel(shell, tenant)),
       subtitle: tr('tenant.54a9a3').replace('{0}',row.region).replace('{1}',state.disks.length),
       icon: 'hard-drive',
       iconColor: 'var(--info)',
@@ -3090,7 +3095,7 @@ function showSecurityModal(shell, tenant, row) {
 
     shell.openModal({
       title: tr('tenant.a50569'),
-      subtitle: <span><span className="mono">{tenantLabel(tenant)}</span> · <span className="mono">{regionSimpleName(row.region)}</span> · <span style={{ color: 'var(--fg-2)' }}>{currentRules.length} {tr('tenant.6c2cfb')}</span></span>,
+      subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · <span className="mono">{regionSimpleName(row.region)}</span> · <span style={{ color: 'var(--fg-2)' }}>{currentRules.length} {tr('tenant.6c2cfb')}</span></span>,
       icon: 'shield',
       iconColor: 'var(--accent)',
       size: 'xl',
@@ -3708,8 +3713,9 @@ function showSecurityModal(shell, tenant, row) {
 
 // ─── OCI 实例管理 modal (对齐原项目 "资源列表" 截图) ────────────
 function showResourceModal(shell, tenant, row) {
+  const displayTenantName = maskedTenantLabel(shell, tenant);
   const state = {
-    tenantSel: tenantLabel(tenant).replace(/\*/g, ''),
+    tenantSel: displayTenantName,
     regionSel: row.region,
     page: 1,
     perPage: 10,
@@ -3760,7 +3766,7 @@ function showResourceModal(shell, tenant, row) {
 
     shell.openModal({
       title: tr('tenant.73b3dc'),
-      subtitle: tr('tenant.6cf44c').replace('{0}',getTenantName(tenant)).replace('{1}',filtered.length),
+      subtitle: tr('tenant.6cf44c').replace('{0}', maskedTenantLabel(shell, tenant)).replace('{1}', filtered.length),
       icon: 'cloud',
       iconColor: 'var(--cyan)',
       size: 'xl',
@@ -3776,7 +3782,7 @@ function showResourceModal(shell, tenant, row) {
             <CustomDropdown
               value={state.tenantSel}
               onChange={e => { state.tenantSel = e; render(); }} height={32} width="100%">
-              <option>{tenantLabel(tenant).replace(/\*/g, '')}</option>
+              <option>{displayTenantName}</option>
             </CustomDropdown>
             <CustomDropdown
               value={state.regionSel}
@@ -4117,7 +4123,7 @@ function showMysqlModal(shell, tenant, row) {
   const doCreate = () => {
     shell.openConfirm({
       title: tr('td.mysql.confirm.create'),
-      body: <div style={{ lineHeight: 1.6 }}>{tr('td.mysql.confirm.createBody')}<b>{getTenantName(tenant)}</b></div>,
+      body: <div style={{ lineHeight: 1.6 }}>{tr('td.mysql.confirm.createBody')}<b>{maskedTenantLabel(shell, tenant)}</b></div>,
       confirmLabel: tr('td.mysql.confirm'),
       onConfirm: async () => {
         // step1: 先展示阻塞式 loading 弹窗（旋转 loader）
@@ -4211,8 +4217,8 @@ function showMysqlModal(shell, tenant, row) {
     ];
 
     shell.openModal({
-      title: tr('td.mysql.title').replace('{0}', getTenantName(tenant)),
-      subtitle: <span><span className="mono">{getTenantName(tenant)}</span> · {row.region} · <span style={{ color: 'var(--fg-2)' }}>{state.instances.length} {tr('td.mysql.subtitle.count')}</span></span>,
+      title: tr('td.mysql.title').replace('{0}', maskedTenantLabel(shell, tenant)),
+      subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · {row.region} · <span style={{ color: 'var(--fg-2)' }}>{state.instances.length} {tr('td.mysql.subtitle.count')}</span></span>,
       icon: 'database',
       iconColor: 'var(--info)',
       size: 'xl',
@@ -4530,7 +4536,7 @@ function showStorageModal(shell, tenant, row) {
     const renderCreate = () => {
       shell.openModal({
         title: tr('tenant.c42eb9'),
-        subtitle: <span><span className="mono">{tenantLabel(tenant)}</span> · Namespace <span className="mono" style={{ color: 'var(--fg-2)' }}>{state.namespace || tr('tenant.4a8d5c')}</span></span>,
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · Namespace <span className="mono" style={{ color: 'var(--fg-2)' }}>{state.namespace || tr('tenant.4a8d5c')}</span></span>,
         icon: 'plus-circle',
         iconColor: 'var(--accent)',
         size: 'md',
@@ -4670,7 +4676,7 @@ function showStorageModal(shell, tenant, row) {
 
     shell.openModal({
       title: tr('tenant.9ff7a2'),
-      subtitle: <span><span className="mono">{tenantLabel(tenant)}</span> · Object Storage · <span className="mono">{row.region}</span> · Namespace <span className="mono" style={{ color: 'var(--fg-3)' }}>{state.namespace || '-'}</span></span>,
+      subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · Object Storage · <span className="mono">{row.region}</span> · Namespace <span className="mono" style={{ color: 'var(--fg-3)' }}>{state.namespace || '-'}</span></span>,
       icon: 'database',
       iconColor: 'var(--violet)',
       size: 'xl',
@@ -4902,19 +4908,16 @@ function showStorageModal(shell, tenant, row) {
                         const file = e.target.files && e.target.files[0];
                         if (!file) return;
                         try {
-                          const fd = new FormData();
-                          fd.append('tenantId', getTenantDbId(tenant));
-                          fd.append('namespace', currentBucket.namespace || state.namespace);
-                          fd.append('bucketName', currentBucket.name);
-                          fd.append('objectName', file.name);
-                          fd.append('file', file);
-                          const r = await fetch('/oci/storage/object/upload', {
-                            method: 'POST',
-                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                            credentials: 'include',
-                            body: fd,
+                          if (file.size >= 50 * 1024 * 1024) {
+                            shell.showToast(`文件超过 50MB，已自动启用分片上传：${file.name}`, { kind: 'info' });
+                          }
+                          const j = await window.ociServices.storage.upload({
+                            tenantId: getTenantDbId(tenant),
+                            namespace: currentBucket.namespace || state.namespace,
+                            bucketName: currentBucket.name,
+                            objectName: file.name,
+                            file,
                           });
-                          const j = await r.json();
                           if (j && j.success) {
                             shell.showToast(tr('tenant.b48bf0').replace('{0}',currentBucket.name), { kind: 'success' });
                             loadObjects(currentBucket.name, currentBucket.namespace || state.namespace);
@@ -5153,6 +5156,7 @@ function useUserManageModal() {
         canManage: Boolean(u.canManage),
         canResetPassword: u.canResetPassword !== false,
         canDelete: u.canDelete !== false,
+        currentPanelUser: Boolean(u.currentPanelUser),
         createdAt: fmtDate(u.timeCreated),
         lastLogin: u.lastSuccessfulLoginTime ? fmtDate(u.lastSuccessfulLoginTime) : '-',
         domain: u.domain,
@@ -5640,7 +5644,7 @@ function useUserManageModal() {
     const render = () => {
       shell.openDrawer({
         title: tr('tenant.7d94de'),
-        subtitle: <span><span className="mono">{tenantLabel(tenant)}</span><span style={{ margin: '0 6px', color: 'var(--fg-3)' }}>·</span><span>{regionText}</span></span>,
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span><span style={{ margin: '0 6px', color: 'var(--fg-3)' }}>·</span><span>{regionText}</span></span>,
         icon: 'users',
         iconColor: 'var(--accent)',
         width: 780,
@@ -6208,26 +6212,45 @@ function useUserManageModal() {
                   );
                 })()}
 
-                {/* 行操作菜单 · 按当前凭据权限展示 API 密钥 / 启用禁用 / 重置密码 / 删除用户 */}
+                {/* 行操作菜单 · 完整保留按钮，防自锁保护项置灰不可点击并展示锁定原因 */}
                 {state.menuFor && state.menuAnchor && (() => {
                   const u = state.users.find(x => x.id === state.menuFor);
                   if (!u) return null;
+                  const selfLockToggle = u.currentPanelUser && !u.canManage;
+                  const selfLockReset = u.currentPanelUser && !u.canResetPassword;
+                  const selfLockDelete = u.currentPanelUser && !u.canDelete;
                   const actionItems = [
                     { id: 'api-keys', label: tr('tenantApiKey.menuLabel'), icon: 'shield', color: 'var(--accent)' },
-                    ...(u.canManage ? [{
+                    ...(u.canManage || selfLockToggle ? [{
                       id: 'toggle-state',
                       label: u.domainActive === false ? '启用用户' : '禁用用户',
                       icon: u.domainActive === false ? 'check-circle' : 'slash',
                       color: u.domainActive === false ? 'var(--accent)' : 'var(--orange)',
+                      disabled: !u.canManage,
+                      disabledReason: selfLockToggle ? '当前面板 API 凭据用户，已防自锁保护（禁止禁用）' : undefined,
                     }] : []),
-                    ...(u.canResetPassword ? [{ id: 'reset',  label: tr('tenant.0719aa'), icon: 'key',     color: 'var(--info)' }] : []),
-                    ...(u.canDelete ?        [{ id: 'delete', label: tr('tenant.10991c'), icon: 'trash-2', color: 'var(--danger)' }] : []),
+                    ...(u.canResetPassword || selfLockReset ? [{
+                      id: 'reset',
+                      label: tr('tenant.0719aa'),
+                      icon: 'key',
+                      color: 'var(--info)',
+                      disabled: !u.canResetPassword,
+                      disabledReason: selfLockReset ? '当前面板 API 凭据用户，禁止重置密码' : undefined,
+                    }] : []),
+                    ...(u.canDelete || selfLockDelete ? [{
+                      id: 'delete',
+                      label: tr('tenant.10991c'),
+                      icon: 'trash-2',
+                      color: 'var(--danger)',
+                      disabled: !u.canDelete,
+                      disabledReason: selfLockDelete ? '当前面板 API 凭据用户，已防自锁保护（禁止删除）' : undefined,
+                    }] : []),
                   ];
                   if (actionItems.length === 0) return null;
                   return (
                     <RowActionMenu
                       anchorEl={state.menuAnchor}
-                      width={200} columns={1}
+                      width={220} columns={1}
                       header={
                         <>
                           <div style={{
@@ -6237,7 +6260,13 @@ function useUserManageModal() {
                             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                             textTransform: 'uppercase',
                           }}>{(u.username || '?').slice(0, 2)}</div>
-                          <span className="mono" style={{ color: 'var(--fg-0)', flex: 1 }}>{u.username}</span>
+                          <span className="mono" style={{ color: 'var(--fg-0)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.username}</span>
+                          {u.currentPanelUser && (
+                            <span style={{
+                              fontSize: 9.5, fontWeight: 600, padding: '1px 5px', borderRadius: 4,
+                              background: 'var(--accent-soft)', color: 'var(--accent)', flexShrink: 0,
+                            }}>当前 API</span>
+                          )}
                         </>
                       }
                       items={actionItems}
@@ -6674,7 +6703,7 @@ function useUserManageModal() {
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg-0)' }}>租户密码策略设置</div>
                         <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>
-                          <span className="mono">{tenantLabel(tenant)}</span>
+                          <span className="mono">{maskedTenantLabel(shell, tenant)}</span>
                           <span style={{ margin: '0 6px' }}>·</span>
                           <span>{regionText}</span>
                         </div>
@@ -6990,7 +7019,7 @@ function useRegionSubscribeModal() {
         title: tr('tenant.5e286d'),
         subtitle: (
           <span>
-            <span className="mono">{tenantLabel(tenant)}</span>
+            <span className="mono">{maskedTenantLabel(shell, tenant)}</span>
             <span style={{ margin: '0 6px', color: 'var(--fg-3)' }}>·</span>
             <span>已订阅 <b>{state.loading ? '—' : subCount}</b> / {state.loading ? '—' : totalCount}</span>
           </span>
@@ -7325,7 +7354,7 @@ function useTrafficAlertModal() {
     const render = () => {
       shell.openDrawer({
         title: tr('tenant.3746e6'),
-        subtitle: <span><span className="mono">{tenantLabel(tenant)}</span><span style={{ margin: '0 6px', color: 'var(--fg-3)' }}>·</span><span>{regionText}</span></span>,
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span><span style={{ margin: '0 6px', color: 'var(--fg-3)' }}>·</span><span>{regionText}</span></span>,
         icon: 'bell',
         iconColor: 'var(--orange)',
         width: 560,
@@ -7899,7 +7928,7 @@ function useSocialConfigModal() {
     const render = () => {
       shell.openDrawer({
         title: tr('tenant.946278'),
-        subtitle: <span><span className="mono">{tenantLabel(tenant)}</span> {tr('tenant.569dbc')} <b>{state.configs.length}</b> {tr('tenant.61e795')}</span>,
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> {tr('tenant.569dbc')} <b>{state.configs.length}</b> {tr('tenant.61e795')}</span>,
         icon: 'share-2',
         iconColor: 'var(--violet)',
         width: 680,
@@ -8446,8 +8475,8 @@ function useExportTenantModal() {
       const previewJson = state.payload ? JSON.stringify(redact(state.payload), null, 2) : '';
 
       shell.openModal({
-        title: tr('tenant.b63d12').replace('{0}',getTenantName(tenant)),
-        subtitle: <span><span className="mono">{tenantLabel(tenant)}</span> · Secure Export · <span className="mono" style={{ color: 'var(--fg-3)' }}>/tenants/exportByTenant?id={getTenantDbId(tenant)}</span></span>,
+        title: tr('tenant.b63d12').replace('{0}', maskedTenantLabel(shell, tenant)),
+        subtitle: <span><span className="mono">{maskedTenantLabel(shell, tenant)}</span> · Secure Export · <span className="mono" style={{ color: 'var(--fg-3)' }}>/tenants/exportByTenant?id={getTenantDbId(tenant)}</span></span>,
         icon: 'download',
         iconColor: 'var(--cyan)',
         size: 'lg',
@@ -9444,8 +9473,273 @@ function useRestrictedApiModal() {
   }, [shell]);
 }
 
+// ── 极速开机预设弹窗（对齐 iOS QuickBootSheet：ARM 4C24G / AMD Micro 双 Always Free 预设 + 跳转完整工作台） ──
+function openQuickBootModal(shell, tenant, preferredRegion) {
+  if (!shell || !tenant) return;
+  const tid = getTenantDbId(tenant);
+  const rawName = getTenantName(tenant) || tenant.userName || String(tid || '');
+  const QuickBootBody = () => {
+    const [preset, setPreset] = React.useState('arm'); // 'arm' | 'amd'
+    const [loopSeconds, setLoopSeconds] = React.useState(45);
+    const [regions, setRegions] = React.useState([]);
+    const [selectedRegionId, setSelectedRegionId] = React.useState(String(tid || ''));
+    const [submitting, setSubmitting] = React.useState(false);
+
+    React.useEffect(() => {
+      let alive = true;
+      window.ociApi.request(`/tenants/listRegions?parentId=${encodeURIComponent(tid)}`)
+        .then(list => {
+          if (!alive) return;
+          const rows = Array.isArray(list) ? list : [];
+          setRegions(rows);
+          if (preferredRegion) {
+            const matched = rows.find(r => String(r.region || '').toLowerCase() === String(preferredRegion).toLowerCase());
+            if (matched) setSelectedRegionId(String(matched.id));
+          }
+        })
+        .catch(() => {});
+      return () => { alive = false; };
+    }, []);
+
+    const activeRow = regions.find(r => String(r.id) === String(selectedRegionId)) || tenant;
+    const activeRegionCode = activeRow.region || getTenantRegion(tenant) || preferredRegion || '—';
+    const shownTenantName = shell.privacyMasked && window.maskName ? window.maskName(rawName) : rawName;
+
+    const presets = [
+      {
+        id: 'arm',
+        title: 'ARM 满配',
+        badge: 'Always Free 推荐',
+        badgeColor: 'var(--accent)',
+        spec: 'VM.Standard.A1.Flex · 4 OCPU / 24 GB / 50 GB',
+        shapeType: 'ARM',
+        ocpu: '4',
+        memory: '24',
+        disk: '50',
+      },
+      {
+        id: 'amd',
+        title: 'AMD 保活',
+        badge: '轻量稳态',
+        badgeColor: 'var(--cyan)',
+        spec: 'VM.Standard.E2.1.Micro · 1 OCPU / 1 GB / 50 GB',
+        shapeType: 'AMD',
+        ocpu: '1',
+        memory: '1',
+        disk: '50',
+      },
+    ];
+
+    const picked = presets.find(p => p.id === preset) || presets[0];
+
+    const genPwd = () => {
+      const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
+      let out = '';
+      for (let i = 0; i < 16; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    };
+
+    const handleSubmit = async () => {
+      if (submitting) return;
+      setSubmitting(true);
+      try {
+        const targetId = String(selectedRegionId || tid);
+        const imgRes = await window.ociApi.request('/tenants/querySystemImages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tenantId: targetId, shapeType: picked.shapeType }),
+        });
+        const imgList = Array.isArray(imgRes?.data) ? imgRes.data : (Array.isArray(imgRes) ? imgRes : []);
+        const preferredImg = imgList.find(i => /ubuntu/i.test(i.displayName || i.operatingSystem || '') && String(i.operatingSystemVersion || i.displayName || '').includes('24'))
+          || imgList.find(i => /ubuntu/i.test(i.displayName || i.operatingSystem || ''))
+          || imgList[0];
+        if (!preferredImg || !preferredImg.id) {
+          throw new Error('未能获取到可用系统镜像，请尝试前往完整开机工作台手动选择');
+        }
+        const form = new URLSearchParams();
+        form.set('tenantId', targetId);
+        form.set('ocpu', picked.ocpu);
+        form.set('memory', picked.memory);
+        form.set('disk', picked.disk);
+        form.set('architecture', picked.shapeType);
+        form.set('loopTime', String(loopSeconds));
+        form.set('instanceCount', '1');
+        form.set('rootPassword', genPwd());
+        form.set('imageId', String(preferredImg.id));
+        form.set('operatingSystem', String(preferredImg.operatingSystem || 'Canonical Ubuntu'));
+        form.set('operatingSystemVersion', String(preferredImg.operatingSystemVersion || '24.04'));
+        form.set('dayGap', '0');
+        form.set('remark', `QuickBoot ${picked.title}`);
+        form.set('notifyFlag', 'NO');
+        form.set('cloudType', '1');
+
+        const saveRes = await fetch('/tenants/boot/save', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: form.toString(),
+        });
+        const text = await saveRes.text();
+        let json = null;
+        try { json = JSON.parse(text); } catch {}
+        if (!saveRes.ok || (json && json.success === false)) {
+          throw new Error(json?.message || json?.error || `HTTP ${saveRes.status}`);
+        }
+        shell.closeModal();
+        shell.showToast(`极速开机任务已创建（${picked.title} · ${activeRegionCode}）`, { kind: 'success' });
+        window.dispatchEvent(new CustomEvent('oci:boot-changed'));
+      } catch (err) {
+        shell.showToast(`创建开机任务失败：${err?.message || err}`, { kind: 'error' });
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    const openWorkbench = () => {
+      shell.closeModal();
+      const params = { tenantDbId: String(selectedRegionId || tid), region: activeRegionCode };
+      if (window.__ocipNavigate) window.__ocipNavigate('tenant-boot-create', params);
+      else window.ociRouter?.go('tenant-boot-create', params);
+    };
+
+    return (
+      <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{
+          padding: '10px 12px', borderRadius: 8,
+          background: 'var(--bg-2)', border: '1px solid var(--border)',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap',
+        }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-0)' }} className="mono">{shownTenantName}</div>
+            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 2 }}>
+              目标区域：<span className="mono">{activeRegionCode}</span> · 自动优选 Ubuntu 24.04 官方镜像
+            </div>
+          </div>
+          {regions.length > 1 ? (
+            <select
+              value={selectedRegionId}
+              onChange={e => setSelectedRegionId(e.target.value)}
+              style={{
+                padding: '4px 8px', borderRadius: 6, fontSize: 11.5,
+                background: 'var(--bg-1)', color: 'var(--fg-0)', border: '1px solid var(--border)',
+              }}
+            >
+              {regions.map(r => (
+                <option key={r.id} value={String(r.id)}>
+                  {r.region}{r.isHomeRegion ? ' · 主区域' : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="mono" style={{
+              fontSize: 11, fontWeight: 600, color: 'var(--accent)',
+              padding: '2px 8px', borderRadius: 999,
+              background: 'color-mix(in oklab, var(--accent) 14%, transparent)',
+            }}>$0.00/月</span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          {presets.map(p => {
+            const active = p.id === preset;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPreset(p.id)}
+                style={{
+                  textAlign: 'left', padding: '12px 14px', borderRadius: 10, cursor: 'pointer',
+                  background: active ? 'color-mix(in oklab, var(--accent) 12%, transparent)' : 'var(--bg-2)',
+                  border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
+                  display: 'flex', alignItems: 'center', gap: 12, transition: 'all 120ms',
+                }}
+              >
+                <Icon name={active ? 'check-circle-2' : 'circle'} size={17} style={{ color: active ? 'var(--accent)' : 'var(--fg-3)', flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--fg-0)' }}>{p.title}</span>
+                    <span style={{
+                      fontSize: 10.5, fontWeight: 600, padding: '1px 7px', borderRadius: 999,
+                      color: p.badgeColor,
+                      background: `color-mix(in oklab, ${p.badgeColor} 14%, transparent)`,
+                    }}>{p.badge}</span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: 'var(--fg-2)', marginTop: 3 }}>{p.spec}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{
+          padding: '10px 12px', borderRadius: 8,
+          background: 'var(--bg-2)', border: '1px solid var(--border)',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+        }}>
+          <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--fg-1)' }}>轮询探测间隔</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {[30, 45, 60].map(sec => {
+              const active = loopSeconds === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setLoopSeconds(sec)}
+                  className="mono"
+                  style={{
+                    padding: '4px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+                    background: active ? 'var(--accent)' : 'var(--bg-1)',
+                    color: active ? 'var(--accent-fg)' : 'var(--fg-2)',
+                    border: '1px solid ' + (active ? 'var(--accent)' : 'var(--border)'),
+                  }}
+                >
+                  {sec}s
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 2 }}>
+          <button
+            type="button"
+            onClick={openWorkbench}
+            style={{
+              background: 'transparent', border: 'none', padding: 0, cursor: 'pointer',
+              color: 'var(--accent)', fontSize: 12, fontWeight: 600,
+              display: 'inline-flex', alignItems: 'center', gap: 4,
+            }}
+          >
+            <span>自定义镜像/磁盘？前往完整开机工作台</span>
+            <Icon name="chevron-right" size={13} />
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button variant="ghost" size="md" onClick={shell.closeModal}>取消</Button>
+            <Button variant="primary" size="md" icon="zap" loading={submitting} disabled={submitting} onClick={handleSubmit}>
+              立即启动{picked.title}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  shell.openModal({
+    title: '极速开机预设',
+    subtitle: 'Always Free 一键建任务',
+    icon: 'zap',
+    iconColor: 'var(--orange)',
+    size: 'md',
+    body: <QuickBootBody />,
+  });
+}
+
 Object.assign(window, {
   useAddBootModal,
+  openQuickBootModal,
   useTenantProxyQuickModal,
   useApiImportModal, useImportTenantsModal,
   useTenantDetailDrawer,

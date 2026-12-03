@@ -5405,12 +5405,353 @@ function NetworkQualityWorkbench({ overview, loading, onReload, shell, tr, densi
   );
 }
 
+const IP_REPUTATION_PROVIDER_MODES = [
+  { id: 'auto', label: '智能模式（推荐）', desc: '已填 ipapi.is Key 优先完整版（含原生/广播判定）；未填 Key 自动切换免 Key 的 ipquery.io → proxycheck.io 获取真实风险分。' },
+  { id: 'ipapi_is', label: 'ipapi.is 优先', desc: '优先请求 ipapi.is；配置免费 Key（1,000 次/天）可获得完整风险布尔值、abuser_score 及原生/广播 IP 判定。' },
+  { id: 'ipquery', label: 'ipquery.io（免 Key）', desc: '无需注册和 Key，直接返回 datacenter / proxy / vpn / tor 与 risk_score，适合零配置开箱即用。' },
+  { id: 'proxycheck', label: 'proxycheck.io 优先', desc: '专注代理/VPN 与高风险检测（免 Key 100 次/天，填写免费 Key 提升至 1,000 次/天）。' },
+];
+
+const IP_REPUTATION_KEY_CATALOG = [
+  {
+    id: 'ipapi_is',
+    name: 'ipapi.is',
+    role: '推荐主数据源',
+    quota: '免费 1,000 次/天',
+    desc: '配置后可解锁完整风险指标（机房/代理/VPN/Tor/滥用分）以及「原生 IP / 广播 IP」精准识别。',
+    signupUrl: 'https://ipapi.is/app/signup',
+    signupLabel: '前往 ipapi.is 注册获取免费 Key',
+    guide: '注册登录后在 Dashboard 页面即可直接复制 API Key。',
+    envName: 'IPAPI_IS_KEY',
+    inputField: 'ipapiIsKey',
+    clearField: 'clearIpapiIsKey',
+    configuredField: 'ipapiIsConfigured',
+    maskedField: 'ipapiIsMasked',
+    sourceField: 'ipapiIsSource',
+  },
+  {
+    id: 'abuseipdb',
+    name: 'AbuseIPDB',
+    role: '权威滥用分叠加',
+    quota: '免费 1,000 次/天',
+    desc: '在主数据源结果之上叠加社区权威滥用举报置信度（0~100），取最高风险值并参与综合扣分。',
+    signupUrl: 'https://www.abuseipdb.com/register',
+    signupLabel: '前往 AbuseIPDB 创建 API Key',
+    guide: '注册登录后进入 Account → API → Create Key 生成密钥。',
+    envName: 'ABUSEIPDB_API_KEY',
+    inputField: 'abuseIpDbKey',
+    clearField: 'clearAbuseIpDbKey',
+    configuredField: 'abuseIpDbConfigured',
+    maskedField: 'abuseIpDbMasked',
+    sourceField: 'abuseIpDbSource',
+  },
+  {
+    id: 'ipqs',
+    name: 'IPQualityScore',
+    role: '欺诈与代理叠加',
+    quota: '免费套餐（月额度）',
+    desc: '叠加权威欺诈分（fraud_score）与 Proxy / VPN / Tor 识别，适合需要高精度风控的场景。',
+    signupUrl: 'https://www.ipqualityscore.com/create-account',
+    signupLabel: '前往 IPQualityScore 获取 Private Key',
+    guide: '注册登录后在 Proxy Detection API 控制台复制 Private Key。',
+    envName: 'IPQS_API_KEY',
+    inputField: 'ipqsKey',
+    clearField: 'clearIpqsKey',
+    configuredField: 'ipqsConfigured',
+    maskedField: 'ipqsMasked',
+    sourceField: 'ipqsSource',
+  },
+  {
+    id: 'proxycheck',
+    name: 'proxycheck.io',
+    role: '备用风险源提额',
+    quota: '免 Key 100 次/天 · 免费 Key 1,000 次/天',
+    desc: '当选择 proxycheck.io 主源或作为降级备用时，填写免费 Key 可将日额度从 100 次提升到 1,000 次。',
+    signupUrl: 'https://proxycheck.io/dashboard/',
+    signupLabel: '前往 proxycheck.io 控制台获取 Key',
+    guide: '注册登录 Dashboard 即可查看默认 API Key。',
+    envName: 'PROXYCHECK_API_KEY',
+    inputField: 'proxyCheckKey',
+    clearField: 'clearProxyCheckKey',
+    configuredField: 'proxyCheckConfigured',
+    maskedField: 'proxyCheckMasked',
+    sourceField: 'proxyCheckSource',
+  },
+];
+
+function IpReputationConfigPanel({ meta, onSaved, shell }) {
+  const [provider, setProvider] = React.useState(meta?.preferredProvider || 'auto');
+  const [activeKeyId, setActiveKeyId] = React.useState('ipapi_is');
+  const [inputs, setInputs] = React.useState({ ipapiIsKey: '', abuseIpDbKey: '', ipqsKey: '', proxyCheckKey: '' });
+  const [clears, setClears] = React.useState({ clearIpapiIsKey: false, clearAbuseIpDbKey: false, clearIpqsKey: false, clearProxyCheckKey: false });
+  const [showKey, setShowKey] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    if (meta && meta.preferredProvider) {
+      setProvider(meta.preferredProvider);
+    }
+  }, [meta?.preferredProvider]);
+
+  const activeItem = IP_REPUTATION_KEY_CATALOG.find(item => item.id === activeKeyId) || IP_REPUTATION_KEY_CATALOG[0];
+  const activeMode = IP_REPUTATION_PROVIDER_MODES.find(m => m.id === provider) || IP_REPUTATION_PROVIDER_MODES[0];
+  const configuredCount = IP_REPUTATION_KEY_CATALOG.filter(item => !!meta?.[item.configuredField]).length;
+
+  const activeConfigured = !!meta?.[activeItem.configuredField];
+  const activeMasked = meta?.[activeItem.maskedField] || '';
+  const activeSource = meta?.[activeItem.sourceField] || 'none';
+
+  const sourceLabel = (src) => {
+    if (src === 'db') return '面板已配置';
+    if (src === 'env') return '环境变量生效';
+    return '未配置';
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await window.ociServices.system.updateIpReputationConfig({
+        preferredProvider: provider,
+        ...inputs,
+        ...clears,
+      });
+      if (res && res.success === false) {
+        throw new Error(res.message || '保存配置失败');
+      }
+      setInputs({ ipapiIsKey: '', abuseIpDbKey: '', ipqsKey: '', proxyCheckKey: '' });
+      setClears({ clearIpapiIsKey: false, clearAbuseIpDbKey: false, clearIpqsKey: false, clearProxyCheckKey: false });
+      if (onSaved) onSaved(res?.data || null);
+      shell.showToast(res?.message || 'IP 纯净度数据源与 API Key 已保存并刷新缓存', { kind: 'success' });
+    } catch (e) {
+      shell.showToast(e.message || '保存 IP 纯净度配置失败', { kind: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{
+      display: 'flex', flexDirection: 'column', gap: 14,
+      background: 'var(--bg-1)', border: '1px solid var(--border)', borderRadius: 8,
+      padding: 16,
+    }}>
+      {/* 标题栏 */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 34, height: 34, borderRadius: 8,
+            background: 'color-mix(in oklab, var(--accent) 16%, transparent)',
+            color: 'var(--accent)',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+          }}>
+            <Icon name="key" size={16} />
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--fg-0)' }}>IP 纯净度数据源与 API Key</span>
+              <span style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5,
+                padding: '2px 8px', borderRadius: 999,
+                background: configuredCount > 0 ? 'var(--accent-soft)' : 'var(--bg-2)',
+                color: configuredCount > 0 ? 'var(--accent)' : 'var(--fg-2)',
+                border: '1px solid ' + (configuredCount > 0 ? 'var(--accent)' : 'var(--border)'),
+                fontSize: 11, fontWeight: 600,
+              }}>
+                {configuredCount > 0 ? `已配置 ${configuredCount} 项 Key` : '免 Key 智能模式'}
+              </span>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
+              零配置默认使用免 Key 的 ipquery.io → proxycheck.io 获取风险指标；填写面板 Key 可解锁更高精度与原生/广播识别（优先级高于环境变量）
+            </div>
+          </div>
+        </div>
+        <Button variant="primary" size="sm" icon="save" loading={saving} onClick={handleSave}>
+          保存数据源配置
+        </Button>
+      </div>
+
+      <div style={{ height: 1, background: 'var(--border)' }} />
+
+      {/* 1. 优先主数据源切换 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-1)' }}>1. 优先主数据源策略</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+          {IP_REPUTATION_PROVIDER_MODES.map(m => {
+            const active = provider === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setProvider(m.id);
+                  if (m.id === 'ipapi_is') setActiveKeyId('ipapi_is');
+                  if (m.id === 'proxycheck') setActiveKeyId('proxycheck');
+                }}
+                style={{
+                  textAlign: 'left', padding: '9px 11px', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit',
+                  background: active ? 'var(--accent-soft)' : 'var(--bg-2)',
+                  border: '1px solid ' + (active ? 'var(--accent)' : 'var(--border)'),
+                  color: active ? 'var(--accent)' : 'var(--fg-1)',
+                  fontWeight: active ? 600 : 500, fontSize: 12, transition: 'all 120ms',
+                }}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6,
+          background: 'var(--bg-2)', border: '1px solid var(--border)', fontSize: 11.5, color: 'var(--fg-2)',
+        }}>
+          <Icon name="info" size={13} style={{ color: 'var(--info)', flexShrink: 0 }} />
+          <span>{activeMode.desc}</span>
+        </div>
+      </div>
+
+      {/* 2. API Key 切换配置与官方获取入口 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-1)' }}>2. API Key 配置与获取入口（切换下方服务查看对应获取地址）</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {IP_REPUTATION_KEY_CATALOG.map(item => {
+            const selected = item.id === activeKeyId;
+            const hasKey = !!meta?.[item.configuredField];
+            const dirty = !!inputs[item.inputField]?.trim() || !!clears[item.clearField];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => { setActiveKeyId(item.id); setShowKey(false); }}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6,
+                  padding: '6px 12px', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit',
+                  fontSize: 12, fontWeight: selected ? 600 : 500,
+                  background: selected ? 'var(--accent)' : 'var(--bg-2)',
+                  color: selected ? 'var(--accent-fg)' : 'var(--fg-1)',
+                  border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border)'),
+                  transition: 'all 120ms',
+                }}
+              >
+                <span style={{
+                  width: 6, height: 6, borderRadius: '50%',
+                  background: selected ? 'var(--accent-fg)' : (hasKey ? 'var(--accent)' : 'var(--fg-3)'),
+                }} />
+                <span>{item.name}</span>
+                {dirty && <span style={{ fontSize: 10, opacity: 0.85 }}>• 待保存</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 当前选中平台详情 + 获取入口 + 输入框 */}
+        <div style={{
+          display: 'flex', flexDirection: 'column', gap: 10,
+          padding: 14, borderRadius: 8, background: 'var(--bg-2)', border: '1px solid var(--border)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--fg-0)' }}>{activeItem.name}</span>
+                <span style={{
+                  fontSize: 10.5, fontWeight: 600, padding: '1px 7px', borderRadius: 4,
+                  background: 'var(--bg-1)', border: '1px solid var(--border)', color: 'var(--fg-2)',
+                }}>{activeItem.role}</span>
+                <span style={{
+                  fontSize: 10.5, fontWeight: 600, padding: '1px 7px', borderRadius: 4,
+                  background: activeConfigured ? 'var(--accent-soft)' : 'var(--bg-1)',
+                  color: activeConfigured ? 'var(--accent)' : 'var(--fg-3)',
+                  border: '1px solid ' + (activeConfigured ? 'var(--accent)' : 'var(--border)'),
+                }}>{sourceLabel(activeSource)}{activeMasked ? ` · ${activeMasked}` : ''}</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--fg-2)', marginTop: 4, lineHeight: 1.5 }}>
+                {activeItem.desc}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 3 }}>
+                额度说明：{activeItem.quota} · {activeItem.guide}（环境变量：<code style={{ fontFamily: 'var(--mono)' }}>{activeItem.envName}</code>）
+              </div>
+            </div>
+
+            <a
+              href={activeItem.signupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0,
+                padding: '6px 11px', borderRadius: 6, textDecoration: 'none',
+                background: 'var(--bg-1)', border: '1px solid var(--accent)',
+                color: 'var(--accent)', fontSize: 11.5, fontWeight: 600,
+              }}
+            >
+              <Icon name="external-link" size={12} />
+              <span>{activeItem.signupLabel}</span>
+            </a>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 280px', display: 'flex', alignItems: 'center' }}>
+              <input
+                type={showKey ? 'text' : 'password'}
+                value={inputs[activeItem.inputField]}
+                disabled={!!clears[activeItem.clearField]}
+                onChange={e => setInputs(prev => ({ ...prev, [activeItem.inputField]: e.target.value }))}
+                placeholder={
+                  clears[activeItem.clearField]
+                    ? '保存后将清空面板中已保存的密钥'
+                    : (activeConfigured ? `已配置（${activeMasked}），留空则保持不变；输入新值可覆盖` : `请输入 ${activeItem.name} API Key`)
+                }
+                style={{
+                  width: '100%', height: 34, padding: '0 36px 0 10px', borderRadius: 6,
+                  background: 'var(--bg-1)', border: '1px solid var(--border)', color: 'var(--fg-0)',
+                  fontFamily: 'var(--mono)', fontSize: 12, outline: 'none',
+                  opacity: clears[activeItem.clearField] ? 0.55 : 1,
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey(v => !v)}
+                title={showKey ? '隐藏密钥' : '显示密钥'}
+                style={{
+                  position: 'absolute', right: 8, background: 'transparent', border: 'none',
+                  color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', padding: 2,
+                }}
+              >
+                <Icon name={showKey ? 'eye-off' : 'eye'} size={14} />
+              </button>
+            </div>
+
+            {activeSource === 'db' && (
+              <label style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12,
+                color: clears[activeItem.clearField] ? 'var(--danger)' : 'var(--fg-2)', cursor: 'pointer',
+              }}>
+                <input
+                  type="checkbox"
+                  checked={!!clears[activeItem.clearField]}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setClears(prev => ({ ...prev, [activeItem.clearField]: checked }));
+                    if (checked) {
+                      setInputs(prev => ({ ...prev, [activeItem.inputField]: '' }));
+                    }
+                  }}
+                />
+                <span>清空已保存 Key</span>
+              </label>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SysIpQualityPage({ density = 'compact' }) {
   const { t: tr } = useT();
   const shell = useShell();
   const [mode, setMode] = React.useState('probe');
   const [nqOverview, setNqOverview] = React.useState(null);
   const [nqLoading, setNqLoading] = React.useState(true);
+  const [ipRepMeta, setIpRepMeta] = React.useState({ preferredProvider: 'auto' });
 
   const loadNqOverview = React.useCallback(async () => {
     setNqLoading(true);
@@ -5451,6 +5792,9 @@ function SysIpQualityPage({ density = 'compact' }) {
       const d = result?.data || result || {};
       const ip = d.ipCheck || {};
       setCheckCfg(c => ({ ...c, enabled: !!ip.enabled, intervalHours: Number(ip.checkInterval || ip.intervalHours || c.intervalHours) }));
+      if (d.ipReputation) {
+        setIpRepMeta(d.ipReputation);
+      }
       const map = (v) => ({ enabled: !!v?.enabled, host: v?.serverIp || '', port: Number(v?.sshPort || 22), username: v?.username || '', password: v?.password || '', connected: false, testing: false });
       setTelecom(map(d.telecom)); setUnicom(map(d.unicom)); setMobile(map(d.mobile));
     } catch (e) {
@@ -5512,6 +5856,7 @@ function SysIpQualityPage({ density = 'compact' }) {
             <div style={{ display: 'inline-flex', padding: 3, borderRadius: 'var(--radius)', background: 'var(--bg-2)', border: '1px solid var(--border)' }}>
               {[
                 { id: 'probe', label: tr('nq.modeProbe') },
+                { id: 'reputation', label: '纯净度数据源' },
                 { id: 'legacy', label: tr('nq.modeLegacy') },
               ].map(tab => (
                 <button key={tab.id} type="button" onClick={() => setMode(tab.id)}
@@ -5535,6 +5880,15 @@ function SysIpQualityPage({ density = 'compact' }) {
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2, display: 'flex', flexDirection: 'column', gap: 14 }}>
         {mode === 'probe' ? (
           <NetworkQualityWorkbench overview={nqOverview} loading={nqLoading} onReload={loadNqOverview} shell={shell} tr={tr} density={density} />
+        ) : mode === 'reputation' ? (
+          <IpReputationConfigPanel
+            meta={ipRepMeta}
+            shell={shell}
+            onSaved={(next) => {
+              if (next) setIpRepMeta(next);
+              else loadSettings();
+            }}
+          />
         ) : (
           <>
         {/* 1. IP 质量检测全局配置通栏卡片（对齐客户端标准） */}

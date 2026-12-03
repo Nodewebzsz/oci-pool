@@ -22,6 +22,33 @@ struct IpQualityService {
         try IpQualityJSON.ensureOK(raw, fallback: "保存 IP 检测配置失败")
     }
 
+    /// POST `/api/system/updateIpReputationConfig`
+    func updateIpReputation(
+        preferredProvider: String,
+        ipapiIsKey: String, clearIpapiIsKey: Bool,
+        abuseIpDbKey: String, clearAbuseIpDbKey: Bool,
+        ipqsKey: String, clearIpqsKey: Bool,
+        proxyCheckKey: String, clearProxyCheckKey: Bool
+    ) async throws -> IpReputationConfigDTO {
+        let url = try client.makeURL(baseURL, path: "/api/system/updateIpReputationConfig")
+        let raw = try await client.postJSON(url, body: [
+            "preferredProvider": preferredProvider,
+            "ipapiIsKey": ipapiIsKey,
+            "clearIpapiIsKey": clearIpapiIsKey,
+            "abuseIpDbKey": abuseIpDbKey,
+            "clearAbuseIpDbKey": clearAbuseIpDbKey,
+            "ipqsKey": ipqsKey,
+            "clearIpqsKey": clearIpqsKey,
+            "proxyCheckKey": proxyCheckKey,
+            "clearProxyCheckKey": clearProxyCheckKey
+        ])
+        try IpQualityJSON.ensureOK(raw, fallback: "保存 IP 纯净度数据源配置失败")
+        if let root = IpQualityJSON.obj(raw), let d = root["data"] as? [String: Any] {
+            return IpQualityJSON.parseReputation(d)
+        }
+        return try await fetchConfigs().ipReputation
+    }
+
     /// POST `/system/vps/saveConfig`
     func saveVPS(_ config: VPSConfigDTO) async throws {
         let url = try client.makeURL(baseURL, path: "/system/vps/saveConfig")

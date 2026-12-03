@@ -18,7 +18,13 @@ final class InstancesViewModel: ObservableObject {
     @Published var selectedParentId: String = ""
     @Published var selectedRegionId: String = ""
     @Published var filterTenantId: String? = nil
-    @Published var namesHidden = true
+    @Published var namesHidden = true {
+        didSet {
+            if session.isPrivacyMasked != namesHidden {
+                session.isPrivacyMasked = namesHidden
+            }
+        }
+    }
 
     @Published var activeSheet: InstanceSheet?
     /// SSH / 控制台 / 网络管理 / 远程命令整页（非 sheet）
@@ -48,7 +54,13 @@ final class InstancesViewModel: ObservableObject {
     @Published var ddLogLines: [String] = []
     @Published var ddRunning = false
 
+    // 实例详情内嵌 IP 纯净度检测
+    @Published var ipReputation: InstanceIpReputation? = nil
+    @Published var ipReputationLoading = false
+    @Published var ipReputationError: String? = nil
+
     private let session: AppSession
+    private var privacyCancellable: AnyCancellable?
     private var service: InstancesService { InstancesService(baseURL: session.serverURL) }
 
     var runningCount: Int { rows.filter(\.isRunning).count }
@@ -60,6 +72,13 @@ final class InstancesViewModel: ObservableObject {
 
     init(session: AppSession = .shared) {
         self.session = session
+        self.namesHidden = session.isPrivacyMasked
+        self.privacyCancellable = session.$isPrivacyMasked
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] masked in
+                guard let self = self else { return }
+                if self.namesHidden != masked { self.namesHidden = masked }
+            }
     }
 
     func start() {
@@ -299,6 +318,42 @@ final class InstancesViewModel: ObservableObject {
     }
 
     // MARK: - Sheets open
+
+    func openDetail(_ item: InstanceItem) {
+        ipReputation = nil
+        ipReputationError = nil
+        ipReputationLoading = false
+        activeSheet = .detail(item)
+        let ip = item.publicIps.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ip.isEmpty && ip != "—" && ip != "-" {
+            loadIpReputation(ip: ip, refresh: false)
+        }
+    }
+
+    func loadIpReputation(ip: String, refresh: Bool = false) {
+        let target = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty, target != "—", target != "-" else { return }
+        ipReputationLoading = true
+        ipReputationError = nil
+        Task {
+            do {
+                let rep = try await service.inspectIpReputation(ip: target, refresh: refresh)
+                self.ipReputation = rep
+                self.ipReputationLoading = false
+            } catch {
+                self.ipReputationError = error.localizedDescription
+                self.ipReputationLoading = false
+            }
+        }
+    }
+
+    func openSecurityRules(_ item: InstanceItem) {
+        guard item.tenantId > 0 || Int64(item.tenantIdStr) != nil else {
+            ToastCenter.shared.error("缺少租户 ID，无法打开安全规则")
+            return
+        }
+        activeSheet = .securityRules(item)
+    }
 
     func openUpdateName(_ item: InstanceItem) {
         formText = item.displayName

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>消息通知与安全设置 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #060a0d;
+    color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151c21" stroke="#323c44" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#f6f9fb"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+      <h1 class="text-[15.5px] font-bold" style="color:#f6f9fb;">通知与安全风控</h1>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style="background:rgba(53,193,119,0.14);color:#35c177;border:1px solid rgba(53,193,119,0.35);">测试推送</span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-6 space-y-4">
+  <!-- 2-Way Switch -->
+  <div class="p-1 rounded-xl grid grid-cols-2 gap-1" style="background:#151c21;border:1px solid #232a2f;">
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12.5px] font-semibold" style="background:#0d1216;color:#35c177;border:1px solid rgba(53,193,119,0.35);"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg> 消息通知 (3/4)</div>
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12.5px] font-medium" style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg> 安全与风控</div>
+  </div>
+
+  <!-- Notification Channels (NotifyMgmtPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <span class="text-[12px] font-semibold" style="color:#8695a0;">推送渠道（抢机成功 / 告警 / 登录验证码）</span>
+      <span class="text-[11px] font-mono" style="color:#35c177;">● 3 路就绪</span>
+    </div>
+    <div class="space-y-2.5">
+
+      <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:rgba(104,152,232,0.14);color:#6898e8;"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></div>
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-bold truncate" style="color:#f6f9fb;">Telegram Bot</div>
+              <div class="text-[11px] font-mono truncate mt-0.5" style="color:#8695a0;">@ocipool_notify_bot · ChatID 528***19</div>
+            </div>
+          </div>
+          <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 text-[11.5px]" style="border-top:1px solid #232a2f;">
+          <span style="color:#8695a0;">已订阅：开机成功 · 异常告警 · 登录码</span>
+          <span class="font-semibold" style="color:#35c177;">配置 ›</span>
+        </div>
+      </div>
+      <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:rgba(53,193,119,0.14);color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg></div>
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-bold truncate" style="color:#f6f9fb;">Bark (iOS 原生推送)</div>
+              <div class="text-[11px] font-mono truncate mt-0.5" style="color:#8695a0;">https://api.day.app · DeviceKey 已配置</div>
+            </div>
+          </div>
+          <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 text-[11.5px]" style="border-top:1px solid #232a2f;">
+          <span style="color:#8695a0;">已订阅：开机成功 · 异常告警 · 登录码</span>
+          <span class="font-semibold" style="color:#35c177;">配置 ›</span>
+        </div>
+      </div>
+      <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:rgba(0,182,190,0.14);color:#00b6be;"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></div>
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-bold truncate" style="color:#f6f9fb;">钉钉自定义机器人</div>
+              <div class="text-[11px] font-mono truncate mt-0.5" style="color:#8695a0;">Webhook + 加签 Secret 已启用</div>
+            </div>
+          </div>
+          <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 text-[11.5px]" style="border-top:1px solid #232a2f;">
+          <span style="color:#8695a0;">已订阅：开机成功 · 异常告警 · 登录码</span>
+          <span class="font-semibold" style="color:#35c177;">配置 ›</span>
+        </div>
+      </div>
+      <div class="rounded-xl p-3.5 space-y-2.5" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:#151c21;color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-bold truncate" style="color:#f6f9fb;">飞书自定义机器人</div>
+              <div class="text-[11px] font-mono truncate mt-0.5" style="color:#8695a0;">未配置 Webhook 地址</div>
+            </div>
+          </div>
+          <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-start" style="background:#323c44;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- System Security & Access Control (SysSettingPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">身份认证与 IP 风控策略</span>
+      </div>
+    </div>
+    <div class="rounded-xl divide-y overflow-hidden" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="px-3.5 py-3 flex items-center justify-between" style="border-color:#232a2f;">
+        <div>
+          <div class="text-[13px] font-semibold" style="color:#f6f9fb;">TOTP 双因素认证 (MFA)</div>
+          <div class="text-[11px]" style="color:#8695a0;">登录控制台强制校验 6 位动态口令</div>
+        </div>
+        <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+      </div>
+      <div class="px-3.5 py-3 flex items-center justify-between" style="border-color:#232a2f;">
+        <div>
+          <div class="text-[13px] font-semibold" style="color:#f6f9fb;">Telegram 登录恢复通道</div>
+          <div class="text-[11px]" style="color:#8695a0;">忘记主密码时通过 Bot 验证码安全重置</div>
+        </div>
+        <div class="w-[42px] h-[24px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[20px] h-[20px] rounded-full bg-white shadow-sm"></div>
+  </div>
+      </div>
+      <div class="px-3.5 py-3 flex items-center justify-between" style="border-color:#232a2f;">
+        <div>
+          <div class="text-[13px] font-semibold" style="color:#f6f9fb;">IP 白名单与爆破封禁</div>
+          <div class="text-[11px]" style="color:#8695a0;">已放行 3 个常用 IP · 自动拦截 12 次异常登录</div>
+        </div>
+        <span class="text-[11.5px] font-semibold" style="color:#35c177;">管理 ›</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#323c44;"></div></div>
+</main>
+
+</body>
+</html>

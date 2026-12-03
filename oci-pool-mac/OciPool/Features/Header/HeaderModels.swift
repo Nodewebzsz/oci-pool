@@ -22,6 +22,24 @@ struct SysMessagePage: Equatable {
     var pageNum: Int = 1
 }
 
+/// 抢机引擎实时状态模型（对齐 Web `GET /boot/engine/status`）
+struct EnginePoolSnapshot: Equatable {
+    var activeThreads: Int = 0
+    var queueSize: Int = 0
+    var poolSize: Int = 0
+}
+
+struct EngineStatusInfo: Equatable {
+    var running: Bool = true
+    var totalTasks: Int = 0
+    var runningTasks: Int = 0
+    var activeKeyCount: Int = 0
+    var batchSize: Int = 0
+    var parentPool: EnginePoolSnapshot = EnginePoolSnapshot()
+    var ociApiPool: EnginePoolSnapshot = EnginePoolSnapshot()
+    var loaded: Bool = false
+}
+
 // MARK: - Version（Mac 客户端：GitHub Release DMG）
 
 struct VersionCheckInfo: Equatable {

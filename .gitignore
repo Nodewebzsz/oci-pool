@@ -39,6 +39,10 @@ oci-pool-win/**/*.suo
 oci-pool-mac/.build/
 # xcodebuild -derivedDataPath ./DerivedData（勿提交，体积巨大）
 oci-pool-mac/DerivedData/
+
+# ---------- oci-pool-ios (Xcode / local build) ----------
+oci-pool-ios/.build/
+oci-pool-ios/DerivedData/
 # 其它本机 DerivedData / 通用 Xcode 缓存
 **/DerivedData/
 xcuserdata/

@@ -108,10 +108,17 @@ struct DashboardView: View {
 
     // MARK: - KPI（5 列 · gap 12 · marginBottom 14）
 
+    private var apiSubtitleText: String? {
+        let active = max(0, model.tenantPortrait.totalMainTenants)
+        let inactive = max(0, model.tenantPortrait.inactiveCount)
+        guard active + inactive > 0 else { return nil }
+        return "有效 \(active) · 失效 \(inactive)"
+    }
+
     private var kpiGrid: some View {
         HStack(alignment: .top, spacing: 12) {
             kpiCard(icon: "list.bullet", iconColor: AppTheme.cyan, title: "总 API 数",
-                    value: "\(model.stats.totalApiCalls)")
+                    value: "\(model.stats.totalApiCalls)", subtitle: apiSubtitleText)
             kpiCard(icon: "server.rack", iconColor: AppTheme.sidebarActive, title: "总 BOOT 实例数",
                     value: "\(model.stats.totalBootInstances)")
             kpiCard(icon: "arrow.triangle.2.circlepath", iconColor: AppTheme.info, title: "总抢机次数",
@@ -121,10 +128,11 @@ struct DashboardView: View {
             kpiCard(icon: "xmark.circle", iconColor: AppTheme.danger, title: "抢机失败次数",
                     value: "\(model.stats.failCounts)")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Web KPICard：bg-1 卡 · radius 8 · padding 14px 16px · 图标 36(18% 底) · 标签 11 fg-3 / 数值 22·700 fg-0
-    private func kpiCard(icon: String, iconColor: Color, title: String, value: String) -> some View {
+    private func kpiCard(icon: String, iconColor: Color, title: String, value: String, subtitle: String? = nil) -> some View {
         HStack(alignment: .center, spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
@@ -145,12 +153,18 @@ struct DashboardView: View {
                     .foregroundColor(AppTheme.navIcon(dark))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                if let subtitle = subtitle, !subtitle.isEmpty {
+                    Text(L(subtitle))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(AppTheme.sidebarBg(dark))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
@@ -585,20 +599,101 @@ struct DashboardView: View {
     }
 
     private var grabTrendCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let attempts = max(0, model.stats.totalAttempts)
+        let success = max(0, model.stats.successfulAttempts)
+        let failed = max(0, model.stats.failCounts)
+        let rate: Double = attempts > 0 ? (Double(success) / Double(attempts) * 100.0) : Double(model.stats.successRate)
+        let rateText = String(format: "%.1f%%", rate)
+
+        return VStack(alignment: .leading, spacing: 0) {
             cardHeader(icon: "chart.bar", iconColor: AppTheme.cyan,
-                       title: "抢机趋势 · 过去 24 小时",
-                       subtitle: "后端当前仅提供累计统计，未提供历史趋势接口") {
-                HStack(spacing: 12) {
-                    legendItem(color: AppTheme.cyan, shape: .square, label: "抢机尝试")
-                    legendItem(color: AppTheme.sidebarActive, shape: .circle, label: "成功")
+                       title: "抢机成效概览",
+                       subtitle: "基于抢机引擎实时累计统计") {
+                AppButton(title: "抢机监控", systemImage: "arrow.right", kind: .secondary) {
+                    NavigationState.shared.selected = .boot
                 }
             }
 
-            EmptyBarChart(labels: timeLabels, dark: dark)
-                .frame(height: 200)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .lastTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("累计抢机成功率"))
+                            .font(.system(size: 11))
+                            .foregroundColor(AppTheme.textTertiary(dark))
+                        Text(L(rateText))
+                            .font(.system(size: 26, weight: .bold, design: .monospaced))
+                            .foregroundColor(AppTheme.sidebarActive)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(L("已纳管开机任务"))
+                            .font(.system(size: 11))
+                            .foregroundColor(AppTheme.textTertiary(dark))
+                        Text(L("\(model.stats.totalBootInstances)"))
+                            .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                            .foregroundColor(AppTheme.navIcon(dark))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.sidebarHover(dark)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.border(dark).opacity(0.65), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    let other = max(0, attempts - success - failed)
+                    let denom = max(attempts, success + failed)
+                    let breakdownText: String = {
+                        if attempts == 0 { return "暂无尝试记录" }
+                        if other > 0 { return "成功 \(success) · 失败 \(failed) · 其余 \(other)（共 \(attempts)）" }
+                        return "成功 \(success) · 失败 \(failed)（共 \(attempts)）"
+                    }()
+                    HStack {
+                        Text(L("尝试结果分布"))
+                            .font(.system(size: 11))
+                            .foregroundColor(AppTheme.textSecondary(dark))
+                        Spacer()
+                        Text(L(breakdownText))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(AppTheme.textSecondary(dark))
+                            .lineLimit(1)
+                    }
+                    GeometryReader { geo in
+                        let sRatio = denom > 0 ? min(1, CGFloat(success) / CGFloat(denom)) : 0
+                        let fRatio = denom > 0 ? min(1 - sRatio, CGFloat(failed) / CGFloat(denom)) : 0
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(AppTheme.bg3(dark))
+                            HStack(spacing: 0) {
+                                if sRatio > 0 {
+                                    Rectangle()
+                                        .fill(AppTheme.sidebarActive)
+                                        .frame(width: geo.size.width * sRatio)
+                                }
+                                if fRatio > 0 {
+                                    Rectangle()
+                                        .fill(AppTheme.danger.opacity(0.78))
+                                        .frame(width: geo.size.width * fRatio)
+                                }
+                            }
+                            .clipShape(Capsule())
+                        }
+                    }
+                    .frame(height: 8)
+                    if other > 0 {
+                        Text(L("注：“其余”包含无报错轮询未中或手动重置失败次数后的历史尝试，不计入失败。"))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(AppTheme.textTertiary(dark))
+                            .lineLimit(2)
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    grabStatTile(title: "总抢机次数", value: "\(attempts)", color: AppTheme.info)
+                    grabStatTile(title: "抢机成功次数", value: "\(success)", color: AppTheme.sidebarActive)
+                    grabStatTile(title: "抢机失败次数", value: "\(failed)", color: AppTheme.danger)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
         .background(AppTheme.sidebarBg(dark))
         .overlay(
@@ -606,6 +701,24 @@ struct DashboardView: View {
                 .stroke(AppTheme.border(dark), lineWidth: 1)
         )
         .cornerRadius(8)
+    }
+
+    private func grabStatTile(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L(title))
+                .font(.system(size: 10.5))
+                .foregroundColor(AppTheme.textTertiary(dark))
+                .lineLimit(1)
+            Text(L(value))
+                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .foregroundColor(color)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 7).fill(AppTheme.sidebarHover(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(AppTheme.border(dark).opacity(0.65), lineWidth: 1))
     }
 
     private var activityCard: some View {

@@ -33,6 +33,7 @@ public class UserRes {
     private boolean canManage;
     private boolean canResetPassword;
     private boolean canDelete;
+    private boolean currentPanelUser;
 
     public UserRes(String id, String username, String lifecycleState, String userId, String email,
                    Date lastSuccessfulLoginTime, Date timeCreated, String domain) {

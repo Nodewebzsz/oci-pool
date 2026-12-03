@@ -165,13 +165,16 @@ function TenantCostPage({ density, ctx, navigate }) {
     return m ? m[1] : getRegionSimpleName(r);
   };
 
+  const masked = shell?.privacyMasked ?? true;
+
   const tenantSubtitle = useMemoCost(() => {
     if (!tenant) return '';
-    const name = getTenantName(tenant) || '';
+    const rawName = getTenantName(tenant) || '';
+    const name = masked ? window.maskName(rawName) : rawName;
     const regCode = getTenantRegion(tenant) || '';
     const regCn = regionShortName(regCode) || regCode || '—';
     return `${name} · ${regCn}`;
-  }, [tenant]);
+  }, [tenant, masked]);
 
   const money = (v) => `$${Number(v || 0).toFixed(4)}`;
   const money6 = (v) => `$${Number(v || 0).toFixed(6)}`;

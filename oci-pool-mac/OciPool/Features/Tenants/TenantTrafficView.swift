@@ -87,7 +87,8 @@ struct TenantTrafficView: View {
     var body: some View {
         let regionCn = tenant.map { t -> String in
             let reg = t.regionNameText.isEmpty ? (t.region.isEmpty ? "—" : t.region) : t.regionNameText
-            return "\(t.displayName) · \(reg)"
+            let name = model.namesHidden ? t.maskedName : t.displayName
+            return "\(name) · \(reg)"
         }
 
         return PageScaffold(

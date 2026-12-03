@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_blank" name="shell-type"/><title>OCI-Pool Authentication</title><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<style>@layer base{html,body{width:100%;margin:0;padding:0;background-color:#060a0d;}body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;font-family:'Inter',sans-serif;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: 'class', theme: { extend: { colors: {
+            "on-tertiary-container": "#04150c",
+            "on-primary": "#04150c",
+            "surface-container": "#161e24",
+            "on-primary-container": "#f0f6fc",
+            "tertiary-fixed": "#291c0e",
+            "primary": "#35c177",
+            "surface-dim": "#040709",
+            "secondary-fixed": "#0f291e",
+            "primary-fixed": "#10281d",
+            "on-secondary-fixed": "#4ae390",
+            "surface-container-low": "#11171c",
+            "secondary": "#2dd4bf",
+            "on-tertiary-fixed": "#f2a866",
+            "on-primary-fixed": "#56e398",
+            "on-secondary-container": "#4ae390",
+            "surface-tint": "#35c177",
+            "surface-bright": "#0d1216",
+            "surface": "#060a0d",
+            "primary-container": "#238636",
+            "primary-fixed-dim": "#56e398",
+            "surface-variant": "#1b242c",
+            "on-tertiary": "#04150c",
+            "on-error-container": "#ff8a8a",
+            "on-surface-variant": "#8b949e",
+            "on-primary-fixed-variant": "#56e398",
+            "on-background": "#f0f6fc",
+            "on-surface": "#f0f6fc",
+            "tertiary-fixed-dim": "#f2a866",
+            "tertiary": "#f0a34b",
+            "outline-variant": "#23303b",
+            "inverse-on-surface": "#0d1216",
+            "surface-container-highest": "#1f2a33",
+            "on-secondary": "#04150c",
+            "tertiary-container": "#b5691d",
+            "background": "#060a0d",
+            "error": "#f26d6d",
+            "inverse-surface": "#e6edf3",
+            "on-secondary-fixed-variant": "#4ae390",
+            "inverse-primary": "#35c177",
+            "surface-container-high": "#1b242c",
+            "on-tertiary-fixed-variant": "#f2a866",
+            "error-container": "#2c1416",
+            "secondary-fixed-dim": "#193c2d",
+            "on-error": "#0d1216",
+            "secondary-container": "#0f291e",
+            "outline": "#6e7681",
+            "surface-container-lowest": "#0d1216"
+          }, borderRadius: { 'DEFAULT': '0.25rem', 'lg': '0.5rem', 'xl': '0.75rem', 'full': '9999px' }, fontFamily: { 'headline': ['Inter'], 'display': ['Inter'], 'body': ['Inter'], 'label': ['Public Sans'], 'mono': ['JetBrains Mono', 'monospace'] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style id="iphone13pm-enforce">html,body{width:428px!important;max-width:428px!important;margin-left:auto!important;margin-right:auto!important;overflow-x:hidden!important;}svg.lucide-icon{display:inline-block;vertical-align:middle;}</style>
+</head><body class="bg-surface text-on-surface flex flex-col min-h-full selection:bg-primary-fixed selection:text-on-primary-fixed"><div class="fixed top-0 w-full z-50 bg-surface/90 backdrop-blur-xl pt-safe"><div class="flex items-center justify-between px-7 h-12 text-xs font-semibold text-on-surface"><span class="tracking-tight font-mono text-[14px] font-semibold">9:41</span><div class="flex items-center gap-1.5" aria-hidden="true">
+<svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+<svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+<svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="15.5" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+</div></div></div><main class="flex flex-col relative w-full pb-safe bg-surface min-h-screen pt-12"><div class="flex flex-col w-full px-5 pb-12 pt-2">
+<!-- Top Utility Bar: Theme Style & Demo Preview -->
+<div class="flex items-center justify-end w-full mb-7 gap-2"><button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-xs font-medium text-on-surface border border-[#1e2a34]" id="theme-btn" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-primary" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span class="text-[11.5px]">界面风格</span></button><button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-xs font-medium text-on-surface border border-[#1e2a34]" id="demo-btn" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-secondary" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg><span class="text-[11.5px]">演示预览</span></button></div>
+<!-- Brand Hero Header -->
+<div class="flex flex-col items-center text-center mb-8">
+<div class="flex items-center justify-center w-16 h-16 mb-3.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block shadow-lg shadow-black/40 rounded-[18px]"><rect x="1" y="1" width="62" height="62" rx="17" fill="#0d1216" stroke="rgba(53,193,119,0.32)" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#e6edf3"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+</div>
+<h1 class="text-2xl font-bold font-headline tracking-tight text-on-surface flex items-center gap-2">
+<span>OCI-POOL</span>
+<span class="text-[11px] leading-none font-mono font-semibold px-2 py-1 rounded-md bg-[#161e24] border border-[#25333e] text-[#8b949e] tracking-normal">v1.1.65</span>
+</h1>
+<p class="text-[13px] text-on-surface-variant font-medium mt-1.5">多租户 Oracle Cloud 池化运维平台</p>
+</div>
+<!-- Section 1: Remote Server Endpoint (Single Compact Row) -->
+<div class="w-full mb-5">
+<div class="flex items-center justify-between px-1 mb-2">
+<span class="text-[12px] font-semibold text-on-surface-variant tracking-wide">远程服务端</span>
+<span class="text-[11px] font-mono text-secondary flex items-center gap-1.5 font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+        HTTPS
+      </span>
+</div>
+<div class="bg-surface-container rounded-2xl p-3 shadow-sm border border-[#1e2a34]">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2.5 flex-1 min-w-0">
+<div class="w-9 h-9 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary flex-shrink-0 border border-[#1e2a34]">
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+</div>
+<div class="flex-1 min-w-0">
+<div class="text-[10.5px] text-on-surface-variant font-medium leading-none mb-1 flex items-center gap-1.5"><span>服务端地址</span><span class="text-primary font-semibold">切换 ›</span></div>
+<div class="text-[12.5px] font-mono font-semibold text-on-surface whitespace-nowrap truncate">https://oci.example.com</div>
+</div>
+</div>
+<div class="flex items-center gap-2 flex-shrink-0">
+<div class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-mono font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span>28ms</span>
+</div>
+<button class="w-8 h-8 rounded-lg bg-surface-container-lowest flex items-center justify-center text-on-surface-variant hover:text-primary active:scale-90 transition-all border border-[#1e2a34]" id="ping-btn" type="button">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Section 2: Authentication Credentials Card -->
+<div class="w-full mb-5">
+<div class="px-1 mb-2 flex items-center"><span class="text-[12px] font-semibold text-on-surface-variant tracking-wide">管理员凭据</span></div>
+<div class="bg-surface-container rounded-2xl p-3.5 shadow-sm border border-[#1e2a34] space-y-3">
+<!-- Admin Account Row -->
+<div class="flex items-center justify-between gap-3 bg-surface-container-lowest px-3.5 py-2.5 rounded-xl border border-[#1e2a34]">
+<div class="flex items-center gap-2.5 flex-1 min-w-0">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-on-surface-variant" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+<div class="flex-1 min-w-0">
+<label class="block text-[10.5px] text-on-surface-variant font-medium leading-tight">管理员账号</label>
+<input class="w-full bg-transparent text-[13.5px] font-mono font-semibold text-on-surface focus:outline-none p-0 mt-0.5" id="username-input" placeholder="admin" type="text" value="admin"/>
+</div>
+</div>
+<button class="text-on-surface-variant/60 hover:text-on-surface p-1" onclick="document.getElementById('username-input').value='';" type="button">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+</button>
+</div>
+<!-- Password Row -->
+<div class="flex items-center justify-between gap-3 bg-surface-container-lowest px-3.5 py-2.5 rounded-xl border border-[#1e2a34]">
+<div class="flex items-center gap-2.5 flex-1 min-w-0">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-on-surface-variant" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+<div class="flex-1 min-w-0">
+<label class="block text-[10.5px] text-on-surface-variant font-medium leading-tight">登录密码</label>
+<input class="w-full bg-transparent text-[13.5px] font-mono font-semibold text-on-surface placeholder:text-on-surface-variant/45 focus:outline-none p-0 mt-0.5" id="password-input" placeholder="输入登录密码" type="password" value=""/>
+</div>
+</div>
+<button class="text-on-surface-variant/70 hover:text-primary p-1" id="toggle-pwd-btn" type="button">
+<svg id="pwd-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
+</div>
+<!-- Remember & Forgot Password Row -->
+<div class="flex items-center justify-between pt-1 px-0.5">
+<div class="flex items-center gap-2.5">
+<span class="text-[12.5px] font-medium text-on-surface">记住登录 (30 天)</span>
+<label class="relative inline-flex items-center cursor-pointer"><input checked="" class="sr-only peer" id="remember-device" type="checkbox"/><div class="w-11 h-6 bg-surface-container-highest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-secondary"></div></label>
+</div>
+<button class="text-[12.5px] font-medium text-primary hover:opacity-80 transition-opacity" type="button">忘记密码？</button>
+</div>
+</div>
+</div>
+<!-- Primary Action CTA Button -->
+<div class="w-full mb-6">
+<button class="w-full py-3.5 px-4 rounded-2xl bg-primary text-on-primary font-semibold text-[15px] shadow-md hover:bg-primary-container active:scale-[0.98] transition-all flex items-center justify-center gap-2" id="submit-login" type="button">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+<span>登录控制台</span>
+</button>
+</div>
+<!-- Minimal Version Footnote -->
+<div class="pt-1 flex items-center justify-center text-center text-[11.5px] font-mono text-on-surface-variant/65">OCI-POOL iOS · v1.1.65</div>
+</div>
+<script>
+  // Simple micro-interactions for authentic native touch response
+  const togglePwdBtn = document.getElementById('toggle-pwd-btn');
+  const pwdInput = document.getElementById('password-input');
+  const pwdIcon = document.getElementById('pwd-icon');
+
+  if (togglePwdBtn && pwdInput && pwdIcon) {
+    togglePwdBtn.addEventListener('click', () => {
+      if (pwdInput.type === 'password') {
+        pwdInput.type = 'text';
+        pwdIcon.innerText = 'visibility_off';
+      } else {
+        pwdInput.type = 'password';
+        pwdIcon.innerText = 'visibility';
+      }
+    });
+  }
+
+  // Segment toggle
+  const segTotp = document.getElementById('seg-totp');
+  const segMsg = document.getElementById('seg-msg');
+
+  if (segTotp && segMsg) {
+    segTotp.addEventListener('click', () => {
+      segTotp.className = 'flex-1 py-1.5 rounded-lg text-center font-medium bg-surface-container-lowest text-on-surface shadow-sm transition-all text-[11px] flex items-center justify-center gap-1';
+      segMsg.className = 'flex-1 py-1.5 rounded-lg text-center font-medium text-on-surface-variant hover:text-on-surface transition-all text-[11px] flex items-center justify-center gap-1';
+    });
+
+    segMsg.addEventListener('click', () => {
+      segMsg.className = 'flex-1 py-1.5 rounded-lg text-center font-medium bg-surface-container-lowest text-on-surface shadow-sm transition-all text-[11px] flex items-center justify-center gap-1';
+      segTotp.className = 'flex-1 py-1.5 rounded-lg text-center font-medium text-on-surface-variant hover:text-on-surface transition-all text-[11px] flex items-center justify-center gap-1';
+    });
+  }
+
+  // Ping button micro animation
+  const pingBtn = document.getElementById('ping-btn');
+  if (pingBtn) {
+    pingBtn.addEventListener('click', () => {
+      const icon = pingBtn.querySelector('.material-symbols-outlined');
+      if (icon) {
+        icon.classList.add('animate-spin');
+        setTimeout(() => icon.classList.remove('animate-spin'), 650);
+      }
+    });
+  }
+</script><div class="fixed bottom-0 inset-x-0 pointer-events-none pb-2 pt-1 flex justify-center"><div class="w-32 h-1 bg-on-surface-variant/30 rounded-full"></div></div></main></body></html>

@@ -12,7 +12,16 @@ final class TenantsViewModel: ObservableObject {
     @Published private(set) var hasLoadedOnce = false
     @Published var pageState = PageState(page: 0, size: 20)
     @Published var searchText = ""
-    @Published var namesHidden = true
+    @Published var namesHidden = true {
+        didSet {
+            if session.isPrivacyMasked != namesHidden {
+                session.isPrivacyMasked = namesHidden
+            }
+            if detailNamesHidden != namesHidden {
+                detailNamesHidden = namesHidden
+            }
+        }
+    }
     @Published var activeSheet: TenantSheet?
 
     // Add form
@@ -144,6 +153,10 @@ final class TenantsViewModel: ObservableObject {
     @Published var quotaParent: TenantItem?
     @Published var quotaRegions: [TenantRegionOption] = []
     @Published var quotaTenantId = ""
+    @Published var quotaSummary: TenantAlwaysFreeSummary? = nil
+    @Published var quotaSummaryLoading = false
+    @Published var quotaSummaryError = ""
+    @Published var quotaSummaryTenantId = ""
     @Published var quotaService = "compute"
     @Published var quotaPage = 0
     @Published var quotaPageSize = 20
@@ -331,11 +344,21 @@ final class TenantsViewModel: ObservableObject {
     private var aiTenantId: Int64 = 0
 
     private let session: AppSession
+    private var privacyCancellable: AnyCancellable?
     private var searchTask: Task<Void, Never>?
     private var service: TenantsService { TenantsService(baseURL: session.serverURL) }
 
     init(session: AppSession = .shared) {
         self.session = session
+        self.namesHidden = session.isPrivacyMasked
+        self.detailNamesHidden = session.isPrivacyMasked
+        self.privacyCancellable = session.$isPrivacyMasked
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] masked in
+                guard let self = self else { return }
+                if self.namesHidden != masked { self.namesHidden = masked }
+                if self.detailNamesHidden != masked { self.detailNamesHidden = masked }
+            }
     }
 
     // MARK: - Lifecycle
@@ -2036,6 +2059,10 @@ final class TenantsViewModel: ObservableObject {
         quotaLoading = false
         quotaTenantId = "\(item.id)"
         quotaRegions = []
+        quotaSummary = nil
+        quotaSummaryLoading = false
+        quotaSummaryError = ""
+        quotaSummaryTenantId = ""
         Task {
             do {
                 let regs = try await service.listRegions(parentId: item.id)
@@ -2060,16 +2087,49 @@ final class TenantsViewModel: ObservableObject {
         quotaError = ""
         quotaRegionLabel = ""
         quotaHasNext = false
+        quotaSummary = nil
+        quotaSummaryLoading = false
+        quotaSummaryError = ""
+        quotaSummaryTenantId = ""
         quotaLoading = false
         quotaPage = 0
         quotaTenantId = ""
     }
 
-    func queryQuota(page: Int? = nil) async {
+    /// 独立刷新 Always Free 汇总（仅在首次查询、切换租户或显式刷新时触发；分页与切服务类型绝不覆盖）
+    func loadQuotaAlwaysFreeSummary(force: Bool = false) async {
+        guard let tid = Int64(quotaTenantId) else { return }
+        let tidStr = "\(tid)"
+        if !force, quotaSummaryTenantId == tidStr, quotaSummary != nil, quotaSummaryError.isEmpty {
+            return
+        }
+        quotaSummaryLoading = true
+        quotaSummaryError = ""
+        if quotaSummaryTenantId != tidStr {
+            quotaSummary = nil
+        }
+        defer { quotaSummaryLoading = false }
+        do {
+            let summary = try await service.alwaysFreeQuotaSummary(tenantId: tid)
+            quotaSummary = summary
+            quotaSummaryTenantId = tidStr
+        } catch {
+            quotaSummary = nil
+            quotaSummaryTenantId = tidStr
+            quotaSummaryError = error.localizedDescription
+        }
+    }
+
+    func queryQuota(page: Int? = nil, refreshSummary: Bool = false) async {
         if let page = page { quotaPage = page }
         guard let tid = Int64(quotaTenantId) else {
             ToastCenter.shared.error("请选择租户")
             return
+        }
+        // 首次查询、切换租户或显式刷新时并行刷新独立 Always Free 汇总；翻页/改每页条数不改动汇总
+        let needSummary = refreshSummary || quotaSummaryTenantId != "\(tid)" || quotaSummary == nil
+        if needSummary {
+            Task { await loadQuotaAlwaysFreeSummary(force: refreshSummary) }
         }
         quotaLoading = true
         quotaError = ""
@@ -2372,6 +2432,73 @@ final class TenantsViewModel: ObservableObject {
         bootSelectedVersion = ver
         if let hit = bootVersions.first(where: { $0.operatingSystemVersion == ver }) {
             bootImageId = hit.imageId
+        }
+    }
+
+    /// 打开极速开机预设弹窗（ARM 4C24G / AMD Micro 一键创建，底部可切完整开机工作台）
+    func openQuickBoot(_ item: TenantItem) {
+        FloatingMenuDismiss.all()
+        bootRegionOptions = []
+        activeSheet = .quickBoot(item)
+        Task {
+            do {
+                let list = try await service.listRegions(parentId: item.id)
+                self.bootRegionOptions = list
+            } catch {
+                self.bootRegionOptions = []
+            }
+        }
+    }
+
+    func submitQuickBoot(
+        item: TenantItem,
+        regionTenantId: String,
+        isArm: Bool,
+        loopSeconds: Int
+    ) async -> Bool {
+        guard AppAlert.confirmOracleApiBootRisk() else { return false }
+        let tidStr = regionTenantId.isEmpty ? "\(item.id)" : regionTenantId
+        let tidNum = Int64(tidStr) ?? item.id
+        let shapeType = isArm ? "ARM" : "AMD"
+        do {
+            let images = TenantImageInfo.sortedByVersion(try await service.querySystemImages(tenantId: tidNum, shapeType: shapeType))
+            let preferred = images.first(where: {
+                $0.operatingSystem.localizedCaseInsensitiveContains("ubuntu")
+                    && $0.operatingSystemVersion.contains("24")
+            }) ?? images.first(where: {
+                $0.operatingSystem.localizedCaseInsensitiveContains("ubuntu")
+            }) ?? images.first
+
+            guard let img = preferred, !img.imageId.isEmpty else {
+                ToastCenter.shared.error("未能获取到可用系统镜像，请前往完整开机工作台手动选择")
+                return false
+            }
+
+            let fields: [String: String] = [
+                "tenantId": tidStr,
+                "ocpu": isArm ? "4" : "1",
+                "memory": isArm ? "24" : "1",
+                "disk": "50",
+                "architecture": shapeType,
+                "loopTime": "\(loopSeconds)",
+                "instanceCount": "1",
+                "rootPassword": randomPassword(),
+                "imageId": img.imageId,
+                "operatingSystem": img.operatingSystem.isEmpty ? "Canonical Ubuntu" : img.operatingSystem,
+                "operatingSystemVersion": img.operatingSystemVersion.isEmpty ? "24.04" : img.operatingSystemVersion,
+                "dayGap": "0",
+                "remark": isArm ? "QuickBoot ARM 满配" : "QuickBoot AMD 保活",
+                "notifyFlag": "NO",
+                "cloudType": "1"
+            ]
+            try await service.saveBootInstance(fields: fields)
+            activeSheet = nil
+            ToastCenter.shared.success("极速开机任务已创建（\(isArm ? "ARM 满配" : "AMD 保活")）")
+            await reload()
+            return true
+        } catch {
+            ToastCenter.shared.error(error.localizedDescription)
+            return false
         }
     }
 

@@ -15,7 +15,7 @@ class PasswordPolicyResourceTest {
     void modernUiPasswordPolicyAllowsZeroTo365DaysAndDefaultsTo120Days() throws IOException {
         String modernUiScript = read("src/main/resources/static/modern-ui/src/tenant-actions.jsx");
 
-        assertTrue(modernUiScript.contains("expiryDays == null ? 120 : Number(p.expiryDays)"));
+        assertTrue(modernUiScript.contains("withDays.length ? Math.min(...withDays) : 120"));
         assertTrue(modernUiScript.contains("parseInt(clean.expireDays) || 120"));
     }
 

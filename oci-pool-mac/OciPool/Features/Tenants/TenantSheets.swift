@@ -39,7 +39,7 @@ struct TenantSheetHost: View {
             case .exportAll:
                 exportSheet(title: "导出租户", onExport: { model.doExportAll() })
             case .exportOne(let t):
-                exportSheet(title: "导出 \(t.displayName)", onExport: { model.doExportOne(t) })
+                exportSheet(title: "导出 \(displayTenantName(t))", onExport: { model.doExportOne(t) })
             case .importJSON:
                 EmptyView()
             case .updateProgress(_, let lines):
@@ -48,6 +48,10 @@ struct TenantSheetHost: View {
                 syncProgressSheet(name: name)
             case .bootCreate(let t):
                 bootCreateSheet(t)
+            case .quickBoot(let t):
+                QuickBootSheetView(tenant: t, model: model)
+                    .environmentObject(appearance)
+                    .environmentObject(session)
             case .regionSub(let t):
                 regionSubSheet(t)
             case .trafficQuery:
@@ -107,13 +111,18 @@ struct TenantSheetHost: View {
     private var panelBg: Color { AppSheetSurface.panelBg(dark) }
     private var border: Color { AppSheetSurface.border(dark) }
 
+    /// 跟随全局隐私脱敏模式输出租户展示名，避免弹窗标题/副标题泄露完整租户名
+    private func displayTenantName(_ t: TenantItem) -> String {
+        model.namesHidden ? t.maskedName : t.displayName
+    }
+
     // MARK: - Add
 
     /// 对齐 Web 端「API 导入租户」弹窗与「API 配置快速导入」卡片
     private var addSheet: some View {
         let isEditManaged = model.editingManagedTenant != nil
         let sheetTitle = isEditManaged
-            ? "修改受限 API 权限 · \(model.editingManagedTenant?.displayName ?? "")"
+            ? "修改受限 API 权限 · \(model.editingManagedTenant.map(displayTenantName) ?? "")"
             : (model.addImportRestrictedMode ? "受限权限导入租户" : "API 导入租户")
         let surface2 = AppSheetSurface.surface2(dark)
         return chrome(title: sheetTitle, systemImage: "bolt.fill", width: 620, height: 740, footer: {
@@ -554,7 +563,7 @@ struct TenantSheetHost: View {
                 if let err = model.formError {
                     Text(L(err)).font(.system(size: 12)).foregroundColor(AppSheetSurface.accentRed(dark))
                 }
-                Text(L(item.displayName))
+                Text(L(displayTenantName(item)))
                     .font(.system(size: 12))
                     .foregroundColor(mutedText)
                     .padding(.top, 4)
@@ -568,7 +577,7 @@ struct TenantSheetHost: View {
             AppButton(title: "关闭", kind: .secondary) { presentationMode.wrappedValue.dismiss() }
         }) {
             VStack(alignment: .leading, spacing: 0) {
-                AppDetailRow(label: "名称", value: t.displayName)
+                AppDetailRow(label: "名称", value: displayTenantName(t))
                 AppDetailRow(label: "类型", value: t.typeText)
                 AppDetailRow(label: "区域", value: t.region.isEmpty ? "—" : t.region)
                 AppDetailRow(
@@ -598,7 +607,7 @@ struct TenantSheetHost: View {
     private func usersSheet(_ t: TenantItem) -> some View {
         let cn = t.regionNameText.isEmpty ? t.region : t.regionNameText
         let reg = (t.region.isEmpty || t.region == cn || t.region.contains(cn) || cn.contains(t.region)) ? cn : "\(cn) (\(t.region))"
-        let subtitle = "\(t.displayName) · \(reg)"
+        let subtitle = "\(displayTenantName(t)) · \(reg)"
 
         return ZStack {
             chrome(
@@ -837,6 +846,7 @@ struct TenantSheetHost: View {
                                 canManage: u.canManage,
                                 canResetPassword: u.canResetPassword,
                                 canDelete: u.canDelete,
+                                currentPanelUser: u.currentPanelUser,
                                 onApiKeys: {
                                     model.openUserApiKeys(for: t, user: u)
                                 },
@@ -1121,7 +1131,7 @@ struct TenantSheetHost: View {
     private func passwordPolicyModalOverlay(_ t: TenantItem) -> some View {
         let cn = t.regionNameText.isEmpty ? t.region : t.regionNameText
         let reg = (t.region.isEmpty || t.region == cn || t.region.contains(cn) || cn.contains(t.region)) ? cn : "\(cn) (\(t.region))"
-        let subtitle = "\(t.displayName) · \(reg)"
+        let subtitle = "\(displayTenantName(t)) · \(reg)"
 
         return ZStack {
             // 半透明遮罩层 (深色半透明)
@@ -1360,7 +1370,7 @@ struct TenantSheetHost: View {
     /// Web: `trafficAlertModal` — 严格对齐 Web 端流量预警设置现代化弹窗
     private func trafficSheet(_ t: TenantItem) -> some View {
         let regionName = t.regionNameText.isEmpty ? (t.region.isEmpty ? "—" : t.region) : t.regionNameText
-        let subtitle = "\(t.displayName) · \(regionName)"
+        let subtitle = "\(displayTenantName(t)) · \(regionName)"
 
         return chrome(
             title: "流量预警设置",
@@ -1742,7 +1752,8 @@ struct TenantSheetHost: View {
 
     /// Web: `bootVolumesModal` / `showDiskModal` — 对齐 Web 端磁盘管理弹窗（固定表头 + 100% 铺满 + 圆环进度 + 自适应滚动）
     private func volumesSheet(_ t: TenantItem) -> some View {
-        let title = t.displayName.isEmpty ? "磁盘管理" : "\(t.displayName) · 磁盘管理"
+        let tenantName = displayTenantName(t)
+        let title = tenantName.isEmpty ? "磁盘管理" : "\(tenantName) · 磁盘管理"
         let subtitle = "区域: \(t.region) · 共 \(model.volumes.count) 个卷"
         let isEditing = model.editingVolumeId != nil
         let baseHeight: CGFloat = isEditing ? 560 : min(560, max(360, CGFloat(model.volumes.count) * 44 + 220))
@@ -2356,7 +2367,7 @@ struct TenantSheetHost: View {
                     if !model.bootRegionOptions.isEmpty {
                         labeledSelect("区域租户", width: 280) {
                             SelectMenu(
-                                options: model.bootRegionOptions.map { SelectOption(id: $0.id, title: $0.label) },
+                                options: model.bootRegionOptions.map { SelectOption(id: $0.id, title: model.namesHidden ? $0.maskedLabel : $0.label) },
                                 selection: Binding(
                                     get: { model.bootSelectedRegionTenantId },
                                     set: {
@@ -2459,7 +2470,7 @@ struct TenantSheetHost: View {
     /// Web: `securityRulesModal`（租户详情页）
     private func securityRulesSheet(_ t: TenantItem) -> some View {
         let regionName = RegionCnName.table[t.region] ?? t.region
-        let subtitle = "\(t.displayName) · \(regionName) · \(model.currentRules.count) 条规则"
+        let subtitle = "\(displayTenantName(t)) · \(regionName) · \(model.currentRules.count) 条规则"
         return chrome(title: "安全规则管理", subtitle: subtitle, systemImage: "shield", width: 880, height: 620, footer: {
             HStack(spacing: 8) {
                 AppButton(title: "关闭", kind: .secondary) { presentationMode.wrappedValue.dismiss() }
@@ -3270,7 +3281,7 @@ struct TenantSheetHost: View {
     private func regionSubSheet(_ t: TenantItem) -> some View {
         let subCount = model.regionSubscribedCount
         let total = model.regionTotalCount
-        let subtitle = "\(t.displayName) · 已订阅 \(subCount) / \(total)"
+        let subtitle = "\(displayTenantName(t)) · 已订阅 \(subCount) / \(total)"
 
         return chrome(
             title: "区域订阅",
@@ -3673,7 +3684,7 @@ struct TenantSheetHost: View {
     }
 
     private func aiChatSheet(_ t: TenantItem) -> some View {
-        chrome(title: "OCI AI — \(t.displayName)", width: 640, height: 580, footer: {
+        chrome(title: "OCI AI — \(displayTenantName(t))", width: 640, height: 580, footer: {
             AppButton(title: "关闭", kind: .secondary) {
                 model.closeAIChat()
                 presentationMode.wrappedValue.dismiss()
@@ -3893,7 +3904,7 @@ struct TenantSheetHost: View {
 
     private func proxyQuickSheet(_ t: TenantItem) -> some View {
         chrome(
-            title: "快速配置代理 · \(t.displayName)",
+            title: "快速配置代理 · \(displayTenantName(t))",
             systemImage: "shield.fill",
             width: 540,
             height: 520,
@@ -4149,9 +4160,10 @@ struct TenantSheetHost: View {
 
     private func restrictedApiSheet(_ t: TenantItem) -> some View {
         let realName = t.tenancyName.isEmpty ? t.userName : t.tenancyName
-        let titleDisplay = (!t.customAlias.isEmpty && t.customAlias != realName)
-            ? "\(realName) (\(t.customAlias))"
-            : realName
+        let shownRealName = model.namesHidden ? t.maskedName : realName
+        let titleDisplay = (!model.namesHidden && !t.customAlias.isEmpty && t.customAlias != realName)
+            ? "\(shownRealName) (\(t.customAlias))"
+            : shownRealName
         let regCn = RegionCnName.table[t.region] ?? (t.region.isEmpty ? "—" : t.region)
         let isHome = t.isHomeRegion
         let isCompleted = model.restrictedCurrentStep == 8
@@ -4635,6 +4647,7 @@ struct UserActionMoreButton: NSViewRepresentable {
     var canManage: Bool = false
     var canResetPassword: Bool = true
     var canDelete: Bool = true
+    var currentPanelUser: Bool = false
     var onApiKeys: (() -> Void)? = nil
     var onToggleState: (() -> Void)? = nil
     let onResetPassword: () -> Void
@@ -4649,6 +4662,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             canManage: canManage,
             canResetPassword: canResetPassword,
             canDelete: canDelete,
+            currentPanelUser: currentPanelUser,
             onApiKeys: onApiKeys,
             onToggleState: onToggleState,
             onResetPassword: onResetPassword,
@@ -4693,6 +4707,7 @@ struct UserActionMoreButton: NSViewRepresentable {
         context.coordinator.canManage = canManage
         context.coordinator.canResetPassword = canResetPassword
         context.coordinator.canDelete = canDelete
+        context.coordinator.currentPanelUser = currentPanelUser
         context.coordinator.onApiKeys = onApiKeys
         context.coordinator.onToggleState = onToggleState
         context.coordinator.onResetPassword = onResetPassword
@@ -4718,6 +4733,7 @@ struct UserActionMoreButton: NSViewRepresentable {
         var canManage: Bool
         var canResetPassword: Bool
         var canDelete: Bool
+        var currentPanelUser: Bool
         var onApiKeys: (() -> Void)?
         var onToggleState: (() -> Void)?
         var onResetPassword: () -> Void
@@ -4731,6 +4747,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             canManage: Bool,
             canResetPassword: Bool,
             canDelete: Bool,
+            currentPanelUser: Bool,
             onApiKeys: (() -> Void)?,
             onToggleState: (() -> Void)?,
             onResetPassword: @escaping () -> Void,
@@ -4743,6 +4760,7 @@ struct UserActionMoreButton: NSViewRepresentable {
             self.canManage = canManage
             self.canResetPassword = canResetPassword
             self.canDelete = canDelete
+            self.currentPanelUser = currentPanelUser
             self.onApiKeys = onApiKeys
             self.onToggleState = onToggleState
             self.onResetPassword = onResetPassword
@@ -4768,37 +4786,59 @@ struct UserActionMoreButton: NSViewRepresentable {
                     title: "API 密钥",
                     systemImage: "shield.lefthalf.fill",
                     isDanger: false,
-                    tone: .default
+                    tone: .accent
                 ) {
                     apiKeysCb()
                 })
             }
-            if canManage, let toggleCb = toggleCb {
+            if (canManage || currentPanelUser), let toggleCb = toggleCb {
+                let locked = !canManage && currentPanelUser
                 actions.append(TenantActionItem(
                     id: "state",
                     title: act ? "冻结用户" : "激活用户",
                     systemImage: act ? "pause.circle" : "checkmark.circle",
                     isDanger: false,
-                    tone: .default
+                    tone: .orange,
+                    isDisabled: locked,
+                    disabledReason: locked ? "当前面板 API 凭据用户，已防自锁保护（禁止冻结）" : nil
                 ) {
                     toggleCb()
                 })
             }
-            if canResetPassword {
-                actions.append(TenantActionItem(id: "reset", title: "重置密码", systemImage: "key", isDanger: false, tone: .default) {
+            if canResetPassword || currentPanelUser {
+                let locked = !canResetPassword && currentPanelUser
+                actions.append(TenantActionItem(
+                    id: "reset",
+                    title: "重置密码",
+                    systemImage: "key",
+                    isDanger: false,
+                    tone: .info,
+                    isDisabled: locked,
+                    disabledReason: locked ? "当前面板 API 凭据用户，禁止重置密码" : nil
+                ) {
                     resetCb()
                 })
             }
-            if canDelete {
-                actions.append(TenantActionItem(id: "delete", title: "删除用户", systemImage: "trash", isDanger: true, tone: .danger) {
+            if canDelete || currentPanelUser {
+                let locked = !canDelete && currentPanelUser
+                actions.append(TenantActionItem(
+                    id: "delete",
+                    title: "删除用户",
+                    systemImage: "trash",
+                    isDanger: true,
+                    tone: .danger,
+                    isDisabled: locked,
+                    disabledReason: locked ? "当前面板 API 凭据用户，已防自锁保护（禁止删除）" : nil
+                ) {
                     deleteCb()
                 })
             }
 
+            let menuTitle = currentPanelUser ? "\(uName) · 当前 API" : uName
             DispatchQueue.main.async {
                 TenantActionMenuPresenter.shared.present(
                     from: sender,
-                    title: uName,
+                    title: menuTitle,
                     isActive: act,
                     dark: d,
                     appearance: ap,
@@ -4839,6 +4879,229 @@ struct VpuCircleRing: View {
             Text("VPU")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundColor(dark ? Color(hex: "8d9398") : Color(hex: "768390"))
+        }
+    }
+}
+
+// MARK: - 极速开机预设弹窗（G11：对齐 Web / iOS QuickBootSheet）
+
+private struct QuickBootSheetView: View {
+    let tenant: TenantItem
+    @ObservedObject var model: TenantsViewModel
+    @EnvironmentObject private var appearance: AppearanceController
+    @EnvironmentObject private var session: AppSession
+    @Environment(\.presentationMode) private var presentationMode
+
+    @State private var isArm: Bool = true
+    @State private var loopSeconds: Int = 45
+    @State private var selectedRegionId: String = ""
+    @State private var isSubmitting: Bool = false
+
+    private var dark: Bool { appearance.isDarkEffective }
+    private var primaryText: Color { AppSheetSurface.primaryText(dark) }
+    private var mutedText: Color { AppSheetSurface.mutedText(dark) }
+
+    private var shownTenantName: String {
+        model.namesHidden ? tenant.maskedName : tenant.displayName
+    }
+
+    private var activeRegionLabel: String {
+        if let found = model.bootRegionOptions.first(where: { $0.id == selectedRegionId }) {
+            return found.region.isEmpty ? tenant.region : found.region
+        }
+        return tenant.region.isEmpty ? "主区域" : tenant.region
+    }
+
+    var body: some View {
+        AppSheetChrome(
+            title: "极速开机预设",
+            subtitle: "Always Free 一键建任务",
+            systemImage: "bolt.fill",
+            iconColor: AppTheme.orange,
+            width: 520,
+            height: 460,
+            fixedSize: true,
+            onClose: { presentationMode.wrappedValue.dismiss() },
+            footer: { footerBar },
+            content: {
+                VStack(alignment: .leading, spacing: 14) {
+                    tenantHeaderBox
+                    presetCard(
+                        selected: isArm,
+                        title: "ARM 满配",
+                        badge: "Always Free 推荐",
+                        badgeColor: AppTheme.sidebarActive,
+                        spec: "VM.Standard.A1.Flex · 4 OCPU / 24 GB / 50 GB"
+                    ) { isArm = true }
+                    presetCard(
+                        selected: !isArm,
+                        title: "AMD 保活",
+                        badge: "轻量稳态",
+                        badgeColor: AppTheme.cyan,
+                        spec: "VM.Standard.E2.1.Micro · 1 OCPU / 1 GB / 50 GB"
+                    ) { isArm = false }
+                    intervalPickerBox
+                }
+            }
+        )
+        .onAppear {
+            if selectedRegionId.isEmpty {
+                selectedRegionId = "\(tenant.id)"
+            }
+        }
+    }
+
+    private var tenantHeaderBox: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L(shownTenantName))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundColor(primaryText)
+                Text(L("目标区域：\(activeRegionLabel) · 自动优选 Ubuntu 24.04 官方镜像"))
+                    .font(.system(size: 11))
+                    .foregroundColor(mutedText)
+            }
+            Spacer(minLength: 8)
+            if model.bootRegionOptions.count > 1 {
+                SelectMenu(
+                    options: model.bootRegionOptions.map { SelectOption(id: $0.id, title: $0.regionDropdownLabel) },
+                    selection: Binding(
+                        get: { selectedRegionId.isEmpty ? "\(tenant.id)" : selectedRegionId },
+                        set: { selectedRegionId = $0 ?? "\(tenant.id)" }
+                    ),
+                    placeholder: "选择区域",
+                    width: 170,
+                    allowClear: false
+                )
+            } else {
+                StatusBadge(text: "$0.00/月", tone: .success)
+            }
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 8).fill(AppSheetSurface.panelBg(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppSheetSurface.border(dark), lineWidth: 1))
+    }
+
+    private func presetCard(
+        selected: Bool,
+        title: String,
+        badge: String,
+        badgeColor: Color,
+        spec: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(selected ? AppTheme.sidebarActive : mutedText)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(L(title))
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(primaryText)
+                        Text(L(badge))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(badgeColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 999).fill(badgeColor.opacity(0.14)))
+                    }
+                    Text(L(spec))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(mutedText)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(selected ? AppTheme.sidebarActive.opacity(0.12) : AppSheetSurface.panelBg(dark))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(selected ? AppTheme.sidebarActive : AppSheetSurface.border(dark), lineWidth: selected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private var intervalPickerBox: some View {
+        HStack {
+            Text(L("轮询探测间隔"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(primaryText)
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach([30, 45, 60], id: \.self) { sec in
+                    let active = (loopSeconds == sec)
+                    Button(action: { loopSeconds = sec }) {
+                        Text(L("\(sec)s"))
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(active ? Color.white : mutedText)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 999)
+                                    .fill(active ? AppTheme.sidebarActive : AppTheme.sidebarBg(dark))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 999)
+                                    .stroke(active ? AppTheme.sidebarActive : AppSheetSurface.border(dark), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+            }
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 8).fill(AppSheetSurface.panelBg(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppSheetSurface.border(dark), lineWidth: 1))
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 10) {
+            Button(action: {
+                presentationMode.wrappedValue.dismiss()
+                DispatchQueue.main.async {
+                    model.openBoot(tenant)
+                }
+            }) {
+                HStack(spacing: 4) {
+                    Text(L("前往完整开机工作台"))
+                        .font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .foregroundColor(AppTheme.sidebarActive)
+            }
+            .buttonStyle(PlainButtonStyle())
+
+            Spacer(minLength: 8)
+            AppButton(title: "取消", kind: .secondary, enabled: !isSubmitting) {
+                presentationMode.wrappedValue.dismiss()
+            }
+            AppButton(
+                title: isArm ? "立即启动 ARM 满配" : "立即启动 AMD 保活",
+                systemImage: "bolt.fill",
+                kind: .primary,
+                isLoading: isSubmitting,
+                enabled: !isSubmitting
+            ) {
+                isSubmitting = true
+                Task {
+                    let ok = await model.submitQuickBoot(
+                        item: tenant,
+                        regionTenantId: selectedRegionId,
+                        isArm: isArm,
+                        loopSeconds: loopSeconds
+                    )
+                    isSubmitting = false
+                    if ok {
+                        presentationMode.wrappedValue.dismiss()
+                    }
+                }
+            }
         }
     }
 }

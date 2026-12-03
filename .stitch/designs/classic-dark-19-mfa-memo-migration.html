@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>MFA 备份与工具箱 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #060a0d;
+    color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151c21" stroke="#323c44" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#f6f9fb"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+      <h1 class="text-[15.5px] font-bold" style="color:#f6f9fb;">MFA · 备忘录 · 迁移</h1>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold flex items-center gap-1" style="background:rgba(53,193,119,0.14);color:#35c177;border:1px solid rgba(53,193,119,0.35);"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>密钥</span></span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-6 space-y-4">
+  <!-- 3-Way My Tools Switch -->
+  <div class="p-1 rounded-xl grid grid-cols-3 gap-1" style="background:#151c21;border:1px solid #232a2f;">
+    <div class="py-2 rounded-lg text-center text-[12px] font-semibold" style="background:#0d1216;color:#35c177;border:1px solid rgba(53,193,119,0.35);">MFA 备份</div>
+    <div class="py-2 rounded-lg text-center text-[12px] font-medium" style="color:#8695a0;">加密备忘录</div>
+    <div class="py-2 rounded-lg text-center text-[12px] font-medium" style="color:#8695a0;">数据迁移</div>
+  </div>
+
+  <!-- Live 30s TOTP Backup Vault (MfaBackupPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">离线 MFA 令牌库（每 30 秒自动刷新）</span>
+      </div>
+      <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold" style="color:#00b6be;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> 18s</span>
+    </div>
+    <div class="space-y-2.5">
+
+      <div class="rounded-xl p-3.5 space-y-2" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[13px] font-bold" style="color:#f6f9fb;">OCI 主账号-东京01</div>
+            <div class="text-[10.5px] font-mono" style="color:#8695a0;">发行方：oracle-cloud</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg></span>
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(53,193,119,0.14);color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[26px] font-mono font-bold tracking-[0.14em]" style="color:#35c177;">739 412</span>
+          <div class="w-20 h-1.5 rounded-full overflow-hidden" style="background:#151c21;">
+            <div class="h-full rounded-full" style="width:60%;background:#00b6be;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="rounded-xl p-3.5 space-y-2" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[13px] font-bold" style="color:#f6f9fb;">Cloudflare 控制台</div>
+            <div class="text-[10.5px] font-mono" style="color:#8695a0;">发行方：cloudflare.com</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg></span>
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(53,193,119,0.14);color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[26px] font-mono font-bold tracking-[0.14em]" style="color:#35c177;">284 906</span>
+          <div class="w-20 h-1.5 rounded-full overflow-hidden" style="background:#151c21;">
+            <div class="h-full rounded-full" style="width:60%;background:#00b6be;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="rounded-xl p-3.5 space-y-2" style="background:#0d1216;border:1px solid #232a2f;">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[13px] font-bold" style="color:#f6f9fb;">OCI-Pool 管理员</div>
+            <div class="text-[10.5px] font-mono" style="color:#8695a0;">发行方：mfa-oci-pool</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg></span>
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(53,193,119,0.14);color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[26px] font-mono font-bold tracking-[0.14em]" style="color:#35c177;">516 038</span>
+          <div class="w-20 h-1.5 rounded-full overflow-hidden" style="background:#151c21;">
+            <div class="h-full rounded-full" style="width:60%;background:#00b6be;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="text-[11px] px-1" style="color:#8695a0;">支持直接粘贴 <span class="font-mono" style="color:#f6f9fb;">otpauth://totp/...</span> 链接智能识别导入</div>
+  </section>
+
+  <!-- Encrypted Memo Card (MemPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#ef852e;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">运维备忘录（6 篇加密笔记）</span>
+      </div>
+      <span class="text-[11px] font-semibold" style="color:#35c177;">全部 ›</span>
+    </div>
+    <div class="rounded-xl p-3.5 space-y-1.5" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center justify-between">
+        <span class="text-[13px] font-bold" style="color:#f6f9fb;">📌 东京区 DD 救援脚本与 SSH 指纹</span>
+        <span class="text-[10.5px] font-mono" style="color:#5e6e78;">昨天更新</span>
+      </div>
+      <p class="text-[11.5px] leading-relaxed line-clamp-2" style="color:#8695a0;">Ubuntu 24.04 ARM64 最小化镜像校验 SHA256 与常用防火墙放行命令速查备忘…</p>
+    </div>
+  </section>
+
+  <!-- Data Migration Cold Backup Card (MigPage) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#8695a0;">全量数据迁移与冷备</span>
+      </div>
+    </div>
+    <div class="rounded-xl p-3.5 space-y-3" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="text-[11.5px] leading-relaxed" style="color:#8695a0;">
+        一键打包租户密钥、抢机配置、代理池、通知渠道与 MFA 备份为 AES 加密归档 <span class="font-mono font-semibold" style="color:#f6f9fb;">oci-pool-backup-2026-12-01.enc</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button class="h-10 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5" style="background:#35c177;color:#042111;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>导出加密包</span>
+        </button>
+        <button class="h-10 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5" style="background:#151c21;color:#f6f9fb;border:1px solid #323c44;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+          <span>导入恢复</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#323c44;"></div></div>
+</main>
+
+</body>
+</html>

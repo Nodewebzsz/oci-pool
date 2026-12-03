@@ -1,0 +1,499 @@
+import SwiftUI
+
+/// 03 · 系统监控（概览）：5 项真实 KPI、号池主账号画像、宿主机遥测、快捷运维动作、实时开机动态
+struct MonitorDashboardView: View {
+    let session: AppSession
+    let palette: AppPalette
+    let density: DensityMode
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: density.sectionSpacing) {
+                // 顶栏（品牌 Logo + 概览 + 通知/头像）
+                HStack(spacing: 10) {
+                    BrandMarkView(palette: palette, size: 28)
+                    Text("概览")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("OCI-POOL")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(palette.onAccentSoft)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(palette.accentSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Spacer()
+                    Button {
+                        session.navigationPath.append(.messageCenter)
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "bell")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 34, height: 34)
+                                .background(palette.card)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(palette.border, lineWidth: 1))
+                            if session.unreadMessageCount > 0 {
+                                Text(session.unreadMessageCount > 99 ? "99+" : "\(session.unreadMessageCount)")
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4.5)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(palette.danger)
+                                    .clipShape(Capsule())
+                                    .offset(x: 4, y: -3)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("站内消息中心")
+
+                    Button {
+                        session.selectedTab = .more
+                    } label: {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.onAccent)
+                            .frame(width: 34, height: 34)
+                            .background(palette.accent)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("更多与外观设置")
+                }
+
+                // 态势标题区（按真实后端连通性与运行中任务数动态显示，不再写死“运行中”）
+                VStack(alignment: .leading, spacing: 6) {
+                    let runningTaskCount = session.bootTasks.filter(\.isRunning).count
+                    let engineText: String = {
+                        if !session.isDemoMode && !session.endpointReachable {
+                            return "远程后端 · 离线"
+                        }
+                        if runningTaskCount > 0 {
+                            return "抢机任务 · \(runningTaskCount) 项运行中"
+                        }
+                        return "抢机引擎 · 待命 (0 运行)"
+                    }()
+                    let engineTone: PillTone = {
+                        if !session.isDemoMode && !session.endpointReachable { return .danger }
+                        return runningTaskCount > 0 ? .success : .neutral
+                    }()
+                    StatusPill(text: engineText, tone: engineTone, palette: palette, showDot: true)
+                    Text("集群运维态势")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(palette.textPrimary)
+                    HStack(spacing: 5) {
+                        Image(systemName: "cloud")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.teal)
+                        let rttText = session.endpointLatencyMs > 0 ? "接口延迟 \(session.endpointLatencyMs)ms" : "实时同步中"
+                        let schedText = runningTaskCount > 0 ? " · \(runningTaskCount) 项任务调度中" : " · 共 \(session.bootTasks.count) 组预开配置"
+                        Text("多租户网关\(session.endpointReachable || session.isDemoMode ? "正常" : "异常") · \(rttText)\(schedText)")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                // 5 项真实 KPI（上 2 大卡 + 下 3 小卡）
+                HStack(spacing: 10) {
+                    OciCard(palette: palette, padding: 13) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("总 API 数")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.textSecondary)
+                                Spacer()
+                                Image(systemName: "person.2")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(palette.accent)
+                                    .frame(width: 28, height: 28)
+                                    .background(palette.accentSoft)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            Text("\(session.dashboardStats.totalApiCalls)")
+                                .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                .foregroundStyle(palette.textPrimary)
+                            let portraitTotal = session.tenantPortrait.activeCount + session.tenantPortrait.invalidCount
+                            let apiStatusText = portraitTotal > 0
+                                ? (session.tenantPortrait.invalidCount > 0
+                                    ? "有效 \(session.tenantPortrait.activeCount) · 失效 \(session.tenantPortrait.invalidCount)"
+                                    : "有效主账号 \(session.tenantPortrait.activeCount) 个")
+                                : "主账号凭据总数"
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(session.tenantPortrait.invalidCount > 0 ? palette.warning : palette.teal)
+                                    .frame(width: 6, height: 6)
+                                Text(apiStatusText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                        }
+                    }
+
+                    OciCard(palette: palette, padding: 13) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("总 BOOT 实例数")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Image(systemName: "server.rack")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(palette.teal)
+                                    .frame(width: 28, height: 28)
+                                    .background(palette.tealSoft)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                                Text("\(session.dashboardStats.totalBootInstances)")
+                                    .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(palette.textPrimary)
+                                Text("台")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                            let runningCount = session.instances.filter(\.isRunning).count
+                            let stoppedCount = max(0, session.instances.count - runningCount)
+                            HStack(spacing: 4) {
+                                Text("云实例 \(runningCount) 运行")
+                                    .foregroundStyle(palette.accent)
+                                if stoppedCount > 0 {
+                                    Text("·")
+                                        .foregroundStyle(palette.textTertiary)
+                                    Text("\(stoppedCount) 停")
+                                        .foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        }
+                    }
+                }
+
+                HStack(spacing: 9) {
+                    let rateText = session.dashboardStats.successRate > 0 ? "成功率 \(session.dashboardStats.successRate)%" : "实时统计"
+                    kpiSmallCard(title: "总抢机次数", value: formatNumber(session.dashboardStats.totalAttempts), footText: "全周期调度", tone: .neutral)
+                    kpiSmallCard(title: "抢机成功次数", value: "\(session.dashboardStats.successfulAttempts)", footText: rateText, tone: .success)
+                    kpiSmallCard(title: "抢机失败次数", value: "\(session.dashboardStats.failCounts)", footText: "容量避让/限频", tone: .neutral)
+                }
+
+                // 号池主账号画像（/boot/tenant-portrait）
+                OciCard(palette: palette, padding: density.cardPadding) {
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(palette.accent)
+                                .frame(width: 26, height: 26)
+                                .background(palette.accentSoft)
+                                .clipShape(Circle())
+                            Text("号池主账号画像")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            StatusPill(text: "有效 \(session.tenantPortrait.activeCount) 个", tone: .success, palette: palette)
+                            StatusPill(text: "失效 \(session.tenantPortrait.invalidCount) 个", tone: .warning, palette: palette)
+                        }
+
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+                            portraitTile(
+                                title: "升级号占比",
+                                value: String(format: "%.1f%%", session.tenantPortrait.upgradedPercent),
+                                detail: "升级 \(session.tenantPortrait.upgradedCount) · 免费 \(session.tenantPortrait.freeCount)"
+                            )
+                            portraitTile(
+                                title: "企业 / 个人主体",
+                                value: "\(session.tenantPortrait.corporateCount) / \(session.tenantPortrait.personalCount)",
+                                detail: "主体类型已识别"
+                            )
+                            portraitTile(
+                                title: "老号率 (≥180天)",
+                                value: String(format: "%.1f%%", session.tenantPortrait.oldHalfYearPercent),
+                                detail: "满半年 \(session.tenantPortrait.oldHalfYearCount) · 满一年 \(session.tenantPortrait.oldOneYearCount)"
+                            )
+                            portraitTile(
+                                title: "多区号占比 (≥2区)",
+                                value: String(format: "%.1f%%", session.tenantPortrait.multiRegionPercent),
+                                detail: "多区扩展 \(session.tenantPortrait.multiRegionCount) 个"
+                            )
+                        }
+                    }
+                }
+
+                // 宿主机实时遥测（/boot/stats）
+                OciCard(palette: palette, padding: density.cardPadding) {
+                    VStack(spacing: 12) {
+                        HStack {
+                            Label("宿主机实时遥测", systemImage: "cpu")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            StatusPill(text: session.systemMetrics.uptimeText, tone: .neutral, palette: palette, mono: true)
+                        }
+
+                        metricRow(
+                            title: "中央处理器 (CPU)",
+                            percentText: String(format: "%.1f%%", session.systemMetrics.cpuUsage),
+                            detail: "\(session.systemMetrics.cpuPhysicalCount)核 · \(session.systemMetrics.cpuModel)",
+                            ratio: session.systemMetrics.cpuUsage / 100.0,
+                            tint: palette.accent
+                        )
+                        metricRow(
+                            title: "物理内存 (RAM)",
+                            percentText: String(format: "%.1f%%", session.systemMetrics.memoryUsage),
+                            detail: session.systemMetrics.memoryDetailText,
+                            ratio: session.systemMetrics.memoryUsage / 100.0,
+                            tint: palette.teal
+                        )
+                        metricRow(
+                            title: "存储空间 (NVMe)",
+                            percentText: String(format: "%.1f%%", session.systemMetrics.diskUsage),
+                            detail: session.systemMetrics.diskDetailText,
+                            ratio: session.systemMetrics.diskUsage / 100.0,
+                            tint: palette.warning
+                        )
+
+                        OciRecessedBox(palette: palette, padding: 11) {
+                            VStack(spacing: 6) {
+                                HStack {
+                                    Label("实时网络吞吐", systemImage: "arrow.up.arrow.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(palette.textPrimary)
+                                    Spacer()
+                                    HStack(spacing: 6) {
+                                        Text("↑ \(session.systemMetrics.uploadSpeedText)")
+                                            .foregroundStyle(palette.accent)
+                                        Text("·").foregroundStyle(palette.textTertiary)
+                                        Text("↓ \(session.systemMetrics.downloadSpeedText)")
+                                            .foregroundStyle(palette.teal)
+                                    }
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                }
+                                let dlSeries = session.networkDownloadHistory.count >= 2
+                                    ? session.networkDownloadHistory
+                                    : [session.systemMetrics.downloadSpeedKBps, session.systemMetrics.downloadSpeedKBps]
+                                let ulSeries = session.networkUploadHistory.count >= 2
+                                    ? session.networkUploadHistory
+                                    : [session.systemMetrics.uploadSpeedKBps, session.systemMetrics.uploadSpeedKBps]
+                                SmoothAreaChartView(
+                                    values: dlSeries,
+                                    secondaryValues: ulSeries,
+                                    lineColor: palette.teal,
+                                    secondaryColor: palette.accent,
+                                    gridColor: palette.borderStrong,
+                                    height: 62
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 快捷运维动作
+                VStack(spacing: 9) {
+                    OciSectionHeader(
+                        title: "快捷运维动作",
+                        trailingText: "刷新数据",
+                        trailingAction: { Task { await session.refreshAll() } },
+                        palette: palette
+                    )
+
+                    HStack(spacing: 9) {
+                        quickActionButton(title: "一键开机", icon: "paperplane.fill", primary: true, tint: palette.accent) {
+                            session.navigationPath.append(.bootCreate(session.tenants.first))
+                        }
+                        quickActionButton(title: "区域测速", icon: "gauge.with.needle", primary: false, tint: palette.teal) {
+                            session.navigationPath.append(.proxyRegions(.regions))
+                        }
+                        quickActionButton(title: "IP 质量", icon: "checkmark.shield", primary: false, tint: palette.warning) {
+                            session.navigationPath.append(.networkVps(.ipQuality))
+                        }
+                        quickActionButton(title: "AI 诊断", icon: "sparkles", primary: false, tint: palette.accent) {
+                            session.navigationPath.append(.aiChat)
+                        }
+                    }
+                }
+
+                // 最新开机与捕获动态
+                OciCard(palette: palette, padding: density.cardPadding) {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Label("最新开机与捕获动态", systemImage: "terminal")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            Button {
+                                session.navigationPath.append(.liveBootLogs)
+                            } label: {
+                                HStack(spacing: 2) {
+                                    Text("全部日志")
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        ForEach(session.openLogs.prefix(3)) { entry in
+                            OciRecessedBox(palette: palette, padding: 10) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        StatusPill(
+                                            text: entry.level.rawValue,
+                                            tone: pillTone(for: entry.level),
+                                            palette: palette,
+                                            mono: true
+                                        )
+                                        Text(entry.source)
+                                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(palette.textPrimary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(entry.timestamp)
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(palette.textTertiary)
+                                    }
+                                    Text(entry.message)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(palette.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 22)
+        }
+        .background(palette.canvas.ignoresSafeArea())
+        .refreshable {
+            await session.refreshAll()
+        }
+        .task(id: session.isDemoMode) {
+            guard !session.isDemoMode else { return }
+            var tick = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled || session.isDemoMode { break }
+                tick += 1
+                if tick % 4 == 0 {
+                    await session.refreshAll()
+                } else {
+                    await session.refreshSystemMetrics()
+                }
+            }
+        }
+    }
+
+    private func kpiSmallCard(title: String, value: String, footText: String, tone: PillTone) -> some View {
+        OciCard(palette: palette, padding: 11) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(value)
+                    .font(.system(size: 19, weight: .bold, design: .monospaced))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(footText)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tone == .success ? palette.onSuccessSoft : palette.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(tone == .success ? palette.successSoft : palette.tile)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    private func portraitTile(title: String, value: String, detail: String) -> some View {
+        OciRecessedBox(palette: palette, padding: 11) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.system(size: 18, weight: .bold, design: .monospaced))
+                    .foregroundStyle(palette.textPrimary)
+                Text(detail)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(palette.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+        }
+    }
+
+    private func metricRow(title: String, percentText: String, detail: String, ratio: Double, tint: Color) -> some View {
+        VStack(spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                Spacer()
+                Text(percentText)
+                    .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(palette.textPrimary)
+                Text(detail)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(palette.textTertiary)
+                    .lineLimit(1)
+            }
+            OciProgressBar(ratio: ratio, tint: tint, track: palette.tile)
+        }
+    }
+
+    private func quickActionButton(title: String, icon: String, primary: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(primary ? palette.onAccent : tint)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(primary ? palette.onAccent : palette.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(primary ? palette.accent : palette.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(primary ? Color.clear : palette.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pillTone(for level: LogLevel) -> PillTone {
+        switch level {
+        case .success: return .success
+        case .warn: return .warning
+        case .error: return .danger
+        case .info, .all: return .neutral
+        }
+    }
+
+    private func formatNumber(_ value: Int64) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+}

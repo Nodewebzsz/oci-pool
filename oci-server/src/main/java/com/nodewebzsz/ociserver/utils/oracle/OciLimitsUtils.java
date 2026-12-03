@@ -634,6 +634,144 @@ public class OciLimitsUtils {
     }
 
     /**
+     * 独立汇总 Always Free 核心配额（ARM A1 OCPU、ARM A1 内存、块存储总容量），
+     * 不依赖明细分页，自动兼容区域级与 AD 级限额。
+     */
+    public static Map<String, Object> getAlwaysFreeSummary(Tenant tenant) {
+        SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
+        String compartmentId = provider.getTenantId();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("region", tenant.getRegion() != null ? tenant.getRegion() : "");
+        result.put("regionEn", tenant.getRegionEn() != null ? tenant.getRegionEn() : "");
+
+        try (IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
+             LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+
+            List<AvailabilityDomain> ads = identityClient.listAvailabilityDomains(
+                    ListAvailabilityDomainsRequest.builder()
+                            .compartmentId(compartmentId)
+                            .build()).getItems();
+
+            Map<String, Object> armCore = querySummaryMetric(
+                    limitsClient, compartmentId, ads, "compute",
+                    new String[]{"standard-a1-core-count", "a1-core-count"}, 4L, false);
+            Map<String, Object> armMemory = querySummaryMetric(
+                    limitsClient, compartmentId, ads, "compute",
+                    new String[]{"standard-a1-memory-count", "a1-memory-count"}, 24L, false);
+            Map<String, Object> blockStorage = querySummaryMetric(
+                    limitsClient, compartmentId, ads, "block-storage",
+                    new String[]{"total-storage-gb", "total-storage-bytes", "volume-size-gb"}, 200L, true);
+
+            result.put("armCore", armCore);
+            result.put("armMemory", armMemory);
+            result.put("blockStorage", blockStorage);
+
+            boolean armCoreOk = Boolean.TRUE.equals(armCore.get("found"));
+            boolean armMemOk = Boolean.TRUE.equals(armMemory.get("found"));
+            boolean storageOk = Boolean.TRUE.equals(blockStorage.get("found"));
+            if (armCoreOk && armMemOk && storageOk) {
+                result.put("status", "ok");
+            } else if (armCoreOk || armMemOk || storageOk) {
+                result.put("status", "partial");
+            } else {
+                result.put("status", "empty");
+            }
+            return result;
+        } catch (Exception e) {
+            log.error("汇总 Always Free 配额失败 tenantId={}: {}", tenant.getId(), e.getMessage(), e);
+            result.put("status", "error");
+            result.put("error", e.getMessage() != null ? e.getMessage() : "查询 Always Free 汇总失败");
+            return result;
+        }
+    }
+
+    private static Map<String, Object> querySummaryMetric(
+            LimitsClient limitsClient,
+            String compartmentId,
+            List<AvailabilityDomain> ads,
+            String serviceName,
+            String[] candidateLimitNames,
+            long freeBaseline,
+            boolean convertBytesToGb) {
+        Map<String, Object> metric = new LinkedHashMap<>();
+        metric.put("found", false);
+        metric.put("limitName", "");
+        metric.put("used", 0L);
+        metric.put("available", 0L);
+        metric.put("total", 0L);
+        metric.put("freeBaseline", freeBaseline);
+
+        String aggregationError = null;
+        for (String limitName : candidateLimitNames) {
+            // 1. 先尝试区域级查询（无 AD 参数）
+            try {
+                ResourceAvailability ra = limitsClient.getResourceAvailability(
+                        GetResourceAvailabilityRequest.builder()
+                                .compartmentId(compartmentId)
+                                .serviceName(serviceName)
+                                .limitName(limitName)
+                                .build()).getResourceAvailability();
+                if (ra != null && (ra.getUsed() != null || ra.getAvailable() != null)) {
+                    long used = ra.getUsed() != null ? ra.getUsed() : 0L;
+                    long avail = ra.getAvailable() != null ? ra.getAvailable() : 0L;
+                    if (convertBytesToGb && limitName.endsWith("-bytes")) {
+                        used /= 1073741824L;
+                        avail /= 1073741824L;
+                    }
+                    metric.put("found", true);
+                    metric.put("limitName", limitName);
+                    metric.put("used", used);
+                    metric.put("available", avail);
+                    metric.put("total", used + avail);
+                    return metric;
+                }
+            } catch (Exception ignored) {
+                // 区域级返回 400（例如 AD 级限额）时自动回退逐 AD 聚合
+            }
+
+            // 2. 逐 AD 聚合
+            long aggUsed = 0L;
+            long aggAvail = 0L;
+            int successfulAds = 0;
+            for (AvailabilityDomain ad : ads) {
+                try {
+                    ResourceAvailability ra = limitsClient.getResourceAvailability(
+                            GetResourceAvailabilityRequest.builder()
+                                    .compartmentId(compartmentId)
+                                    .serviceName(serviceName)
+                                    .limitName(limitName)
+                                    .availabilityDomain(ad.getName())
+                                    .build()).getResourceAvailability();
+                    if (ra != null && (ra.getUsed() != null || ra.getAvailable() != null)) {
+                        successfulAds++;
+                        if (ra.getUsed() != null) aggUsed += ra.getUsed();
+                        if (ra.getAvailable() != null) aggAvail += ra.getAvailable();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            // 只有全部 AD 都返回有效数据时才能把合计视为完整；部分用量不能冒充区域总量。
+            if (!ads.isEmpty() && successfulAds == ads.size()) {
+                if (convertBytesToGb && limitName.endsWith("-bytes")) {
+                    aggUsed /= 1073741824L;
+                    aggAvail /= 1073741824L;
+                }
+                metric.put("found", true);
+                metric.put("limitName", limitName);
+                metric.put("used", aggUsed);
+                metric.put("available", aggAvail);
+                metric.put("total", aggUsed + aggAvail);
+                return metric;
+            }
+            aggregationError = "AD 配额数据不完整：" + successfulAds + "/" + ads.size() + " 个可用域返回有效数据";
+        }
+        if (aggregationError != null) {
+            metric.put("error", aggregationError);
+        }
+        return metric;
+    }
+
+    /**
      * 内部辅助函数：获取特定资源的剩余可用数量
      */
     private static Long getAvailableQuantity(LimitsClient limitsClient, String compartmentId, String adName, String limitName) {

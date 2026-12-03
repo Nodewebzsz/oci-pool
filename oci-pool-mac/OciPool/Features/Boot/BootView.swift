@@ -755,7 +755,7 @@ struct BootView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .help(L(item.displayTenant))
+        .help(L(model.namesHidden ? item.maskedTenant : item.displayTenant))
     }
 
     private func archChip(_ text: String, item: BootTaskItem) -> some View {

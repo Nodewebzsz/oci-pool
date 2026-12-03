@@ -1302,11 +1302,59 @@ function AuthPage({ onLogin, authView, onAuthViewChange, theme = 'light', onChan
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <AuthButton variant="outline" icon="github"
-                    onClick={() => window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.github'), { kind: 'info' })}>
+                    onClick={async () => {
+                      try {
+                        const res = await fetch('/api/github/login/url?remember-me=true', {
+                          headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                          credentials: 'include',
+                        });
+                        const text = (await res.text()).trim();
+                        let target = '';
+                        if (/^https?:\/\//i.test(text.replace(/^"|"$/g, ''))) {
+                          target = text.replace(/^"|"$/g, '');
+                        } else {
+                          try {
+                            const j = JSON.parse(text);
+                            target = j.url || (typeof j.data === 'string' ? j.data : '') || '';
+                            if (!target && j.message) throw new Error(j.message);
+                          } catch (e) {
+                            if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;
+                          }
+                        }
+                        if (target) window.location.href = target;
+                        else window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.github'), { kind: 'info' });
+                      } catch (e) {
+                        window.__ocipShell && window.__ocipShell.showToast(e?.message || tr('auth.oauth.github'), { kind: 'warn' });
+                      }
+                    }}>
                     GitHub
                   </AuthButton>
                   <AuthButton variant="outline" icon="chrome"
-                    onClick={() => window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.google'), { kind: 'info' })}>
+                    onClick={async () => {
+                      try {
+                        const res = await fetch('/api/google/login/url?remember-me=true', {
+                          headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                          credentials: 'include',
+                        });
+                        const text = (await res.text()).trim();
+                        let target = '';
+                        if (/^https?:\/\//i.test(text.replace(/^"|"$/g, ''))) {
+                          target = text.replace(/^"|"$/g, '');
+                        } else {
+                          try {
+                            const j = JSON.parse(text);
+                            target = j.url || (typeof j.data === 'string' ? j.data : '') || '';
+                            if (!target && j.message) throw new Error(j.message);
+                          } catch (e) {
+                            if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;
+                          }
+                        }
+                        if (target) window.location.href = target;
+                        else window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.google'), { kind: 'info' });
+                      } catch (e) {
+                        window.__ocipShell && window.__ocipShell.showToast(e?.message || tr('auth.oauth.google'), { kind: 'warn' });
+                      }
+                    }}>
                     Google
                   </AuthButton>
                 </div>

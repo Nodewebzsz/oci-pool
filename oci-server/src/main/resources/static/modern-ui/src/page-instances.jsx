@@ -76,8 +76,9 @@ function InstancesPage({ density }) {
   const [page, setPage] = useStateIn(Math.max(1, Number(routeQuery.page || 1)));
   const [perPage, setPerPage] = useStateIn(Math.max(1, Number(routeQuery.size || 20)));
   const [menuFor, setMenuFor] = useStateIn(null);
-  // 脱敏开关 — 对齐租户管理页的眼睛切换交互
-  const [masked, setMasked] = useStateIn(true);
+  // 全局脱敏开关 — 与顶栏、租户页、配额页双向联动
+  const masked = shell.privacyMasked;
+  const setMasked = shell.setPrivacyMasked;
   const [instances, setInstances] = useStateIn([]);
   const [totalElements, setTotalElements] = useStateIn(0);
   const [tenantOptions, setTenantOptions] = useStateIn([]);
@@ -274,14 +275,15 @@ function InstancesPage({ density }) {
   const columns = [
     { key: 'seq', label: tr('instances.col.seq'), width: 40,
       render: r => <span className="mono" style={{ color: 'var(--fg-3)', fontSize: 11 }}>{r.seq}</span> },
-    { key: 'tenantName', label: tr('instances.col.tenant'), width: 110, tooltip: r => r.tenantName || '',
+    { key: 'tenantName', label: tr('instances.col.tenant'), width: 110,
+      tooltip: r => masked ? window.maskName(r.tenantName || '') : (r.tenantName || ''),
       render: r => {
-        // 展开时显示反脱敏名 + 自定义名（对齐租户页的行为）
+        // 展开时显示反脱敏名 + 自定义名（对齐租户页的行为），开启脱敏时悬浮提示亦同步遮罩
         const fullTenantName = r.tenantName || '';
         const shownName = masked ? window.maskName(fullTenantName) : fullTenantName;
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title={fullTenantName}>
-            <span title={fullTenantName} className="mono" style={{ padding: '2px 6px', background: 'var(--bg-3)', borderRadius: 4, fontSize: 11, color: 'var(--fg-1)', display: 'inline-block', maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', cursor: 'pointer' }}>{shownName}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title={shownName}>
+            <span title={shownName} className="mono" style={{ padding: '2px 6px', background: 'var(--bg-3)', borderRadius: 4, fontSize: 11, color: 'var(--fg-1)', display: 'inline-block', maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', cursor: 'pointer' }}>{shownName}</span>
             <Icon name="link" size={11} style={{ color: 'var(--fg-3)' }} />
           </span>
         );
@@ -349,7 +351,10 @@ function InstancesPage({ density }) {
   ];
 
   const fromTenant = tenantOptions.find(t => getTenantDbId(t) === String(tenantFilter));
-  const tenantDisplayName = fromTenant ? (instanceTenantDisplayAlias(fromTenant) || instanceTenantDisplayName(fromTenant)) : '';
+  const rawTenantDisplayName = fromTenant ? (instanceTenantDisplayAlias(fromTenant) || instanceTenantDisplayName(fromTenant)) : '';
+  const tenantDisplayName = masked && rawTenantDisplayName && window.maskName
+    ? window.maskName(rawTenantDisplayName)
+    : rawTenantDisplayName;
 
   return (
     <div style={{
@@ -441,7 +446,7 @@ function InstancesPage({ density }) {
                 searchable={tenantOptions.length > 5}
                 options={tenantOptions.map(t => ({
                   value: getTenantDbId(t),
-                  label: getTenantLabel(t, lang),
+                  label: getTenantLabel(t, lang, masked),
                 }))}
               />
             ) : (
@@ -530,8 +535,9 @@ function InstancesPage({ density }) {
               <span style={{ fontSize: 10.5, color: 'var(--fg-3)' }}>{tr('instances.filter.tenant')}</span>
               {(() => {
                 const selected = tenantOptions.find(t => getTenantDbId(t) === String(tenantFilter));
-                const label = selected && (instanceTenantDisplayAlias(selected) || instanceTenantDisplayName(selected));
-                return <span className="mono" style={{ color: 'var(--fg-1)' }}>{label || tenantFilter}</span>;
+                const rawLabel = selected && (instanceTenantDisplayAlias(selected) || instanceTenantDisplayName(selected));
+                const label = rawLabel ? (masked && window.maskName ? window.maskName(rawLabel) : rawLabel) : tenantFilter;
+                return <span className="mono" style={{ color: 'var(--fg-1)' }}>{label}</span>;
               })()}
             </span>
           )}

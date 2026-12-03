@@ -49,7 +49,8 @@ struct TenantQuotaView: View {
     var body: some View {
         let regionCn = tenant.map { t -> String in
             let reg = t.regionNameText.isEmpty ? (t.region.isEmpty ? "—" : t.region) : t.regionNameText
-            return "\(t.displayName) · \(reg)"
+            let name = model.namesHidden ? t.maskedName : t.displayName
+            return "\(name) · \(reg)"
         }
 
         return PageScaffold(
@@ -63,6 +64,8 @@ struct TenantQuotaView: View {
             toolbar: { toolbar },
             content: {
                 VStack(spacing: 0) {
+                    alwaysFreeSummaryCard
+                        .padding(.bottom, 12)
                     filterBar
                         .padding(.bottom, 12)
                     if !model.quotaError.isEmpty {
@@ -90,9 +93,189 @@ struct TenantQuotaView: View {
                 kind: .secondary,
                 enabled: !model.quotaLoading
             ) {
-                Task { await model.queryQuota(page: model.quotaPage) }
+                Task { await model.queryQuota(page: model.quotaPage, refreshSummary: true) }
             }
         }
+    }
+
+    // MARK: - Always Free 三格摘要（独立汇总，不随明细分页改变，区分未查询/加载中/失败/实时占用）
+
+    private var alwaysFreeSummaryCard: some View {
+        let currentTid = model.quotaTenantId
+        let summaryMatched = model.quotaSummaryTenantId == currentTid ? model.quotaSummary : nil
+        let isLoading = model.quotaSummaryLoading
+        let summaryErr = (model.quotaSummaryTenantId == currentTid) ? model.quotaSummaryError : ""
+
+        let armValue: String
+        let armSub: String
+        let armColor: Color
+
+        if isLoading && summaryMatched == nil {
+            armValue = "查询中…"
+            armSub = "免费基准 4 核 · 24 GB"
+            armColor = AppTheme.cyan
+        } else if !summaryErr.isEmpty {
+            armValue = "查询失败"
+            armSub = summaryErr
+            armColor = AppTheme.danger
+        } else if let s = summaryMatched, s.armCore.found {
+            let coreUsed = formatQuotaNum(s.armCore.used)
+            let coreBase = formatQuotaNum(s.armCore.freeBaseline)
+            let coreTotal = formatQuotaNum(s.armCore.total)
+            armValue = "已用 \(coreUsed) 核（免费基准 \(coreBase) 核）"
+            if s.armMemory.found {
+                armSub = "服务限额 \(coreTotal) 核 · 内存已用 \(formatQuotaNum(s.armMemory.used)) GB（基准 \(formatQuotaNum(s.armMemory.freeBaseline)) GB / 限额 \(formatQuotaNum(s.armMemory.total)) GB）"
+            } else {
+                armSub = "服务限额 \(coreTotal) 核 · 可用 \(formatQuotaNum(s.armCore.available)) 核"
+            }
+            armColor = s.armCore.used >= s.armCore.freeBaseline ? AppTheme.orange : AppTheme.cyan
+        } else {
+            armValue = "未查询 · 基准 4 OCPU"
+            armSub = "Always Free 免费基准 4 核 · 24 GB（点击查询获取实时占用）"
+            armColor = AppTheme.cyan
+        }
+
+        let storageValue: String
+        let storageSub: String
+        let storageColor: Color
+
+        if isLoading && summaryMatched == nil {
+            storageValue = "查询中…"
+            storageSub = "免费基准 200 GB"
+            storageColor = AppTheme.sidebarActive
+        } else if !summaryErr.isEmpty {
+            storageValue = "查询失败"
+            storageSub = "点击刷新重试汇总"
+            storageColor = AppTheme.danger
+        } else if let s = summaryMatched, s.blockStorage.found {
+            let used = formatQuotaNum(s.blockStorage.used)
+            let base = formatQuotaNum(s.blockStorage.freeBaseline)
+            let total = formatQuotaNum(s.blockStorage.total)
+            let avail = formatQuotaNum(s.blockStorage.available)
+            storageValue = "已用 \(used) GB（免费基准 \(base) GB）"
+            storageSub = "服务限额 \(total) GB · 可用 \(avail) GB（跨引导卷与块卷）"
+            storageColor = s.blockStorage.used >= s.blockStorage.freeBaseline ? AppTheme.orange : AppTheme.sidebarActive
+        } else if summaryMatched != nil {
+            storageValue = "未返回块存储限额"
+            storageSub = "Always Free 免费基准 200 GB"
+            storageColor = secondaryText
+        } else {
+            storageValue = "未查询 · 基准 200 GB"
+            storageSub = "Always Free 引导卷与块存储池基准 200 GB（点击查询获取实时占用）"
+            storageColor = AppTheme.sidebarActive
+        }
+
+        let regionCount = max(1, model.quotaRegions.count)
+        let activeRegion = !(summaryMatched?.region ?? "").isEmpty
+            ? (summaryMatched?.region ?? "")
+            : (!model.quotaRegionLabel.isEmpty
+               ? model.quotaRegionLabel
+               : (tenant?.regionNameText.isEmpty == false ? (tenant?.regionNameText ?? "主区域") : (tenant?.region ?? "当前区域")))
+        let planLabel: String = {
+            if let name = tenant?.accountTypeName, !name.isEmpty { return name }
+            if let type = tenant?.accountType, !type.isEmpty { return type }
+            return "Always Free / 标准"
+        }()
+
+        let statusBadgeText: String = {
+            if isLoading { return "汇总查询中…" }
+            if !summaryErr.isEmpty { return "汇总失败" }
+            if summaryMatched != nil { return "实时汇总 · 不随分页变化" }
+            return "未查询"
+        }()
+        let statusTone: StatusTone = {
+            if !summaryErr.isEmpty { return .danger }
+            if summaryMatched != nil { return .success }
+            return .neutral
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(AppTheme.sidebarActive)
+                    Text(L("Always Free 免费额度透视"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(primaryText)
+                }
+                Spacer(minLength: 8)
+                StatusBadge(text: statusBadgeText, tone: statusTone)
+                StatusBadge(text: planLabel, tone: .info)
+            }
+
+            HStack(spacing: 10) {
+                alwaysFreeTile(
+                    icon: "cpu",
+                    title: "ARM 算力 (Ampere A1)",
+                    value: armValue,
+                    subtitle: armSub,
+                    tint: armColor
+                )
+                alwaysFreeTile(
+                    icon: "externaldrive",
+                    title: "块存储池 (Block Volume)",
+                    value: storageValue,
+                    subtitle: storageSub,
+                    tint: storageColor
+                )
+                alwaysFreeTile(
+                    icon: "globe",
+                    title: "已纳管区域",
+                    value: "\(regionCount) 区域",
+                    subtitle: "当前：\(activeRegion)",
+                    tint: AppTheme.info
+                )
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(surface)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(cardBorder, lineWidth: 1))
+        .cornerRadius(8)
+    }
+
+    private func alwaysFreeTile(icon: String, title: String, value: String, subtitle: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(L(title))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(tint)
+            }
+            Text(L(value))
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(L(subtitle))
+                .font(.system(size: 10.5))
+                .foregroundColor(secondaryText)
+                .lineLimit(1)
+                .help(L(subtitle))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(AppTheme.sidebarHover(dark))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(cardBorder.opacity(0.7), lineWidth: 1)
+        )
+    }
+
+    private func formatQuotaNum(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(format: "%.0f", value)
+        }
+        return String(format: "%.1f", value)
     }
 
     // MARK: - Filter
@@ -103,10 +286,17 @@ struct TenantQuotaView: View {
                 HStack(spacing: 12) {
                     if !model.quotaRegions.isEmpty {
                         SelectMenu(
-                            options: model.quotaRegions.map { SelectOption(id: $0.id, title: $0.label) },
+                            options: model.quotaRegions.map {
+                                SelectOption(id: $0.id, title: model.namesHidden ? $0.maskedLabel : $0.label)
+                            },
                             selection: Binding(
                                 get: { model.quotaTenantId },
-                                set: { model.quotaTenantId = $0 ?? "" }
+                                set: {
+                                    let next = $0 ?? ""
+                                    if next != model.quotaTenantId {
+                                        model.quotaTenantId = next
+                                    }
+                                }
                             ),
                             placeholder: "选择租户…",
                             width: 240,
@@ -133,7 +323,7 @@ struct TenantQuotaView: View {
                     isLoading: model.quotaLoading,
                     enabled: !model.quotaLoading
                 ) {
-                    Task { await model.queryQuota(page: 0) }
+                    Task { await model.queryQuota(page: 0, refreshSummary: true) }
                 }
             }
         )

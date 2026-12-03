@@ -38,9 +38,13 @@
     return { accent, accentByDesign: { ...values.accentByDesign, [current.design]: accent } };
   }
 
-  function accentColor(value) {
+  function accentColor(value, isLight) {
     const preset = ACCENTS[normalizeAccent(value, 'claude')];
-    return preset.color || `oklch(0.72 0.16 ${preset.hue})`;
+    if (preset.color) return preset.color;
+    // NOTE: 浅色模式下降低 OKLCH 明度至 0.47，确保白字/浅底强调色文本对比度均满足 WCAG AA (≥ 5:1)
+    return isLight
+      ? `oklch(0.47 0.14 ${preset.hue})`
+      : `oklch(0.72 0.16 ${preset.hue})`;
   }
 
   function readPreferences(defaults, storage) {
@@ -57,15 +61,15 @@
     const theme = values.theme === 'dark' || values.theme === 'light'
       ? values.theme : systemDark ? 'dark' : 'light';
     const preset = ACCENTS[current.accent];
-    const color = accentColor(current.accent);
     const isLight = theme === 'light';
+    const color = accentColor(current.accent, isLight);
     root.setAttribute('data-design', current.design);
     root.setAttribute('data-theme', theme);
     root.style.setProperty('--accent', color);
     root.style.setProperty('--accent-2', color);
     if (current.design === 'classic') {
       root.style.setProperty('--accent-active', color);
-      root.style.setProperty('--accent-soft', isLight ? `oklch(0.93 0.06 ${preset.hue})` : `oklch(0.30 0.10 ${preset.hue})`);
+      root.style.setProperty('--accent-soft', isLight ? `oklch(0.95 0.045 ${preset.hue})` : `oklch(0.30 0.10 ${preset.hue})`);
     } else {
       root.style.setProperty('--accent-active', preset.active || `color-mix(in srgb, ${color} 80%, black)`);
       root.style.setProperty('--accent-soft', `color-mix(in srgb, ${color} ${isLight ? 14 : 22}%, ${isLight ? '#faf9f5' : '#1f1e1b'})`);

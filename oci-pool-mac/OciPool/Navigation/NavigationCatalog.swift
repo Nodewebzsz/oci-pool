@@ -29,17 +29,7 @@ enum NavigationCatalog {
             item(.boot, "OCI 开机管理", "play.circle", "/boot/fullBootList", [1]),
             item(.ai, "OCI AI 管理", "sparkles", "/system/ai/models", [1]),
             item(.speedTest, "OCI 链路测试", "speedometer", "/delayTest", [1]),
-            item(.openLogs, "OCI 开机日志", "doc.text", "/system/openLogs", [1]),
-            item(.gcpAccounts, "GCP 账户", "g.circle", "/tenants/list", [2]),
-            item(.gcpInstances, "GCP 实例", "server.rack", "/other/instances/list", [2]),
-            item(.azureVms, "Azure 虚拟机", "square.stack.3d.up", "/azure/vms", [3]),
-            item(.azureResources, "Azure 资源", "square.grid.2x2", "/azure/resources", [3]),
-            item(.azureStorage, "Azure 存储", "externaldrive", "/azure/storage", [3]),
-            item(.azureNetworks, "Azure 网络", "network", "/azure/networks", [3]),
-            item(.awsEc2, "AWS EC2", "server.rack", "/aws/ec2", [4]),
-            item(.awsS3, "AWS S3", "cloud", "/aws/s3", [4]),
-            item(.awsLambda, "AWS Lambda", "f.circle", "/aws/lambda", [4]),
-            item(.awsRds, "AWS RDS", "cylinder", "/aws/rds", [4])
+            item(.openLogs, "OCI 开机日志", "doc.text", "/system/openLogs", [1])
         ]),
         (.proxyPool, [
             item(.proxyConfig, "代理池", "shuffle", "/vpnProxy/page")

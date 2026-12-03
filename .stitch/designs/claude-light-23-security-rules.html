@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html class="" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>23 · 安全规则与端口放行 - OCI-Pool (claude-light)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #f5f0e8;
+    color: #141413;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#f5f0e8;color:#141413;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#f5f0e8eb;border-bottom:1px solid #e6dfd8;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#141413;">
+    <span class="tracking-tight">9:41</span>
+    <div class="flex items-center gap-1.5" aria-hidden="true">
+      <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+      <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+      <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+    </div>
+  </div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#cc785c;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="m15 18-6-6 6-6"/></svg><span>租户</span></div>
+    <div class="flex flex-col items-center">
+      <span class="text-[14.5px] font-bold" style="color:#141413;">主账号-东京01</span>
+      <span class="text-[10.5px] font-mono" style="color:#6b635b;">ap-tokyo-1 · Default Security List</span>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[11.5px] font-bold flex items-center gap-1" style="background:#cc785c;color:#ffffff;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>新增</span></span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-4 space-y-3.5">
+  <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">账号配额</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">区域订阅</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#cc785c;color:#ffffff;">安全规则</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">IAM 用户</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">费用统计</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">实例流量</span><span class="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#6b635b;border:1px solid #e6dfd8;">审计日志</span></div>
+
+  <!-- Direction Segment & Banner -->
+  <div class="grid grid-cols-2 p-1 rounded-xl gap-1" style="background:#f0e9df;border:1px solid #e6dfd8;">
+    <div class="h-8 rounded-lg flex items-center justify-center text-[12.5px] font-bold" style="background:#cc785c;color:#ffffff;">入站规则 (6)</div>
+    <div class="h-8 rounded-lg flex items-center justify-center text-[12.5px] font-medium" style="color:#6b635b;">出站规则 (2)</div>
+  </div>
+
+  <!-- Quick Allow Presets -->
+  <section class="space-y-1.5">
+    <div class="flex items-center justify-between px-1">
+      <span class="text-[12px] font-semibold" style="color:#6b635b;">快捷放行常用端口</span>
+      <span class="text-[10.5px] font-mono" style="color:#4f9a63;">● 直连 OCI 生效</span>
+    </div>
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <span class="px-2.5 py-1.5 rounded-full text-[11px] font-mono font-semibold whitespace-nowrap shrink-0" style="background:#f3e7df;color:#cc785c;border:1px solid #dfb9a9;">+ SSH 22</span>
+      <span class="px-2.5 py-1.5 rounded-full text-[11px] font-mono font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#141413;border:1px solid #e6dfd8;">+ HTTP 80</span>
+      <span class="px-2.5 py-1.5 rounded-full text-[11px] font-mono font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#141413;border:1px solid #e6dfd8;">+ HTTPS 443</span>
+      <span class="px-2.5 py-1.5 rounded-full text-[11px] font-mono font-semibold whitespace-nowrap shrink-0" style="background:#faf9f5;color:#141413;border:1px solid #e6dfd8;">+ RDP 3389</span>
+      <span class="px-2.5 py-1.5 rounded-full text-[11px] font-mono font-semibold whitespace-nowrap shrink-0" style="background:#f4e3e0;color:#c64545;border:1px solid #e3bbb5;">+ 全放行</span>
+    </div>
+  </section>
+
+  <!-- Rules List -->
+  <section class="space-y-2">
+    <article class="rounded-2xl p-3.5 flex items-center justify-between gap-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold" style="background:#dfeee8;color:#3f9b8a;">TCP</span>
+          <span class="text-[14px] font-mono font-bold" style="color:#141413;">:22</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono" style="background:#f0e9df;color:#6b635b;">0.0.0.0/0</span>
+          <span class="text-[10px]" style="color:#8e8b82;">有状态</span>
+        </div>
+        <div class="text-[12px] truncate" style="color:#6b635b;">SSH 远程运维管理端口</div>
+      </div>
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:#f4e3e0;color:#c64545;border:1px solid #e3bbb5;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+    </article><article class="rounded-2xl p-3.5 flex items-center justify-between gap-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold" style="background:#dfeee8;color:#3f9b8a;">TCP</span>
+          <span class="text-[14px] font-mono font-bold" style="color:#141413;">:443</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono" style="background:#f0e9df;color:#6b635b;">0.0.0.0/0</span>
+          <span class="text-[10px]" style="color:#8e8b82;">有状态</span>
+        </div>
+        <div class="text-[12px] truncate" style="color:#6b635b;">HTTPS 业务反代入口</div>
+      </div>
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:#f4e3e0;color:#c64545;border:1px solid #e3bbb5;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+    </article><article class="rounded-2xl p-3.5 flex items-center justify-between gap-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold" style="background:#f6ead9;color:#c98a3b;">UDP</span>
+          <span class="text-[14px] font-mono font-bold" style="color:#141413;">:51820</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono" style="background:#f0e9df;color:#6b635b;">0.0.0.0/0</span>
+          <span class="text-[10px]" style="color:#8e8b82;">有状态</span>
+        </div>
+        <div class="text-[12px] truncate" style="color:#6b635b;">WireGuard 节点隧道端口</div>
+      </div>
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:#f4e3e0;color:#c64545;border:1px solid #e3bbb5;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+    </article><article class="rounded-2xl p-3.5 flex items-center justify-between gap-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold" style="background:#e7edf4;color:#5b7391;">TCP</span>
+          <span class="text-[14px] font-mono font-bold" style="color:#141413;">:8000-8080</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono" style="background:#f0e9df;color:#6b635b;">10.0.0.0/16</span>
+          <span class="text-[10px]" style="color:#8e8b82;">有状态</span>
+        </div>
+        <div class="text-[12px] truncate" style="color:#6b635b;">内网微服务调试端口段</div>
+      </div>
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:#f4e3e0;color:#c64545;border:1px solid #e3bbb5;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+    </article>
+  </section>
+
+  <!-- Add Security Rule Form Sheet Preview -->
+  <section class="rounded-2xl p-4 space-y-3" style="background:#faf9f5;border:1px solid #dfb9a9;box-shadow:0 -4px 20px rgba(20,20,19,0.06);">
+    <div class="w-9 h-1 rounded-full mx-auto" style="background:#d9d0c1;"></div>
+    <div class="flex items-center justify-between">
+      <span class="text-[14px] font-bold" style="color:#141413;">新增入站放行规则</span>
+      <span style="color:#8e8b82;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+    </div>
+    <div class="grid grid-cols-4 gap-1.5">
+      <span class="h-8 rounded-lg flex items-center justify-center text-[11.5px] font-mono font-bold" style="background:#cc785c;color:#ffffff;">TCP</span>
+      <span class="h-8 rounded-lg flex items-center justify-center text-[11.5px] font-mono font-medium" style="background:#f0e9df;color:#6b635b;">UDP</span>
+      <span class="h-8 rounded-lg flex items-center justify-center text-[11.5px] font-mono font-medium" style="background:#f0e9df;color:#6b635b;">ICMP</span>
+      <span class="h-8 rounded-lg flex items-center justify-center text-[11.5px] font-mono font-medium" style="background:#f0e9df;color:#6b635b;">ALL</span>
+    </div>
+    <div class="space-y-2">
+      <div>
+        <div class="text-[11px] font-medium mb-1" style="color:#6b635b;">源 CIDR 网段</div>
+        <div class="h-9 px-3 rounded-xl flex items-center text-[12.5px] font-mono font-medium" style="background:#f0e9df;color:#141413;border:1px solid #e6dfd8;">0.0.0.0/0</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <div class="text-[11px] font-medium mb-1" style="color:#6b635b;">起始端口</div>
+          <div class="h-9 px-3 rounded-xl flex items-center text-[12.5px] font-mono font-bold" style="background:#f0e9df;color:#141413;border:1px solid #e6dfd8;">8443</div>
+        </div>
+        <div>
+          <div class="text-[11px] font-medium mb-1" style="color:#6b635b;">结束端口</div>
+          <div class="h-9 px-3 rounded-xl flex items-center text-[12.5px] font-mono font-bold" style="background:#f0e9df;color:#141413;border:1px solid #e6dfd8;">8443</div>
+        </div>
+      </div>
+      <div>
+        <div class="text-[11px] font-medium mb-1" style="color:#6b635b;">规则说明</div>
+        <div class="h-9 px-3 rounded-xl flex items-center text-[12.5px]" style="background:#f0e9df;color:#141413;border:1px solid #e6dfd8;">临时管理面板 HTTPS 端口</div>
+      </div>
+    </div>
+    <div class="p-2.5 rounded-xl flex items-start gap-2 text-[11px]" style="background:#f6ead9;color:#c98a3b;border:1px solid #e6cca6;">
+      <span class="mt-0.5 shrink-0"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+      <span>安全提示：建议仅放行必要端口，避免对 0.0.0.0/0 开放全协议全端口。</span>
+    </div>
+    <div class="h-10 rounded-xl flex items-center justify-center text-[13px] font-bold" style="background:#cc785c;color:#ffffff;">确认添加并立即生效</div>
+  </section>
+  <div class="w-full flex justify-center pt-3 pb-2"><div class="w-[134px] h-[5px] rounded-full" style="background:#d5cdc3;"></div></div>
+</main>
+
+</body>
+</html>

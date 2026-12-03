@@ -45,11 +45,28 @@ public final class PanelRequestOrigins {
         if (origin == null) {
             return false;
         }
-        if (configuredOrigins.contains(origin)) {
-            return true;
-        }
+        return configuredOrigins.contains(origin) || matchesSameOrigin(request, origin);
+    }
 
+    /**
+     * 判断请求是否携带与当前站点一致的同源 Origin（受信任反代链路下按 X-Forwarded-Proto 还原外部协议）
+     * @param request HTTP 请求
+     * @return 是否为携带 Origin 的同源请求
+     */
+    public boolean isSameOrigin(HttpServletRequest request) {
+        String header = singleHeader(request, "Origin");
+        if (header == null) {
+            return false;
+        }
+        String origin = normalize(header);
+        return origin != null && matchesSameOrigin(request, origin);
+    }
+
+    private boolean matchesSameOrigin(HttpServletRequest request, String normalizedOrigin) {
         String host = singleHeader(request, "Host");
+        if (host == null) {
+            return false;
+        }
         String scheme = request.getScheme();
         if (clientIps.isTrustedPeer(request)) {
             String proto = singleHeader(request, "X-Forwarded-Proto");
@@ -57,7 +74,7 @@ public final class PanelRequestOrigins {
                 scheme = proto;
             }
         }
-        return host != null && origin.equals(normalize(scheme + "://" + host));
+        return normalizedOrigin.equals(normalize(scheme + "://" + host));
     }
 
     private static String singleHeader(HttpServletRequest request, String name) {
