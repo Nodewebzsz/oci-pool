@@ -92,3 +92,7 @@ deploy/data.bak*/
 
 # Local release artifacts (scripts/release_local.sh)
 /dist/
+
+# Python packaging script caches
+__pycache__/
+*.pyc
