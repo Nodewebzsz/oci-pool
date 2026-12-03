@@ -111,19 +111,19 @@ struct ProxyRegionsHubView: View {
                         VStack(spacing: 0) {
                             ForEach(Array(session.regionHealths.enumerated()), id: \.element.id) { idx, reg in
                                 HStack(spacing: 10) {
-                                    Text(reg.flag)
+                                    Text(L(reg.flag))
                                         .font(.system(size: 18))
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 5) {
-                                            Text(reg.name)
+                                            Text(L(reg.name))
                                                 .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
-                                            Text(reg.code)
+                                            Text(L(reg.code))
                                                 .font(.system(size: 11.5, design: .monospaced))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
                                         HStack(spacing: 5) {
-                                            Text(reg.area)
+                                            Text(L(reg.area))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(palette.textTertiary)
                                             if reg.hasStockToday {
@@ -139,7 +139,7 @@ struct ProxyRegionsHubView: View {
                                         height: 5
                                     )
                                     .frame(width: 66)
-                                    Text("\(reg.latencyMs)ms")
+                                    Text(L("\(reg.latencyMs)ms"))
                                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                                         .foregroundStyle(reg.latencyMs < 60 ? palette.onSuccessSoft : palette.warning)
                                         .frame(width: 44, alignment: .trailing)
@@ -158,11 +158,11 @@ struct ProxyRegionsHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("代理池与区域测速")
+        .navigationTitle(L("代理池与区域测速"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(isTestingAll ? "测活中…" : "全测") {
+                Button(L(isTestingAll ? "测活中…" : "全测")) {
                     runTestAll()
                 }
                 .disabled(isTestingAll)
@@ -228,12 +228,12 @@ struct ProxyRegionsHubView: View {
                     Circle()
                         .fill(isProbing ? palette.warning : (node.isOnline ? palette.success : palette.danger))
                         .frame(width: 7, height: 7)
-                    Text(node.name)
+                    Text(L(node.name))
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
                     if !node.location.isEmpty {
-                        Text(node.location)
+                        Text(L(node.location))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -248,7 +248,7 @@ struct ProxyRegionsHubView: View {
                 }
 
                 HStack(spacing: 7) {
-                    Text(node.protocolType)
+                    Text(L(node.protocolType))
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.textPrimary)
                         .padding(.horizontal, 6)
@@ -256,13 +256,13 @@ struct ProxyRegionsHubView: View {
                         .background(palette.tile)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     if !node.endpoint.isEmpty {
-                        Text(node.endpoint)
+                        Text(L(node.endpoint))
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
                     }
                     Spacer()
-                    Text(node.tenantLabel.isEmpty ? "\(node.boundTenants) 租户" : node.tenantLabel)
+                    Text(L(node.tenantLabel.isEmpty ? "\(node.boundTenants) 租户" : node.tenantLabel))
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -271,14 +271,14 @@ struct ProxyRegionsHubView: View {
                 if !node.lastExitIp.isEmpty || !node.lastCheckedAt.isEmpty {
                     HStack(spacing: 10) {
                         if !node.lastExitIp.isEmpty {
-                            Label("出口 \(node.lastExitIp)", systemImage: "network")
+                            Label(L("出口 \(node.lastExitIp)"), systemImage: "network")
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.teal)
                                 .lineLimit(1)
                         }
                         Spacer()
                         if !node.lastCheckedAt.isEmpty {
-                            Text("检测于 \(node.lastCheckedAt)")
+                            Text(L("检测于 \(node.lastCheckedAt)"))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(palette.textTertiary)
                                 .lineLimit(1)
@@ -287,7 +287,7 @@ struct ProxyRegionsHubView: View {
                 }
 
                 if !node.lastCheckError.isEmpty {
-                    Text(node.lastCheckError)
+                    Text(L(node.lastCheckError))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.danger)
                         .lineLimit(2)
@@ -319,7 +319,7 @@ struct ProxyRegionsHubView: View {
                             }
                         }
                     } label: {
-                        Label(isProbing ? "测活中" : "测活", systemImage: "waveform.path.ecg")
+                        Label(L(isProbing ? "测活中" : "测活"), systemImage: "waveform.path.ecg")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                             .padding(.horizontal, 10)
@@ -330,7 +330,7 @@ struct ProxyRegionsHubView: View {
                     .disabled(isProbing)
                     .buttonStyle(.plain)
 
-                    Button("编辑") {
+                    Button(L("编辑")) {
                         editingProxyNode = node
                     }
                     .font(.system(size: 11.5, weight: .medium))
@@ -347,14 +347,14 @@ struct ProxyRegionsHubView: View {
     private func statBox(title: String, value: String, sub: String, tint: Color) -> some View {
         OciCard(palette: palette, padding: 11) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 17, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)

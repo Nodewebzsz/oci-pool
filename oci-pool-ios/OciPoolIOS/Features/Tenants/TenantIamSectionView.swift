@@ -40,7 +40,7 @@ struct TenantIamSectionView: View {
             OciCard(palette: palette) {
                 VStack(spacing: 11) {
                     HStack {
-                        Label("IAM 身份与 API 密钥治理", systemImage: "person.badge.key.fill")
+                        Label(L("IAM 身份与 API 密钥治理"), systemImage: "person.badge.key.fill")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
@@ -52,7 +52,7 @@ struct TenantIamSectionView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 10.5, weight: .bold))
-                                Text("新建用户")
+                                Text(L("新建用户"))
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
                             .foregroundStyle(palette.onAccent)
@@ -83,7 +83,7 @@ struct TenantIamSectionView: View {
                 OciCard(palette: palette) {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Text("正在从 OCI Identity 拉取租户 IAM 用户…")
+                        Text(L("正在从 OCI Identity 拉取租户 IAM 用户…"))
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -92,7 +92,7 @@ struct TenantIamSectionView: View {
                 }
             } else if users.isEmpty {
                 OciCard(palette: palette) {
-                    Text("暂未拉取到 IAM 用户数据（请确认该租户 API 密钥具备 Identity 读取权限）。")
+                    Text(L("暂未拉取到 IAM 用户数据（请确认该租户 API 密钥具备 Identity 读取权限）。"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,10 +136,10 @@ struct TenantIamSectionView: View {
                     VStack(spacing: 14) {
                         OciCard(palette: palette) {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(info.user.name)
+                                Text(L(info.user.name))
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text(info.snap.summaryNote)
+                                Text(L(info.snap.summaryNote))
                                     .font(.system(size: 12.5, design: .monospaced))
                                     .foregroundStyle(palette.teal)
                                 HStack(spacing: 8) {
@@ -156,11 +156,11 @@ struct TenantIamSectionView: View {
                     }
                     .padding(16)
                     .background(palette.canvas.ignoresSafeArea())
-                    .navigationTitle("用户凭据概览")
+                    .navigationTitle(L("用户凭据概览"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("完成") { credentialsSheetInfo = nil }
+                            Button(L("完成")) { credentialsSheetInfo = nil }
                         }
                     }
                 }
@@ -216,7 +216,7 @@ struct TenantIamSectionView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(displayUserName(user.name))
+                            Text(L(displayUserName(user.name)))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -236,7 +236,7 @@ struct TenantIamSectionView: View {
                             if !user.description.isEmpty { return user.description }
                             return "身份域: \(user.domain)"
                         }()
-                        Text(subLine)
+                        Text(L(subLine))
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -304,7 +304,7 @@ struct TenantIamSectionView: View {
                     }
                 }
                 if user.isCurrentPanelUser {
-                    Label("当前面板 API 凭据用户：已防自锁保护，禁止禁用与删除", systemImage: "lock.shield")
+                    Label(L("当前面板 API 凭据用户：已防自锁保护，禁止禁用与删除"), systemImage: "lock.shield")
                         .font(.system(size: 11))
                         .foregroundStyle(palette.textTertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,10 +319,10 @@ struct TenantIamSectionView: View {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("IAM 用户名（必填）")
+                            Text(L("IAM 用户名（必填）"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
-                            TextField("例如 ops-audit-bot", text: $newUsername)
+                            TextField(L("例如 ops-audit-bot"), text: $newUsername)
                                 .font(.system(size: 13.5, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -333,7 +333,7 @@ struct TenantIamSectionView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("联系邮箱（选填）")
+                            Text(L("联系邮箱（选填）"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             TextField("ops@example.com", text: $newEmail)
@@ -356,11 +356,11 @@ struct TenantIamSectionView: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("新建 IAM 用户")
+            .navigationTitle(L("新建 IAM 用户"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showCreateUserSheet = false }
+                    Button(L("取消")) { showCreateUserSheet = false }
                 }
             }
         }
@@ -381,19 +381,19 @@ struct TenantIamSectionView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.shield.fill")
                                 .foregroundStyle(palette.warning)
-                            Text("一次性高敏凭据展示")
+                            Text(L("一次性高敏凭据展示"))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                         }
-                        Text(subtitle)
+                        Text(L(subtitle))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(secretLabel)
+                            Text(L(secretLabel))
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
-                            Text(secretValue)
+                            Text(L(secretValue))
                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .padding(11)
@@ -410,7 +410,7 @@ struct TenantIamSectionView: View {
                     session.toast.show("已复制到剪贴板，请及时妥善保管")
                 }
 
-                Button("我已保存，立即关闭") {
+                Button(L("我已保存，立即关闭")) {
                     onClose()
                 }
                 .font(.system(size: 13.5, weight: .semibold))
@@ -421,7 +421,7 @@ struct TenantIamSectionView: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(title)
+            .navigationTitle(L(title))
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
@@ -568,13 +568,13 @@ struct TenantIamSectionView: View {
     private func iamStatBox(title: String, value: String, sub: String, tint: Color) -> some View {
         OciRecessedBox(palette: palette, padding: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 18, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)
@@ -584,7 +584,7 @@ struct TenantIamSectionView: View {
 
     private func actionChip(title: String, icon: String, fg: Color, bg: Color, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(L(title), systemImage: icon)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(fg)
                 .lineLimit(1)
@@ -627,10 +627,10 @@ private struct IamUserApiKeysSheet: View {
                     OciCard(palette: palette) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(session.isMasked ? PrivacyMasker.maskName(user.name) : user.name)
+                                Text(L(session.isMasked ? PrivacyMasker.maskName(user.name) : user.name))
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text(loadError != nil ? "密钥列表拉取失败" : "已绑定 \(keys.count) / 3 枚 OCI API 签名密钥")
+                                Text(L(loadError != nil ? "密钥列表拉取失败" : "已绑定 \(keys.count) / 3 枚 OCI API 签名密钥"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(loadError != nil ? palette.danger : palette.textSecondary)
                             }
@@ -645,7 +645,7 @@ private struct IamUserApiKeysSheet: View {
                                         Image(systemName: "plus")
                                             .font(.system(size: 11, weight: .bold))
                                     }
-                                    Text("生成新密钥")
+                                    Text(L("生成新密钥"))
                                         .font(.system(size: 12, weight: .semibold))
                                 }
                                 .foregroundStyle(palette.onAccent)
@@ -664,20 +664,20 @@ private struct IamUserApiKeysSheet: View {
                         OciCard(palette: palette, borderColor: palette.warning) {
                             VStack(alignment: .leading, spacing: 9) {
                                 HStack {
-                                    Label("新密钥已签发 · 仅本次展示", systemImage: "exclamationmark.triangle.fill")
+                                    Label(L("新密钥已签发 · 仅本次展示"), systemImage: "exclamationmark.triangle.fill")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(palette.warning)
                                     Spacer()
-                                    Button("隐藏") { generatedKeyResult = nil }
+                                    Button(L("隐藏")) { generatedKeyResult = nil }
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
                                         .buttonStyle(.plain)
                                 }
-                                Text("Fingerprint: \(created.fingerprint)")
+                                Text(L("Fingerprint: \(created.fingerprint)"))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                 ScrollView {
-                                    Text(created.privateKeyPem)
+                                    Text(L(created.privateKeyPem))
                                         .font(.system(size: 10.5, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -702,13 +702,13 @@ private struct IamUserApiKeysSheet: View {
                     } else if let err = loadError, keys.isEmpty {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {
                             VStack(alignment: .leading, spacing: 9) {
-                                Label("拉取 API 密钥失败", systemImage: "exclamationmark.triangle.fill")
+                                Label(L("拉取 API 密钥失败"), systemImage: "exclamationmark.triangle.fill")
                                     .font(.system(size: 13.5, weight: .bold))
                                     .foregroundStyle(palette.danger)
-                                Text(err)
+                                Text(L(err))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
-                                Button("重新拉取") {
+                                Button(L("重新拉取")) {
                                     Task { await loadKeys() }
                                 }
                                 .font(.system(size: 12.5, weight: .semibold))
@@ -718,7 +718,7 @@ private struct IamUserApiKeysSheet: View {
                         }
                     } else if keys.isEmpty {
                         OciCard(palette: palette) {
-                            Text("该用户尚未配置 API 签名密钥。")
+                            Text(L("该用户尚未配置 API 签名密钥。"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -735,18 +735,18 @@ private struct IamUserApiKeysSheet: View {
                                             StatusPill(text: key.lifecycleState, tone: .success, palette: palette, mono: true)
                                         }
                                         Spacer()
-                                        Text(key.timeCreated)
+                                        Text(L(key.timeCreated))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.textTertiary)
                                     }
 
-                                    Text(displayFingerprint(key.fingerprint))
+                                    Text(L(displayFingerprint(key.fingerprint)))
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .textSelection(.enabled)
 
                                     if !key.protectedReason.isEmpty {
-                                        Text(key.protectedReason)
+                                        Text(L(key.protectedReason))
                                             .font(.system(size: 11))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -756,7 +756,7 @@ private struct IamUserApiKeysSheet: View {
                                             UIPasteboard.general.string = key.fingerprint
                                             session.toast.show("已复制密钥指纹")
                                         } label: {
-                                            Label("复制指纹", systemImage: "doc.on.doc")
+                                            Label(L("复制指纹"), systemImage: "doc.on.doc")
                                                 .font(.system(size: 11.5, weight: .semibold))
                                                 .foregroundStyle(palette.textPrimary)
                                                 .padding(.horizontal, 10)
@@ -771,7 +771,7 @@ private struct IamUserApiKeysSheet: View {
                                         Button {
                                             pendingRevokeKey = key
                                         } label: {
-                                            Label(isProtected ? "受保护" : "吊销密钥", systemImage: isProtected ? "lock.fill" : "trash")
+                                            Label(L(isProtected ? "受保护" : "吊销密钥"), systemImage: isProtected ? "lock.fill" : "trash")
                                                 .font(.system(size: 11.5, weight: .semibold))
                                                 .foregroundStyle(isProtected ? palette.textTertiary : palette.danger)
                                                 .padding(.horizontal, 10)
@@ -790,11 +790,11 @@ private struct IamUserApiKeysSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("API 密钥管理")
+            .navigationTitle(L("API 密钥管理"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
+                    Button(L("完成")) {
                         generatedKeyResult = nil
                         dismiss()
                     }

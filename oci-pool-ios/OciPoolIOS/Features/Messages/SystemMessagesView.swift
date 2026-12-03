@@ -55,7 +55,7 @@ struct SystemMessagesView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text("系统消息通知")
+                                    Text(L("系统消息通知"))
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(palette.textPrimary)
                                     if unreadCount > 0 {
@@ -64,7 +64,7 @@ struct SystemMessagesView: View {
                                         StatusPill(text: "全部已读", tone: .success, palette: palette)
                                     }
                                 }
-                                Text("抢机捕获、租户巡检告警与高危操作审计记录")
+                                Text(L("抢机捕获、租户巡检告警与高危操作审计记录"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -87,7 +87,7 @@ struct SystemMessagesView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "trash")
                                         .font(.system(size: 11.5, weight: .semibold))
-                                    Text("清空")
+                                    Text(L("清空"))
                                         .font(.system(size: 12, weight: .semibold))
                                 }
                                 .foregroundStyle(messages.isEmpty ? palette.textTertiary : palette.danger)
@@ -107,7 +107,7 @@ struct SystemMessagesView: View {
                     OciCard(palette: palette) {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("正在加载站内消息列表…")
+                            Text(L("正在加载站内消息列表…"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -120,14 +120,14 @@ struct SystemMessagesView: View {
                             Image(systemName: filterTab == .unread ? "checkmark.circle" : "tray")
                                 .font(.system(size: 28))
                                 .foregroundStyle(palette.textTertiary)
-                            Text(filterTab == .unread
+                            Text(L(filterTab == .unread
                                  ? (currentPage < totalPages ? "已载入的 \(messages.count) 条消息中暂无未读" : "暂无未读消息")
-                                 : "消息中心为空")
+                                 : "消息中心为空"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text(filterTab == .unread && currentPage < totalPages
+                            Text(L(filterTab == .unread && currentPage < totalPages
                                  ? "较早分页中可能存在未读通知，点击下方按钮可继续向后拉取。"
-                                 : "当抢机任务成功捕获实例或租户健康状态变化时，系统通知将实时汇总至此。")
+                                 : "当抢机任务成功捕获实例或租户健康状态变化时，系统通知将实时汇总至此。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -152,7 +152,7 @@ struct SystemMessagesView: View {
                             if isLoadingMore {
                                 ProgressView().controlSize(.small)
                             }
-                            Text(isLoadingMore ? "正在加载更多消息…" : "加载更多（已载入 \(messages.count) / \(displayTotalCount)）")
+                            Text(L(isLoadingMore ? "正在加载更多消息…" : "加载更多（已载入 \(messages.count) / \(displayTotalCount)）"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.accent)
@@ -170,11 +170,11 @@ struct SystemMessagesView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("消息中心")
+        .navigationTitle(L("消息中心"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("全部已读") {
+                Button(L("全部已读")) {
                     Task { await markAllRead() }
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -243,18 +243,18 @@ struct SystemMessagesView: View {
 
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(msg.subject)
+                            Text(L(msg.subject))
                                 .font(.system(size: 14, weight: msg.isRead ? .semibold : .bold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
-                            Text(msg.timeText)
+                            Text(L(msg.timeText))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(palette.textTertiary)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
 
-                        Text(msg.content.isEmpty ? "点击查看完整消息详情" : msg.content)
+                        Text(L(msg.content.isEmpty ? "点击查看完整消息详情" : msg.content))
                             .font(.system(size: 12.5))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(2)
@@ -263,7 +263,7 @@ struct SystemMessagesView: View {
                         HStack(spacing: 6) {
                             StatusPill(text: style.label, tone: style.tone, palette: palette)
                             if !msg.businessId.isEmpty {
-                                Text(msg.businessId)
+                                Text(L(msg.businessId))
                                     .font(.system(size: 10.5, design: .monospaced))
                                     .foregroundStyle(palette.textTertiary)
                                     .lineLimit(1)
@@ -282,7 +282,7 @@ struct SystemMessagesView: View {
             Button(role: .destructive) {
                 pendingDeleteMessage = msg
             } label: {
-                Label("删除消息", systemImage: "trash")
+                Label(L("删除消息"), systemImage: "trash")
             }
         }
     }
@@ -298,23 +298,23 @@ struct SystemMessagesView: View {
                                 StatusPill(text: style.label, tone: style.tone, palette: palette)
                                 StatusPill(text: msg.isRead ? "已读" : "未读", tone: msg.isRead ? .neutral : .danger, palette: palette)
                                 Spacer()
-                                Text(msg.timeText)
+                                Text(L(msg.timeText))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textTertiary)
                             }
-                            Text(msg.subject)
+                            Text(L(msg.subject))
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Divider().overlay(palette.border.opacity(0.7))
                             if isLoadingDetail {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
-                                    Text("正在从服务端同步完整消息内容…")
+                                    Text(L("正在从服务端同步完整消息内容…"))
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                             } else {
-                                Text(msg.content.isEmpty ? "无附加正文内容。" : msg.content)
+                                Text(L(msg.content.isEmpty ? "无附加正文内容。" : msg.content))
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(palette.textPrimary)
                                     .lineSpacing(4)
@@ -326,11 +326,11 @@ struct SystemMessagesView: View {
                     if !msg.businessId.isEmpty {
                         OciRecessedBox(palette: palette, padding: 11) {
                             HStack {
-                                Text("关联业务标识")
+                                Text(L("关联业务标识"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
-                                Text(msg.businessId)
+                                Text(L(msg.businessId))
                                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
                             }
@@ -357,7 +357,7 @@ struct SystemMessagesView: View {
                         selectedMessage = nil
                         pendingDeleteMessage = target
                     } label: {
-                        Label("删除此消息", systemImage: "trash")
+                        Label(L("删除此消息"), systemImage: "trash")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(palette.danger)
                             .frame(maxWidth: .infinity)
@@ -370,11 +370,11 @@ struct SystemMessagesView: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("消息详情")
+            .navigationTitle(L("消息详情"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { selectedMessage = nil }
+                    Button(L("关闭")) { selectedMessage = nil }
                 }
             }
         }

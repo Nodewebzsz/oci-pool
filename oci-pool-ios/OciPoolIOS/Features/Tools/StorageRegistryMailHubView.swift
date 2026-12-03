@@ -70,7 +70,7 @@ struct StorageRegistryMailHubView: View {
                 // 租户切换条（邮件服务为全局跨租户视图，其余三项按租户查询）
                 if tab != .mail && !session.tenants.isEmpty {
                     HStack {
-                        Text("目标租户")
+                        Text(L("目标租户"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -104,11 +104,11 @@ struct StorageRegistryMailHubView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(palette.danger)
-                            Text(err)
+                            Text(L(err))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.danger)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("重试") {
+                            Button(L("重试")) {
                                 Task { await loadForCurrentTab() }
                             }
                             .font(.system(size: 12, weight: .semibold))
@@ -133,7 +133,7 @@ struct StorageRegistryMailHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("存储 · 镜像 · 邮件")
+        .navigationTitle(L("存储 · 镜像 · 邮件"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -215,14 +215,14 @@ struct StorageRegistryMailHubView: View {
                 OciCard(palette: palette, padding: 13) {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
-                            Text(vol.name)
+                            Text(L(vol.name))
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                             Spacer()
                             StatusPill(text: vol.kindLabel, tone: vol.kindLabel == "引导卷" ? .accent : .teal, palette: palette)
                         }
-                        Text("\(vol.sizeGB) GB · 挂载: \(vol.attachedInstance) · VPU \(vol.vpu)")
+                        Text(L("\(vol.sizeGB) GB · 挂载: \(vol.attachedInstance) · VPU \(vol.vpu)"))
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                         HStack(spacing: 8) {
@@ -270,10 +270,10 @@ struct StorageRegistryMailHubView: View {
                                 .background(palette.accentSoft)
                                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(bucket)
+                                Text(L(bucket))
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
-                                Text("点击浏览对象文件、预签名 URL 与 PAR")
+                                Text(L("点击浏览对象文件、预签名 URL 与 PAR"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -309,10 +309,10 @@ struct StorageRegistryMailHubView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ov.registryEndpoint.isEmpty ? "ocir.io" : ov.registryEndpoint)
+                            Text(L(ov.registryEndpoint.isEmpty ? "ocir.io" : ov.registryEndpoint))
                                 .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("命名空间：\(ov.namespace.isEmpty ? "—" : ov.namespace) · 区域：\(ov.region.isEmpty ? (activeTenant?.regionCode ?? "—") : ov.region)")
+                            Text(L("命名空间：\(ov.namespace.isEmpty ? "—" : ov.namespace) · 区域：\(ov.region.isEmpty ? (activeTenant?.regionCode ?? "—") : ov.region)"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -345,13 +345,13 @@ struct StorageRegistryMailHubView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
-                                        Text(repo.displayName)
+                                        Text(L(repo.displayName))
                                             .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                             .lineLimit(1)
                                         StatusPill(text: repo.isPublic ? "公开" : "私有", tone: repo.isPublic ? .success : .neutral, palette: palette)
                                     }
-                                    Text("\(repo.imageCount) 个镜像版本 · \(formatBytes(repo.layersSizeInBytes))")
+                                    Text(L("\(repo.imageCount) 个镜像版本 · \(formatBytes(repo.layersSizeInBytes))"))
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -389,17 +389,17 @@ struct StorageRegistryMailHubView: View {
                 OciCard(palette: palette, padding: 13) {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
-                            Text(cfg.tenantName)
+                            Text(L(cfg.tenantName))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
                             StatusPill(text: cfg.active ? "已启用" : "已停用", tone: cfg.active ? .success : .neutral, palette: palette)
                         }
-                        Text("发件地址：\(cfg.senderEmail.isEmpty ? cfg.domainName : cfg.senderEmail)")
+                        Text(L("发件地址：\(cfg.senderEmail.isEmpty ? cfg.domainName : cfg.senderEmail)"))
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                         HStack {
-                            Text("今日已发 \(cfg.todaySentCount) / \(cfg.dailyEmailLimit)")
+                            Text(L("今日已发 \(cfg.todaySentCount) / \(cfg.dailyEmailLimit)"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                             Spacer()
@@ -423,11 +423,11 @@ struct StorageRegistryMailHubView: View {
                     ForEach(emailContacts.prefix(20)) { c in
                         OciRecessedBox(palette: palette, padding: 9) {
                             HStack {
-                                Text(c.name)
+                                Text(L(c.name))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
-                                Text(c.email)
+                                Text(L(c.email))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -445,7 +445,7 @@ struct StorageRegistryMailHubView: View {
                 OciCard(palette: palette, padding: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(rec.title)
+                            Text(L(rec.title))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -457,7 +457,7 @@ struct StorageRegistryMailHubView: View {
                                 mono: true
                             )
                         }
-                        Text("\(rec.senderEmail) · \(rec.createTime)")
+                        Text(L("\(rec.senderEmail) · \(rec.createTime)"))
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -556,7 +556,7 @@ struct StorageRegistryMailHubView: View {
         OciCard(palette: palette) {
             HStack(spacing: 10) {
                 ProgressView()
-                Text(text)
+                Text(L(text))
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
             }
@@ -567,7 +567,7 @@ struct StorageRegistryMailHubView: View {
 
     private func emptyCard(_ text: String) -> some View {
         OciCard(palette: palette) {
-            Text(text)
+            Text(L(text))
                 .font(.system(size: 13))
                 .foregroundStyle(palette.textSecondary)
                 .frame(maxWidth: .infinity)
@@ -576,7 +576,7 @@ struct StorageRegistryMailHubView: View {
     }
 
     private func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+        Button(L(title), action: action)
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(palette.textPrimary)
             .padding(.horizontal, 10)
@@ -619,7 +619,7 @@ private struct StorageBucketDetailSheet: View {
                             .padding(.vertical, 24)
                     } else if let err = errorMsg {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {
-                            Text(err)
+                            Text(L(err))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.danger)
                         }
@@ -627,7 +627,7 @@ private struct StorageBucketDetailSheet: View {
                         OciSectionHeader(title: "对象列表（\(objects.count) 个）", trailingText: resolvedNS.isEmpty ? nil : "NS: \(resolvedNS)", palette: palette)
                         if objects.isEmpty {
                             OciCard(palette: palette) {
-                                Text("该存储桶暂无对象文件")
+                                Text(L("该存储桶暂无对象文件"))
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(palette.textSecondary)
                                     .frame(maxWidth: .infinity)
@@ -638,16 +638,16 @@ private struct StorageBucketDetailSheet: View {
                                 OciCard(palette: palette, padding: 12) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(obj.name)
+                                            Text(L(obj.name))
                                                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                                 .foregroundStyle(palette.textPrimary)
                                                 .lineLimit(1)
-                                            Text("\(obj.sizeBytes) B · \(obj.timeModified)")
+                                            Text(L("\(obj.sizeBytes) B · \(obj.timeModified)"))
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
                                         Spacer()
-                                        Button("预签名") {
+                                        Button(L("预签名")) {
                                             Task { await copyPresigned(obj.name) }
                                         }
                                         .font(.system(size: 11.5, weight: .semibold))
@@ -665,7 +665,7 @@ private struct StorageBucketDetailSheet: View {
                         OciSectionHeader(title: "预认证请求 PAR（\(pars.count) 条）", palette: palette)
                         if pars.isEmpty {
                             OciCard(palette: palette) {
-                                Text("暂无有效预认证请求 (PAR)")
+                                Text(L("暂无有效预认证请求 (PAR)"))
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(palette.textSecondary)
                                     .frame(maxWidth: .infinity)
@@ -676,13 +676,13 @@ private struct StorageBucketDetailSheet: View {
                                 OciCard(palette: palette, padding: 12) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack {
-                                            Text(par.name)
+                                            Text(L(par.name))
                                                 .font(.system(size: 13, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
                                             Spacer()
                                             StatusPill(text: par.accessType, tone: .teal, palette: palette, mono: true)
                                         }
-                                        Text("到期：\(par.timeExpires)")
+                                        Text(L("到期：\(par.timeExpires)"))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -694,11 +694,11 @@ private struct StorageBucketDetailSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(bucketName)
+            .navigationTitle(L(bucketName))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
             .task {
@@ -763,13 +763,13 @@ private struct RegistryRepoImagesSheet: View {
                             .padding(.vertical, 24)
                     } else if let err = errorMsg {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {
-                            Text(err)
+                            Text(L(err))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.danger)
                         }
                     } else if images.isEmpty {
                         OciCard(palette: palette) {
-                            Text("该仓库暂无镜像版本")
+                            Text(L("该仓库暂无镜像版本"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(maxWidth: .infinity)
@@ -783,11 +783,11 @@ private struct RegistryRepoImagesSheet: View {
                             OciCard(palette: palette, padding: 12) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
-                                        Text("\(img.displayName):\(img.version)")
+                                        Text(L("\(img.displayName):\(img.version)"))
                                             .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                         Spacer()
-                                        Button("复制 pull") {
+                                        Button(L("复制 pull")) {
                                             UIPasteboard.general.string = pullCmd
                                             session.toast.show("已复制 docker pull 命令")
                                         }
@@ -800,13 +800,13 @@ private struct RegistryRepoImagesSheet: View {
                                         .buttonStyle(.plain)
                                     }
                                     if !img.digest.isEmpty {
-                                        Text(img.digest)
+                                        Text(L(img.digest))
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .foregroundStyle(palette.textTertiary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                     }
-                                    Text("创建时间：\(img.timeCreated)")
+                                    Text(L("创建时间：\(img.timeCreated)"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -817,11 +817,11 @@ private struct RegistryRepoImagesSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(repo.displayName)
+            .navigationTitle(L(repo.displayName))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
             .task {

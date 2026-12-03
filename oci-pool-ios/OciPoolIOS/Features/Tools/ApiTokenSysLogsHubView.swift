@@ -65,10 +65,10 @@ struct ApiTokenSysLogsHubView: View {
                                     .background(palette.violetSoft)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(token.name)
+                                    Text(L(token.name))
                                         .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text("创建于 \(token.createdAt) · \(token.expiryLabel)")
+                                    Text(L("创建于 \(token.createdAt) · \(token.expiryLabel)"))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -78,7 +78,7 @@ struct ApiTokenSysLogsHubView: View {
 
                             OciRecessedBox(palette: palette, padding: 11) {
                                 HStack {
-                                    Text(revealToken ? token.fullToken : token.maskedToken)
+                                    Text(L(revealToken ? token.fullToken : token.maskedToken))
                                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
@@ -91,7 +91,7 @@ struct ApiTokenSysLogsHubView: View {
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel(revealToken ? "隐藏令牌" : "显示令牌")
+                                    .accessibilityLabel(L(revealToken ? "隐藏令牌" : "显示令牌"))
 
                                     Button {
                                         UIPasteboard.general.string = token.fullToken
@@ -102,7 +102,7 @@ struct ApiTokenSysLogsHubView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .padding(.leading, 8)
-                                    .accessibilityLabel("复制 API Token")
+                                    .accessibilityLabel(L("复制 API Token"))
                                 }
                             }
 
@@ -117,7 +117,7 @@ struct ApiTokenSysLogsHubView: View {
                                     session.toast.show("已复制 OpenAPI v1 cURL 示例")
                                     Task { await loadOpenApiSpec(copyJSON: false) }
                                 } label: {
-                                    Label("查看 cURL 示例", systemImage: "chevron.left.forwardslash.chevron.right")
+                                    Label(L("查看 cURL 示例"), systemImage: "chevron.left.forwardslash.chevron.right")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                         .frame(maxWidth: .infinity)
@@ -132,7 +132,7 @@ struct ApiTokenSysLogsHubView: View {
                                     showOpenApiSheet = true
                                     Task { await loadOpenApiSpec(copyJSON: true) }
                                 } label: {
-                                    Label(isLoadingSpec ? "拉取中…" : "导出 OpenAPI JSON", systemImage: "arrow.down.to.line")
+                                    Label(L(isLoadingSpec ? "拉取中…" : "导出 OpenAPI JSON"), systemImage: "arrow.down.to.line")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                         .frame(maxWidth: .infinity)
@@ -150,10 +150,10 @@ struct ApiTokenSysLogsHubView: View {
                             Image(systemName: "key.slash")
                                 .font(.system(size: 24))
                                 .foregroundStyle(palette.textTertiary)
-                            Text("尚未生成 OpenAPI v1 接入令牌")
+                            Text(L("尚未生成 OpenAPI v1 接入令牌"))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("点击右上角「生成 Token」即可签发 Bearer 令牌，供第三方客户端或自动化脚本安全调用 AI 与存储开放接口。")
+                            Text(L("点击右上角「生成 Token」即可签发 Bearer 令牌，供第三方客户端或自动化脚本安全调用 AI 与存储开放接口。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -162,7 +162,7 @@ struct ApiTokenSysLogsHubView: View {
                                 showOpenApiSheet = true
                                 Task { await loadOpenApiSpec(copyJSON: false) }
                             } label: {
-                                Label("查看 OpenAPI 3.0 接入文档", systemImage: "doc.text.magnifyingglass")
+                                Label(L("查看 OpenAPI 3.0 接入文档"), systemImage: "doc.text.magnifyingglass")
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(palette.accent)
                                     .padding(.horizontal, 14)
@@ -181,19 +181,19 @@ struct ApiTokenSysLogsHubView: View {
 
                 if tab == .sysLogs {
                     // 服务端系统日志
-                    OciSectionHeader(title: "服务端系统日志 (oci-server \(DemoDataCatalog.appVersion))", systemImage: "doc.text", trailingText: "刷新日志", trailingAction: {
+                    OciSectionHeader(title: "服务端系统日志", systemImage: "doc.text", trailingText: "刷新日志", trailingAction: {
                         Task { await session.loadApiTokenSysLogsData() }
                     }, palette: palette)
 
                     VStack(spacing: 0) {
                         HStack {
-                            Text("logs/application.log · \(session.systemLogs.count) 条")
+                            Text(L("logs/application.log · \(session.systemLogs.count) 条"))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(palette.terminalMuted)
                             Spacer()
                             HStack(spacing: 5) {
                                 Circle().fill(Color(hex: "4ae390")).frame(width: 6, height: 6)
-                                Text("实时追踪")
+                                Text(L("实时追踪"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color(hex: "4ae390"))
                             }
@@ -206,23 +206,23 @@ struct ApiTokenSysLogsHubView: View {
                             ForEach(session.systemLogs) { entry in
                                 VStack(alignment: .leading, spacing: 5) {
                                     HStack(spacing: 7) {
-                                        Text(entry.timestamp)
+                                        Text(L(entry.timestamp))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.terminalMuted)
-                                        Text(entry.level.rawValue)
+                                        Text(L(entry.level.rawValue))
                                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                                             .foregroundStyle(entry.level == .error ? Color(hex: "f26d6d") : (entry.level == .warn ? Color(hex: "f0a34b") : Color(hex: "5b8def")))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(entry.level == .error ? Color(hex: "2c1416") : (entry.level == .warn ? Color(hex: "291c0e") : Color(hex: "112238")))
                                             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                                        Text(entry.source)
+                                        Text(L(entry.source))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.terminalMuted)
                                             .lineLimit(1)
                                         Spacer()
                                     }
-                                    Text(entry.message)
+                                    Text(L(entry.message))
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(palette.terminalText)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -242,11 +242,11 @@ struct ApiTokenSysLogsHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("API Token 与系统日志")
+        .navigationTitle(L("API Token 与系统日志"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("生成 Token") {
+                Button(L("生成 Token")) {
                     if session.isDemoMode {
                         session.toast.show("演示模式：已生成 OpenAPI v1 接入令牌")
                     } else {
@@ -345,11 +345,11 @@ private struct OpenApiDocSheet: View {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("cURL 快速调用示例")
+                                Text(L("cURL 快速调用示例"))
                                     .font(.system(size: 13.5, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
-                                Button("复制") {
+                                Button(L("复制")) {
                                     UIPasteboard.general.string = curlExample
                                     session.toast.show("已复制 cURL 命令")
                                 }
@@ -357,7 +357,7 @@ private struct OpenApiDocSheet: View {
                                 .foregroundStyle(palette.accent)
                                 .buttonStyle(.plain)
                             }
-                            Text(curlExample)
+                            Text(L(curlExample))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .padding(10)
@@ -372,11 +372,11 @@ private struct OpenApiDocSheet: View {
                         OciCard(palette: palette) {
                             VStack(alignment: .leading, spacing: 9) {
                                 HStack {
-                                    Text("\(spec.title) · v\(spec.version)")
+                                    Text(L("\(spec.title) · v\(spec.version)"))
                                         .font(.system(size: 13.5, weight: .bold))
                                         .foregroundStyle(palette.textPrimary)
                                     Spacer()
-                                    Button("复制 JSON") {
+                                    Button(L("复制 JSON")) {
                                         UIPasteboard.general.string = spec.prettyJSON
                                         session.toast.show("已复制完整 OpenAPI JSON")
                                     }
@@ -389,13 +389,13 @@ private struct OpenApiDocSheet: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack(spacing: 6) {
                                                 StatusPill(text: ep.method, tone: ep.method == "POST" ? .accent : .teal, palette: palette, mono: true)
-                                                Text(ep.path)
+                                                Text(L(ep.path))
                                                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                                     .foregroundStyle(palette.textPrimary)
                                                     .lineLimit(1)
                                             }
                                             if !ep.summary.isEmpty {
-                                                Text(ep.summary)
+                                                Text(L(ep.summary))
                                                     .font(.system(size: 11.5))
                                                     .foregroundStyle(palette.textSecondary)
                                             }
@@ -412,11 +412,11 @@ private struct OpenApiDocSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("OpenAPI v1 接入文档")
+            .navigationTitle(L("OpenAPI v1 接入文档"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

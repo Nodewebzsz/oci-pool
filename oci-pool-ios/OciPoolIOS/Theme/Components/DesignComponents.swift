@@ -101,7 +101,7 @@ struct StatusPill: View {
                     .fill(colors.dot)
                     .frame(width: 6, height: 6)
             }
-            Text(text)
+            Text(L(text))
                 .font(mono ? .system(size: 10.5, weight: .semibold, design: .monospaced) : .system(size: 11, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -129,7 +129,7 @@ struct OciSectionHeader: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(palette.accent)
             }
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(1)
@@ -137,13 +137,13 @@ struct OciSectionHeader: View {
             if let trailing = trailingText {
                 if let action = trailingAction {
                     Button(action: action) {
-                        Text(trailing)
+                        Text(L(trailing))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.accent)
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Text(trailing)
+                    Text(L(trailing))
                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(palette.textTertiary)
                 }
@@ -172,7 +172,7 @@ struct OciPrimaryButton: View {
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .semibold))
                 }
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
             }
@@ -209,7 +209,7 @@ struct OciSegmentedControl<Item: Hashable>: View {
                             Image(systemName: ic)
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        Text(title(item))
+                        Text(L(title(item)))
                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -363,7 +363,7 @@ struct OciToastOverlay: View {
             HStack(spacing: 8) {
                 Image(systemName: toast.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(toast.isError ? palette.danger : palette.success)
-                Text(msg)
+                Text(L(msg))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(palette.isDark ? Color(hex: "0d1216") : Color(hex: "faf9f5"))
                     .lineLimit(2)

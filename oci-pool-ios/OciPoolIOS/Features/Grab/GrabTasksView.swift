@@ -30,7 +30,7 @@ struct GrabTasksView: View {
             VStack(spacing: density.sectionSpacing) {
                 // 单行紧凑顶栏
                 HStack(spacing: 7) {
-                    Text("预开列表")
+                    Text(L("预开列表"))
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                     StatusPill(
@@ -47,7 +47,7 @@ struct GrabTasksView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "play")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("批量")
+                            Text(L("批量"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .fixedSize(horizontal: true, vertical: false)
@@ -65,7 +65,7 @@ struct GrabTasksView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "terminal")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("日志")
+                            Text(L("日志"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -82,7 +82,7 @@ struct GrabTasksView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("新建")
+                            Text(L("新建"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundStyle(palette.onAccent)
@@ -111,14 +111,14 @@ struct GrabTasksView: View {
                         summaryCol(title: "今日尝试", value: "\(todaySum)", unit: "", color: palette.textPrimary)
                         dividerLine
                         VStack(spacing: 4) {
-                            Text("成功 / 失败")
+                            Text(L("成功 / 失败"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
                             HStack(spacing: 2) {
-                                Text("\(successSum)").foregroundStyle(palette.onSuccessSoft)
+                                Text(L("\(successSum)")).foregroundStyle(palette.onSuccessSoft)
                                 Text("/").foregroundStyle(palette.textTertiary)
-                                Text("\(failSum)").foregroundStyle(palette.warning)
+                                Text(L("\(failSum)")).foregroundStyle(palette.warning)
                             }
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                         }
@@ -148,10 +148,10 @@ struct GrabTasksView: View {
                             Image(systemName: "bolt.slash")
                                 .font(.system(size: 24))
                                 .foregroundStyle(palette.textTertiary)
-                            Text("当前筛选下暂无抢机任务")
+                            Text(L("当前筛选下暂无抢机任务"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("可下拉刷新远程后端或点击右上角「新建」发起开机任务。")
+                            Text(L("可下拉刷新远程后端或点击右上角「新建」发起开机任务。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -168,7 +168,7 @@ struct GrabTasksView: View {
                     Image(systemName: "checkmark.shield")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.textTertiary)
-                    Text("已启用跨租户 API 请求抖动保护 · 降低封号与限流风险")
+                    Text(L("已启用跨租户 API 请求抖动保护 · 降低封号与限流风险"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.textTertiary)
                 }
@@ -206,16 +206,16 @@ struct GrabTasksView: View {
 
     private func summaryCol(title: String, value: String, unit: String, color: Color) -> some View {
         VStack(spacing: 4) {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11))
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(1)
             HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
                     .foregroundStyle(color)
                 if !unit.isEmpty {
-                    Text(unit)
+                    Text(L(unit))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -229,12 +229,12 @@ struct GrabTasksView: View {
             VStack(alignment: .leading, spacing: 10) {
                 // 标题与状态
                 HStack(spacing: 6) {
-                    Text(task.tenantName)
+                    Text(L(task.tenantName))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
                     Text("·").foregroundStyle(palette.textTertiary)
-                    Text(task.taskName)
+                    Text(L(task.taskName))
                         .font(.system(size: 12.5))
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -249,10 +249,10 @@ struct GrabTasksView: View {
 
                 // 区域 + 架构
                 HStack(spacing: 7) {
-                    Text("\(task.regionFlag) \(task.regionCode) (\(task.availabilityDomains))")
+                    Text(L("\(task.regionFlag) \(task.regionCode) (\(task.availabilityDomains))"))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(palette.textSecondary)
-                    Text(task.architecture)
+                    Text(L(task.architecture))
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(palette.textPrimary)
                         .padding(.horizontal, 7)
@@ -263,7 +263,7 @@ struct GrabTasksView: View {
 
                 // 单行规格条
                 OciRecessedBox(palette: palette, padding: 9) {
-                    Text(task.specSummary)
+                    Text(L(task.specSummary))
                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
@@ -277,7 +277,7 @@ struct GrabTasksView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(palette.warning)
                             .padding(.top, 1)
-                        Text(warn)
+                        Text(L(warn))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.onWarningSoft)
                             .fixedSize(horizontal: false, vertical: true)
@@ -293,28 +293,28 @@ struct GrabTasksView: View {
                 HStack {
                     if task.todayAttempts > 0 || task.yesterdayAttempts > 0 {
                         HStack(spacing: 4) {
-                            Text("昨日 \(task.yesterdayAttempts) · 今日 \(task.todayAttempts)")
+                            Text(L("昨日 \(task.yesterdayAttempts) · 今日 \(task.todayAttempts)"))
                                 .foregroundStyle(palette.textSecondary)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("失败 \(task.failCount)")
+                            Text(L("失败 \(task.failCount)"))
                                 .foregroundStyle(palette.warning)
                             Text("·").foregroundStyle(palette.textTertiary)
-                            Text("成功 \(task.successCount)")
+                            Text(L("成功 \(task.successCount)"))
                                 .foregroundStyle(palette.onSuccessSoft)
                         }
                     } else {
-                        Text("昨日 0 · 今日 0 · 调度池就绪")
+                        Text(L("昨日 0 · 今日 0 · 调度池就绪"))
                             .foregroundStyle(palette.textSecondary)
                     }
                     Spacer()
-                    Text(task.status == .queued ? "待唤醒" : (task.status == .backoff ? "退避 \(task.loopIntervalSeconds)s" : "\(task.loopIntervalSeconds)s / 轮"))
+                    Text(L(task.status == .queued ? "待唤醒" : (task.status == .backoff ? "退避 \(task.loopIntervalSeconds)s" : "\(task.loopIntervalSeconds)s / 轮")))
                         .foregroundStyle(task.status == .backoff ? palette.warning : (task.status == .running ? palette.accent : palette.textTertiary))
                 }
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
 
-                Text(task.schedulePolicy)
+                Text(L(task.schedulePolicy))
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
@@ -325,7 +325,7 @@ struct GrabTasksView: View {
                     Button {
                         Task { await session.toggleBootTask(task) }
                     } label: {
-                        Label(task.isRunning ? "停止" : "启动", systemImage: task.isRunning ? "pause.circle" : "play")
+                        Label(L(task.isRunning ? "停止" : "启动"), systemImage: task.isRunning ? "pause.circle" : "play")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(task.isRunning ? palette.warning : palette.onSuccessSoft)
                             .frame(maxWidth: .infinity)
@@ -338,7 +338,7 @@ struct GrabTasksView: View {
                     Button {
                         Task { await session.triggerManualBoot(task) }
                     } label: {
-                        Label("手动开机", systemImage: "bolt")
+                        Label(L("手动开机"), systemImage: "bolt")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(palette.accent)
                             .frame(maxWidth: .infinity)
@@ -351,7 +351,7 @@ struct GrabTasksView: View {
                     Button {
                         session.navigationPath.append(.bootEdit(task))
                     } label: {
-                        Label("配置", systemImage: "info.circle")
+                        Label(L("配置"), systemImage: "info.circle")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -364,7 +364,7 @@ struct GrabTasksView: View {
                     Button {
                         session.navigationPath.append(.liveBootLogs)
                     } label: {
-                        Label("日志", systemImage: "doc.text")
+                        Label(L("日志"), systemImage: "doc.text")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity)

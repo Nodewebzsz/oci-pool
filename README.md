@@ -131,6 +131,8 @@ python3 scripts/package_ios.py 1.1.67 --build-number 100 --output-dir dist
 
 `bash scripts/release_local.sh` 会在发布提交的隔离 worktree 内同时构建 JAR、DMG、IPA，校验后上传草稿 Release，再正式发布；GitHub Actions 的备用 Release 工作流也包含同样的 IPA 构建和校验步骤。
 
+三端版本统一以根目录 `VERSION` 为准。`tools/bump-version.sh` 在自增版本时同步服务端配置、Mac 工程与 iOS 工程，CI 会一并提交这些配置。可运行 `python3 tools/sync-version.py --check` 检查版本是否一致，或运行 `python3 tools/sync-version.py` 修正配置。Web 展示实际运行的服务端版本；Mac / iOS 展示安装包自身版本，连接的服务端版本单独标注。
+
 ### 环境要求
 
 | 组件 | 版本 |

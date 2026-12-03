@@ -19,9 +19,31 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                // 顶部轻量化工具胶囊（界面风格 / 演示预览）
+                // 顶部轻量化工具胶囊（语言切换 / 界面风格）
                 HStack(spacing: 8) {
                     Spacer()
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            appearance.toggleLocale()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                            Text(appearance.locale.shortLabel)
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(palette.textPrimary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6.5)
+                        .background(palette.tile)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L("切换界面语言"))
+
                     Button {
                         let next: AppDesignStyle = appearance.design == .claude ? .classic : .claude
                         withAnimation(.snappy(duration: 0.25)) {
@@ -32,7 +54,7 @@ struct LoginView: View {
                             Image(systemName: "paintpalette.fill")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.accent)
-                            Text("界面风格")
+                            Text(L("界面风格"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(palette.textPrimary)
                         }
@@ -55,7 +77,7 @@ struct LoginView: View {
                             .font(.system(size: 25, weight: .bold))
                             .tracking(-0.5)
                             .foregroundStyle(palette.textPrimary)
-                        Text(DemoDataCatalog.appVersion)
+                        Text(AppVersion.current)
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 7)
@@ -68,7 +90,7 @@ struct LoginView: View {
                             )
                     }
 
-                    Text("多租户 Oracle Cloud 池化运维平台")
+                    Text(L("多租户 Oracle Cloud 池化运维平台"))
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -78,7 +100,7 @@ struct LoginView: View {
                 // 1. 远程服务端卡片（单行紧凑结构，失败时才按需展示异常原因）
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("远程服务端")
+                        Text(L("远程服务端"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -87,7 +109,7 @@ struct LoginView: View {
                             Circle()
                                 .fill(isHTTPS ? palette.teal : palette.warning)
                                 .frame(width: 6, height: 6)
-                            Text(isHTTPS ? "HTTPS" : "HTTP")
+                            Text(L(isHTTPS ? "HTTPS" : "HTTP"))
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(isHTTPS ? palette.teal : palette.warning)
                         }
@@ -116,14 +138,14 @@ struct LoginView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 4) {
-                                            Text("服务端地址")
+                                            Text(L("服务端地址"))
                                                 .font(.system(size: 10.5, weight: .medium))
                                                 .foregroundStyle(palette.textSecondary)
-                                            Text("切换 ›")
+                                            Text(L("切换 ›"))
                                                 .font(.system(size: 10.5, weight: .semibold))
                                                 .foregroundStyle(palette.accent)
                                         }
-                                        Text(session.serverURL.isEmpty ? "点击填写远程地址" : session.serverURL)
+                                        Text(L(session.serverURL.isEmpty ? "点击填写远程地址" : session.serverURL))
                                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                             .lineLimit(1)
@@ -163,7 +185,7 @@ struct LoginView: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("探测远程服务连通性")
+                                .accessibilityLabel(L("探测远程服务连通性"))
                             }
 
                             // 仅在全新空库后端探测到未初始化时动态出现
@@ -174,7 +196,7 @@ struct LoginView: View {
                                     HStack(spacing: 6) {
                                         Image(systemName: "person.badge.plus")
                                             .font(.system(size: 12))
-                                        Text("检测到全新后端尚未初始化，点此创建首个管理员")
+                                        Text(L("检测到全新后端尚未初始化，点此创建首个管理员"))
                                             .font(.system(size: 11.5, weight: .medium))
                                         Spacer()
                                         Image(systemName: "chevron.right")
@@ -194,7 +216,7 @@ struct LoginView: View {
 
                 // 2. 管理员凭据卡片（精简为账号 + 密码 + 30 天免登 & 忘记密码）
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("管理员凭据")
+                    Text(L("管理员凭据"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
                         .padding(.horizontal, 2)
@@ -209,7 +231,7 @@ struct LoginView: View {
                                         .foregroundStyle(palette.textSecondary)
                                         .frame(width: 20)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("管理员账号")
+                                        Text(L("管理员账号"))
                                             .font(.system(size: 10.5))
                                             .foregroundStyle(palette.textSecondary)
                                         TextField("admin", text: Bindable(session).username)
@@ -226,7 +248,7 @@ struct LoginView: View {
                                                 .foregroundStyle(palette.textTertiary)
                                         }
                                         .buttonStyle(.plain)
-                                        .accessibilityLabel("清空账号")
+                                        .accessibilityLabel(L("清空账号"))
                                     }
                                 }
                             }
@@ -239,14 +261,14 @@ struct LoginView: View {
                                         .foregroundStyle(palette.textSecondary)
                                         .frame(width: 20)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("登录密码")
+                                        Text(L("登录密码"))
                                             .font(.system(size: 10.5))
                                             .foregroundStyle(palette.textSecondary)
                                         Group {
                                             if showPassword {
-                                                TextField("输入登录密码", text: $password)
+                                                TextField(L("输入登录密码"), text: $password)
                                             } else {
-                                                SecureField("输入登录密码", text: $password)
+                                                SecureField(L("输入登录密码"), text: $password)
                                             }
                                         }
                                         .font(.system(size: 14.5, weight: .semibold, design: .monospaced))
@@ -261,14 +283,14 @@ struct LoginView: View {
                                             .foregroundStyle(palette.textTertiary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel(showPassword ? "隐藏密码" : "显示密码")
+                                    .accessibilityLabel(L(showPassword ? "隐藏密码" : "显示密码"))
                                 }
                             }
 
                             // 记住登录 + 忘记密码（贴近操作区，零冗余说明）
                             HStack {
                                 Toggle(isOn: $rememberMe) {
-                                    Text("记住登录 (30 天)")
+                                    Text(L("记住登录 (30 天)"))
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(palette.textPrimary)
                                 }
@@ -277,7 +299,7 @@ struct LoginView: View {
 
                                 Spacer()
 
-                                Button("忘记密码？") {
+                                Button(L("忘记密码？")) {
                                     showForgotSheet = true
                                 }
                                 .font(.system(size: 13, weight: .medium))
@@ -305,7 +327,7 @@ struct LoginView: View {
                 .padding(.top, 2)
 
                 // 克制极简页脚
-                Text("OCI-POOL iOS · \(DemoDataCatalog.appVersion)")
+                Text(L("OCI-POOL iOS · \(AppVersion.current)"))
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
                     .padding(.top, 8)
@@ -353,14 +375,14 @@ private struct RemoteServerManagerSheet: View {
                 VStack(spacing: 14) {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("输入远程 OCI-Pool 后端地址")
+                            Text(L("输入远程 OCI-Pool 后端地址"))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("支持 HTTPS 反向代理域名、IP:端口 或局域网地址。")
+                            Text(L("支持 HTTPS 反向代理域名、IP:端口 或局域网地址。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
 
-                            TextField("https://oci.yourdomain.com 或 http://192.168.x.x:19856", text: $draftURL)
+                            TextField(L("https://oci.yourdomain.com 或 http://192.168.x.x:19856"), text: $draftURL)
                                 .font(.system(size: 13, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -404,7 +426,7 @@ private struct RemoteServerManagerSheet: View {
                                             HStack(spacing: 8) {
                                                 Image(systemName: url == session.serverURL ? "checkmark.circle.fill" : "globe")
                                                     .foregroundStyle(url == session.serverURL ? palette.teal : palette.textSecondary)
-                                                Text(url)
+                                                Text(L(url))
                                                     .font(.system(size: 12.5, design: .monospaced))
                                                     .foregroundStyle(palette.textPrimary)
                                                     .lineLimit(1)
@@ -439,15 +461,15 @@ private struct RemoteServerManagerSheet: View {
                                 } label: {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(preset.label)
+                                            Text(L(preset.label))
                                                 .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundStyle(palette.textPrimary)
-                                            Text(preset.url)
+                                            Text(L(preset.url))
                                                 .font(.system(size: 11.5, design: .monospaced))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
                                         Spacer()
-                                        Text("填入")
+                                        Text(L("填入"))
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundStyle(palette.accent)
                                     }
@@ -461,11 +483,11 @@ private struct RemoteServerManagerSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("远程服务端接入")
+            .navigationTitle(L("远程服务端接入"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -498,18 +520,18 @@ private struct ForgotPasswordSheet: View {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 12) {
                         if step == 1 {
-                            Text("输入管理员账号，向已绑定的 Telegram / 钉钉 / Bark 通知渠道发送 6 位重置验证码（未配置渠道时可在服务器日志查看）。")
+                            Text(L("输入管理员账号，向已绑定的 Telegram / 钉钉 / Bark 通知渠道发送 6 位重置验证码（未配置渠道时可在服务器日志查看）。"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.textSecondary)
-                            TextField("管理员账号", text: $username)
+                            TextField(L("管理员账号"), text: $username)
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                         } else if step == 2 {
-                            Text("请输入收到的 6 位重置验证码，校验通过后将立即重置主控密码并自动解除 IP 锁定。")
+                            Text(L("请输入收到的 6 位重置验证码，校验通过后将立即重置主控密码并自动解除 IP 锁定。"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.textSecondary)
-                            TextField("6 位数字验证码", text: $code)
+                            TextField(L("6 位数字验证码"), text: $code)
                                 .font(.system(size: 16, weight: .bold, design: .monospaced))
                                 .keyboardType(.numberPad)
                                 .textFieldStyle(.roundedBorder)
@@ -518,11 +540,11 @@ private struct ForgotPasswordSheet: View {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 20))
                                     .foregroundStyle(palette.success)
-                                Text("密码重置成功")
+                                Text(L("密码重置成功"))
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
                             }
-                            Text(statusMessage)
+                            Text(L(statusMessage))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -579,14 +601,14 @@ private struct ForgotPasswordSheet: View {
             }
             .padding(18)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("忘记密码")
+            .navigationTitle(L("忘记密码"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 username = session.username
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -594,7 +616,7 @@ private struct ForgotPasswordSheet: View {
 
     private func stepPill(_ idx: Int, title: String) -> some View {
         let active = (step >= idx)
-        return Text(title)
+        return Text(L(title))
             .font(.system(size: 11, weight: active ? .bold : .medium))
             .foregroundStyle(active ? palette.onAccent : palette.textSecondary)
             .frame(maxWidth: .infinity)
@@ -620,10 +642,10 @@ private struct InitialSetupSheet: View {
             VStack(spacing: 16) {
                 OciCard(palette: palette) {
                     VStack(spacing: 12) {
-                        TextField("设置管理员账号", text: $user)
+                        TextField(L("设置管理员账号"), text: $user)
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
-                        SecureField("设置初始强密码", text: $pass)
+                        SecureField(L("设置初始强密码"), text: $pass)
                             .textFieldStyle(.roundedBorder)
                     }
                 }
@@ -646,11 +668,11 @@ private struct InitialSetupSheet: View {
             }
             .padding(18)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("初始化管理员")
+            .navigationTitle(L("初始化管理员"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

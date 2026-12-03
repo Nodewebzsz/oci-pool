@@ -63,7 +63,7 @@ struct TenantRegionsSectionView: View {
             OciCard(palette: palette) {
                 VStack(spacing: 11) {
                     HStack {
-                        Label("区域订阅概览 (Region Subscriptions)", systemImage: "globe.asia.australia")
+                        Label(L("区域订阅概览 (Region Subscriptions)"), systemImage: "globe.asia.australia")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
@@ -76,7 +76,7 @@ struct TenantRegionsSectionView: View {
                                 } else {
                                     Image(systemName: "arrow.clockwise")
                                         .font(.system(size: 11))
-                                    Text("同步")
+                                    Text(L("同步"))
                                 }
                             }
                             .font(.system(size: 11.5, weight: .semibold))
@@ -109,7 +109,7 @@ struct TenantRegionsSectionView: View {
                 OciCard(palette: palette) {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Text("正在拉取租户已订阅区域数据…")
+                        Text(L("正在拉取租户已订阅区域数据…"))
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -118,7 +118,7 @@ struct TenantRegionsSectionView: View {
                 }
             } else if subscribedRegions.isEmpty {
                 OciCard(palette: palette) {
-                    Text("暂未拉取到已订阅区域，请点击上方「同步」重试。")
+                    Text(L("暂未拉取到已订阅区域，请点击上方「同步」重试。"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,21 +128,21 @@ struct TenantRegionsSectionView: View {
                     OciCard(palette: palette, padding: 13) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 10) {
-                                Text(region.regionFlag)
+                                Text(L(region.regionFlag))
                                     .font(.system(size: 20))
                                     .frame(width: 36, height: 36)
                                     .background(palette.tile)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
-                                        Text(region.regionName)
+                                        Text(L(region.regionName))
                                             .font(.system(size: 14.5, weight: .bold))
                                             .foregroundStyle(palette.textPrimary)
                                         if region.isHomeRegion {
                                             StatusPill(text: "主区域", tone: .accent, palette: palette)
                                         }
                                     }
-                                    Text(region.regionCode)
+                                    Text(L(region.regionCode))
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -159,14 +159,14 @@ struct TenantRegionsSectionView: View {
                             let counts = realCounts(for: region)
                             OciRecessedBox(palette: palette, padding: 9) {
                                 HStack(spacing: 8) {
-                                    Text("实例 \(counts.instances) 台")
+                                    Text(L("实例 \(counts.instances) 台"))
                                         .fontWeight(.semibold)
                                         .foregroundStyle(palette.textPrimary)
                                     Text("·").foregroundStyle(palette.textTertiary)
-                                    Text("抢机任务 \(counts.tasks) 项")
+                                    Text(L("抢机任务 \(counts.tasks) 项"))
                                         .foregroundStyle(palette.accent)
                                     Spacer()
-                                    Text(region.armSummary)
+                                    Text(L(region.armSummary))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 .font(.system(size: 11, design: .monospaced))
@@ -176,7 +176,7 @@ struct TenantRegionsSectionView: View {
                                 Button {
                                     onQuickBoot(regionTenantTarget(for: region), region.regionCode)
                                 } label: {
-                                    Label("极速开机", systemImage: "bolt.fill")
+                                    Label(L("极速开机"), systemImage: "bolt.fill")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.onAccent)
                                         .frame(maxWidth: .infinity)
@@ -190,7 +190,7 @@ struct TenantRegionsSectionView: View {
                                     session.selectedTab = .instances
                                     session.navigationPath = []
                                 } label: {
-                                    Label("查看实例", systemImage: "server.rack")
+                                    Label(L("查看实例"), systemImage: "server.rack")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                         .frame(maxWidth: .infinity)
@@ -218,7 +218,7 @@ struct TenantRegionsSectionView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textTertiary)
-                        TextField("搜索区域代码 / 城市（如 singapore、东京）", text: $searchText)
+                        TextField(L("搜索区域代码 / 城市（如 singapore、东京）"), text: $searchText)
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textPrimary)
                             .textInputAutocapitalization(.never)
@@ -237,7 +237,7 @@ struct TenantRegionsSectionView: View {
                             .buttonStyle(.plain)
                         }
                         if isSearchFocused {
-                            Button("收起") {
+                            Button(L("收起")) {
                                 isSearchFocused = false
                             }
                             .font(.system(size: 12, weight: .semibold))
@@ -252,7 +252,7 @@ struct TenantRegionsSectionView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border, lineWidth: 1))
 
                     if filteredUnsubscribed.isEmpty {
-                        Text(unsubscribedRegions.isEmpty ? "当前账号暂无可新增订阅的商用区域（或免费账号受限）" : "未找到匹配「\(searchText)」的可订阅区域")
+                        Text(L(unsubscribedRegions.isEmpty ? "当前账号暂无可新增订阅的商用区域（或免费账号受限）" : "未找到匹配「\(searchText)」的可订阅区域"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,13 +274,13 @@ struct TenantRegionsSectionView: View {
                                         Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                                             .font(.system(size: 17))
                                             .foregroundStyle(checked ? palette.accent : palette.textTertiary)
-                                        Text(item.regionFlag)
+                                        Text(L(item.regionFlag))
                                             .font(.system(size: 18))
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.regionName)
+                                            Text(L(item.regionName))
                                                 .font(.system(size: 13.5, weight: .semibold))
                                                 .foregroundStyle(palette.textPrimary)
-                                            Text("\(item.regionCode) · \(item.areaLabel)")
+                                            Text(L("\(item.regionCode) · \(item.areaLabel)"))
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(palette.textSecondary)
                                         }
@@ -392,13 +392,13 @@ struct TenantRegionsSectionView: View {
     private func regionStatBox(title: String, value: String, sub: String, tint: Color) -> some View {
         OciRecessedBox(palette: palette, padding: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 18, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)

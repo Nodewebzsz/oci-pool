@@ -66,13 +66,13 @@ struct QuickBootSheet: View {
                 // 目标租户与区域胶囊（遵循全局脱敏开关）
                 OciRecessedBox(palette: palette, padding: 11) {
                     HStack(spacing: 10) {
-                        Text(InstanceItem.flag(for: targetRegion))
+                        Text(L(InstanceItem.flag(for: targetRegion)))
                             .font(.system(size: 20))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(displayTenantName)
+                            Text(L(displayTenantName))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("目标区域: \(targetRegion) · 自动适配 Ubuntu 24.04 官方镜像")
+                            Text(L("目标区域: \(targetRegion) · 自动适配 Ubuntu 24.04 官方镜像"))
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -94,12 +94,12 @@ struct QuickBootSheet: View {
                                     .foregroundStyle(active ? palette.accent : palette.textTertiary)
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
-                                        Text(preset.title)
+                                        Text(L(preset.title))
                                             .font(.system(size: 14.5, weight: .bold))
                                             .foregroundStyle(palette.textPrimary)
                                         StatusPill(text: preset.badge, tone: preset == .armFull ? .success : .teal, palette: palette)
                                     }
-                                    Text(preset.specSummary)
+                                    Text(L(preset.specSummary))
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -120,14 +120,14 @@ struct QuickBootSheet: View {
                 // 轮询间隔微调条
                 OciRecessedBox(palette: palette, padding: 10) {
                     HStack {
-                        Text("轮询探测间隔")
+                        Text(L("轮询探测间隔"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
                         HStack(spacing: 6) {
                             ForEach([30, 45, 60], id: \.self) { sec in
                                 let picked = (loopSeconds == sec)
-                                Button("\(sec)s") {
+                                Button(L("\(sec)s")) {
                                     loopSeconds = sec
                                 }
                                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
@@ -158,7 +158,7 @@ struct QuickBootSheet: View {
                     session.navigationPath.append(.bootCreate(tenant))
                 } label: {
                     HStack(spacing: 4) {
-                        Text("需要自定义镜像、时段或磁盘大小？前往高级开机工作台")
+                        Text(L("需要自定义镜像、时段或磁盘大小？前往高级开机工作台"))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .bold))
                     }
@@ -171,11 +171,11 @@ struct QuickBootSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("极速开机预设")
+            .navigationTitle(L("极速开机预设"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

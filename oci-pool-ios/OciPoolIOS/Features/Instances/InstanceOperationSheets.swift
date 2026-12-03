@@ -18,25 +18,25 @@ struct InstanceChangeIpSheet: View {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(instance.displayName)
+                                Text(L(instance.displayName))
                                     .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
                                 StatusPill(text: instance.publicIp.isEmpty ? "无公网 IP" : instance.publicIp, tone: .teal, palette: palette, mono: true)
                             }
-                            Text("留空 CIDR 将随机更换新公网 IP（GET /oci/changeIp）；填写目标段将循环匹配指定网段（POST /oci/changeSpecIp）。")
+                            Text(L("留空 CIDR 将随机更换新公网 IP（GET /oci/changeIp）；填写目标段将循环匹配指定网段（POST /oci/changeSpecIp）。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
 
                             HStack {
-                                Text("目标 CIDR 网段（可选）")
+                                Text(L("目标 CIDR 网段（可选）"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
                                 Button {
                                     cidrInputs.append("")
                                 } label: {
-                                    Label("添加网段", systemImage: "plus")
+                                    Label(L("添加网段"), systemImage: "plus")
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.accent)
                                 }
@@ -45,7 +45,7 @@ struct InstanceChangeIpSheet: View {
 
                             ForEach(Array(cidrInputs.enumerated()), id: \.offset) { idx, _ in
                                 HStack(spacing: 8) {
-                                    TextField("例如 140.238.0.0/16", text: Binding(
+                                    TextField(L("例如 140.238.0.0/16"), text: Binding(
                                         get: { cidrInputs.indices.contains(idx) ? cidrInputs[idx] : "" },
                                         set: { if cidrInputs.indices.contains(idx) { cidrInputs[idx] = $0 } }
                                     ))
@@ -73,7 +73,7 @@ struct InstanceChangeIpSheet: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(palette.success)
-                                    Text(banner)
+                                    Text(L(banner))
                                         .font(.system(size: 12, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                 }
@@ -112,11 +112,11 @@ struct InstanceChangeIpSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("更换公网 IP")
+            .navigationTitle(L("更换公网 IP"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -157,7 +157,7 @@ struct InstanceQuickDDSheet: View {
                 OciCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 11) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("目标操作系统")
+                            Text(L("目标操作系统"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             OciSelectField(
@@ -180,7 +180,7 @@ struct InstanceQuickDDSheet: View {
                             )
                         }
 
-                        SecureField("设置重装后的新 root 密码", text: $ddPassword)
+                        SecureField(L("设置重装后的新 root 密码"), text: $ddPassword)
                             .font(.system(size: 13.5, design: .monospaced))
                             .padding(10)
                             .background(palette.recessed)
@@ -192,7 +192,7 @@ struct InstanceQuickDDSheet: View {
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.danger)
                                 .padding(.top, 1)
-                            Text("高危操作：重装将清空实例全部磁盘数据，需确保实例已配置 SSH 密码且网络可达。")
+                            Text(L("高危操作：重装将清空实例全部磁盘数据，需确保实例已配置 SSH 密码且网络可达。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -206,7 +206,7 @@ struct InstanceQuickDDSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(Array(logLines.enumerated()), id: \.offset) { _, line in
-                                Text(line)
+                                Text(L(line))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.terminalText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -224,7 +224,7 @@ struct InstanceQuickDDSheet: View {
                 } label: {
                     HStack(spacing: 6) {
                         if isRunning { ProgressView().tint(.white) }
-                        Text(isRunning ? "正在重装中…" : "开始 DD 重装 (\(selectedPreset.label))")
+                        Text(L(isRunning ? "正在重装中…" : "开始 DD 重装 (\(selectedPreset.label))"))
                             .font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(.white)
@@ -240,14 +240,14 @@ struct InstanceQuickDDSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("系统 DD 重装")
+            .navigationTitle(L("系统 DD 重装"))
             .navigationBarTitleDisplayMode(.inline)
             .onDisappear {
                 sseClient.stop()
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") {
+                    Button(L("关闭")) {
                         sseClient.stop()
                         dismiss()
                     }
@@ -342,7 +342,7 @@ struct InstanceResizeConfigSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("修改实例配置")
+            .navigationTitle(L("修改实例配置"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 cpu = max(1, instance.ocpus)
@@ -350,7 +350,7 @@ struct InstanceResizeConfigSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }
@@ -397,15 +397,15 @@ struct InstanceBootVolumeSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("引导卷容量")
+                                Text(L("引导卷容量"))
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text("当前 \(Int(minSizeGB)) GB · OCI 仅支持在线扩容")
+                                Text(L("当前 \(Int(minSizeGB)) GB · OCI 仅支持在线扩容"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(palette.textSecondary)
                             }
                             Spacer()
-                            Text("\(Int(sizeGB)) GB")
+                            Text(L("\(Int(sizeGB)) GB"))
                                 .font(.system(size: 15, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.accent)
                         }
@@ -415,7 +415,7 @@ struct InstanceBootVolumeSheet: View {
                         Divider().overlay(palette.border.opacity(0.7))
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("VPU 性能档位")
+                            Text(L("VPU 性能档位"))
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             OciSelectField(
@@ -439,7 +439,7 @@ struct InstanceBootVolumeSheet: View {
                                 Image(systemName: "gauge.with.needle")
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(palette.accent)
-                                Text(previewPerfText)
+                                Text(L(previewPerfText))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
@@ -464,11 +464,11 @@ struct InstanceBootVolumeSheet: View {
             }
             .padding(16)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("引导卷在线调优")
+            .navigationTitle(L("引导卷在线调优"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

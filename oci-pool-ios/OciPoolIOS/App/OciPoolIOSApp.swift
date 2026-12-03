@@ -32,8 +32,8 @@ struct RootContentView: View {
                 switch session.authStage {
                 case .login:
                     LoginView(session: session, appearance: appearance, palette: palette)
-                case let .twoFactor(username, _, _, factorConfig):
-                    TwoFactorVerifyView(username: username, factorConfig: factorConfig, session: session, palette: palette)
+                case .twoFactor(let username, _, _, let factorConfig):
+                    TwoFactorVerifyView(username: username, factorConfig: factorConfig, session: session, appearance: appearance, palette: palette)
                 case .authenticated:
                     MainTabShellView(session: session, appearance: appearance, palette: palette)
                 }
@@ -42,5 +42,6 @@ struct RootContentView: View {
             OciToastOverlay(toast: session.toast, palette: palette)
         }
         .preferredColorScheme(appearance.mode.preferredColorScheme)
+        .environment(\.locale, appearance.locale.foundationLocale)
     }
 }

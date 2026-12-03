@@ -10,7 +10,7 @@ final class HeaderViewModel: ObservableObject {
     @Published private(set) var messagesLoading = false
     @Published private(set) var messagesMutating = false
     @Published var selectedMessageIds: Set<String> = []
-    @Published private(set) var version = VersionCheckInfo()
+    @Published private(set) var version = VersionCheckInfo(currentVersion: HeaderViewModel.appMarketingVersion)
     @Published private(set) var levelBadgeTitle: String = "Lvl.1"
     @Published private(set) var levelBadgeLevel: Int = 1
     @Published var locale: AppLocale = .zhCN
@@ -34,6 +34,7 @@ final class HeaderViewModel: ObservableObject {
 
     private let session: AppSession
     private var pollTimer: Timer?
+    private var lastMacReleaseCheck: Date?
     private var localeCancellable: AnyCancellable?
 
     init(session: AppSession = .shared) {
@@ -396,59 +397,37 @@ final class HeaderViewModel: ObservableObject {
     static var appMarketingVersion: String {
         let raw = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return raw.isEmpty ? "1.0.0" : raw
+        return raw.isEmpty ? "—" : raw
     }
 
     func checkVersion() async {
-        let fallbackCurrent = Self.appMarketingVersion
-        // 1. 优先调用内嵌/连接后端的 /api/version/check (与 Web 端 100% 对齐，具备服务端缓存，不消耗 GitHub 限流)
-        if let url = try? APIClient.shared.makeURL(session.serverURL, path: "/api/version/check") {
-            if let data = try? await APIClient.shared.getJSON(url),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let cur = (obj["currentVersion"] as? String) ?? ""
-                let lat = (obj["latestVersion"] as? String) ?? ""
-                let need = (obj["needUpdate"] as? Bool) ?? false
-                if !cur.isEmpty || !lat.isEmpty {
-                    version = VersionCheckInfo(
-                        needUpdate: need,
-                        latestVersion: lat,
-                        currentVersion: cur.isEmpty ? fallbackCurrent : cur,
-                        dmgURL: "https://github.com/Nodewebzsz/oci-pool/releases",
-                        dmgFileName: "OciPool.dmg"
-                    )
-                    return
-                }
-            }
+        let current = Self.appMarketingVersion
+        version.currentVersion = current
+        // 服务端仅用于显示连接端版本；Docker tag 不代表已发布 Mac 安装包。
+        if let url = try? APIClient.shared.makeURL(session.serverURL, path: "/api/version/check"),
+           let data = try? await APIClient.shared.getJSON(url),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            version.serverVersion = VersionCheckInfo.display(obj["currentVersion"] as? String ?? "")
+        } else {
+            version.serverVersion = ""
         }
 
-        // 2. 服务端未就绪时，回退调用 GitHub Release API
-        let current = version.currentVersion.isEmpty ? fallbackCurrent : version.currentVersion
+        // 顶栏每分钟轮询；GitHub 版本信息最多每 15 分钟刷新一次。
+        if let last = lastMacReleaseCheck, Date().timeIntervalSince(last) < 15 * 60 { return }
+        lastMacReleaseCheck = Date()
         do {
             guard let release = try await fetchLatestMacDMGRelease() else {
-                version = VersionCheckInfo(
-                    needUpdate: false,
-                    latestVersion: current,
-                    currentVersion: current
-                )
+                version = VersionCheckInfo.clientCheck(appVersion: current, serverVersion: version.serverVersion)
                 return
             }
-            let need = Self.compareVersion(current, release.tag) < 0
-            version = VersionCheckInfo(
-                needUpdate: need,
-                latestVersion: release.tag,
-                currentVersion: current,
-                dmgURL: release.dmgURL.absoluteString,
-                dmgFileName: release.dmgName
+            version = VersionCheckInfo.clientCheck(
+                appVersion: current,
+                serverVersion: version.serverVersion,
+                releaseVersion: release.tag,
+                dmgURL: release.dmgURL.absoluteString
             )
         } catch {
-            // Keep last known / silent — network optional for offline use
-            if version.currentVersion.isEmpty {
-                version = VersionCheckInfo(
-                    needUpdate: false,
-                    latestVersion: "",
-                    currentVersion: current
-                )
-            }
+            // 离线时保留已确认的 Release 信息，不用远端版本推断本机版本。
         }
     }
 

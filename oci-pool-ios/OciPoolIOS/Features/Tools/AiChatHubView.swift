@@ -59,7 +59,7 @@ struct AiChatHubView: View {
                             if msg.isUser {
                                 HStack {
                                     Spacer(minLength: 44)
-                                    Text(msg.content)
+                                    Text(L(msg.content))
                                         .font(.system(size: 13.5, weight: .medium))
                                         .foregroundStyle(palette.onAccent)
                                         .padding(13)
@@ -78,13 +78,13 @@ struct AiChatHubView: View {
 
                                     OciCard(palette: palette, padding: 13) {
                                         VStack(alignment: .leading, spacing: 9) {
-                                            Text(msg.content)
+                                            Text(L(msg.content))
                                                 .font(.system(size: 13))
                                                 .foregroundStyle(palette.textPrimary)
                                                 .lineSpacing(3)
                                             Divider().overlay(palette.border)
                                             HStack {
-                                                Text(msg.latencyText ?? "OCI GenAI")
+                                                Text(L(msg.latencyText ?? "OCI GenAI"))
                                                     .font(.system(size: 11, design: .monospaced))
                                                     .foregroundStyle(palette.textTertiary)
                                                 Spacer()
@@ -92,7 +92,7 @@ struct AiChatHubView: View {
                                                     UIPasteboard.general.string = msg.content
                                                     session.toast.show("已复制 AI 回复")
                                                 } label: {
-                                                    Label("复制", systemImage: "doc.on.doc")
+                                                    Label(L("复制"), systemImage: "doc.on.doc")
                                                         .font(.system(size: 11.5))
                                                         .foregroundStyle(palette.textSecondary)
                                                 }
@@ -139,9 +139,9 @@ struct AiChatHubView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("清空对话")
+                    .accessibilityLabel(L("清空对话"))
 
-                    TextField("输入消息，与 OCI GenAI 模型对话...", text: $inputText)
+                    TextField(L("输入消息，与 OCI GenAI 模型对话..."), text: $inputText)
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.textPrimary)
 
@@ -177,7 +177,7 @@ struct AiChatHubView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("发送消息")
+                    .accessibilityLabel(L("发送消息"))
                 }
                 .padding(8)
                 .background(palette.card)
@@ -188,7 +188,7 @@ struct AiChatHubView: View {
             }
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("AI 对话与模型")
+        .navigationTitle(L("AI 对话与模型"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await session.loadAiToolsData()
@@ -252,16 +252,16 @@ struct AiChatHubView: View {
                     let model = session.aiModels[idx]
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(model.id)
+                            Text(L(model.id))
                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
-                            Text("\(model.vendor) · \(model.contextLabel)")
+                            Text(L("\(model.vendor) · \(model.contextLabel)"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
                         Spacer()
-                        Toggle(model.id, isOn: Binding(
+                        Toggle(L(model.id), isOn: Binding(
                             get: { session.aiModels[idx].enabled },
                             set: { val in
                                 session.aiModels[idx].enabled = val

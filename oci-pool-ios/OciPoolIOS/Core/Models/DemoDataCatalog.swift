@@ -2,7 +2,6 @@ import Foundation
 
 /// 离线演示与模拟器验收标准数据集（与 20 屏 Stitch 终稿原型完全对齐）
 enum DemoDataCatalog {
-    static let appVersion = "v1.1.65"
     static let defaultServerURL = "https://oci.example.com"
 
     static let dashboardStats = DashboardStats(

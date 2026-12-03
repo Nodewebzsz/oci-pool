@@ -93,7 +93,7 @@ struct InstanceDetailView: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
-                                    Text(liveInstance.displayName)
+                                    Text(L(liveInstance.displayName))
                                         .font(.system(size: 18, weight: .bold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
@@ -106,9 +106,9 @@ struct InstanceDetailView: View {
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("重命名实例")
+                                    .accessibilityLabel(L("重命名实例"))
                                 }
-                                Text("\(liveInstance.regionFlag) \(liveInstance.regionCode) (\(liveInstance.availabilityDomain)) · \(session.isMasked ? PrivacyMasker.maskName(liveInstance.tenantName) : liveInstance.tenantName)")
+                                Text(L("\(liveInstance.regionFlag) \(liveInstance.regionCode) (\(liveInstance.availabilityDomain)) · \(session.isMasked ? PrivacyMasker.maskName(liveInstance.tenantName) : liveInstance.tenantName)"))
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -125,15 +125,15 @@ struct InstanceDetailView: View {
                         // 单行等宽规格内嵌条
                         OciRecessedBox(palette: palette, padding: 10) {
                             HStack(spacing: 6) {
-                                Text(liveInstance.shape)
+                                Text(L(liveInstance.shape))
                                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(palette.accent)
                                 Text("·").foregroundStyle(palette.textTertiary)
-                                Text("\(liveInstance.ocpus) OCPU")
+                                Text(L("\(liveInstance.ocpus) OCPU"))
                                 Text("·").foregroundStyle(palette.textTertiary)
-                                Text("\(liveInstance.memoryInGBs) GB")
+                                Text(L("\(liveInstance.memoryInGBs) GB"))
                                 Text("·").foregroundStyle(palette.textTertiary)
-                                Text(liveInstance.architecture)
+                                Text(L(liveInstance.architecture))
                                     .foregroundStyle(palette.textSecondary)
                             }
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -170,7 +170,7 @@ struct InstanceDetailView: View {
                 OciCard(palette: palette) {
                     VStack(spacing: 11) {
                         HStack {
-                            Label("弹性网络与 VNIC", systemImage: "globe")
+                            Label(L("弹性网络与 VNIC"), systemImage: "globe")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -185,7 +185,7 @@ struct InstanceDetailView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 5) {
-                                        Text("公网 IPv4")
+                                        Text(L("公网 IPv4"))
                                             .font(.system(size: 11, weight: .medium))
                                             .foregroundStyle(palette.textSecondary)
                                         Circle().fill(liveInstance.publicIp.isEmpty ? palette.textTertiary : palette.success).frame(width: 6, height: 6)
@@ -194,7 +194,7 @@ struct InstanceDetailView: View {
                                         let shownIpv4 = liveInstance.publicIp.isEmpty
                                             ? "未分配公网 IP"
                                             : (session.isMasked ? PrivacyMasker.maskIP(liveInstance.publicIp) : liveInstance.publicIp)
-                                        Text(shownIpv4)
+                                        Text(L(shownIpv4))
                                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
                                         if !liveInstance.publicIp.isEmpty {
@@ -202,7 +202,7 @@ struct InstanceDetailView: View {
                                                 UIPasteboard.general.string = liveInstance.publicIp
                                                 session.toast.show("IPv4 地址已复制")
                                             } label: {
-                                                Text("复制")
+                                                Text(L("复制"))
                                                     .font(.system(size: 10.5, weight: .semibold))
                                                     .foregroundStyle(palette.accent)
                                                     .padding(.horizontal, 6)
@@ -221,7 +221,7 @@ struct InstanceDetailView: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: "arrow.trianglehead.2.clockwise")
                                             .font(.system(size: 11, weight: .bold))
-                                        Text("一键换 IP")
+                                        Text(L("一键换 IP"))
                                             .font(.system(size: 12, weight: .semibold))
                                     }
                                     .foregroundStyle(palette.onAccent)
@@ -239,7 +239,7 @@ struct InstanceDetailView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
-                                        Text("双栈 IPv6")
+                                        Text(L("双栈 IPv6"))
                                             .font(.system(size: 11, weight: .medium))
                                             .foregroundStyle(palette.textSecondary)
                                         StatusPill(
@@ -252,7 +252,7 @@ struct InstanceDetailView: View {
                                     let shownIpv6 = liveInstance.hasIpv6
                                         ? (session.isMasked ? PrivacyMasker.maskIP(liveInstance.ipv6Address) : liveInstance.ipv6Address)
                                         : "未分配 IPv6 地址"
-                                    Text(shownIpv6)
+                                    Text(L(shownIpv6))
                                         .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
@@ -268,12 +268,12 @@ struct InstanceDetailView: View {
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("复制 IPv6 地址")
+                                    .accessibilityLabel(L("复制 IPv6 地址"))
                                 } else {
                                     Button {
                                         Task { await session.enableInstanceIPv6(liveInstance) }
                                     } label: {
-                                        Text("开启 IPv6")
+                                        Text(L("开启 IPv6"))
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(palette.teal)
                                             .padding(.horizontal, 9)
@@ -301,13 +301,13 @@ struct InstanceDetailView: View {
                                     .background(palette.tealSoft)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("管理附属 VNIC 与 IPv6")
+                                    Text(L("管理附属 VNIC 与 IPv6"))
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                     let subText = vnicSummary.loaded
                                         ? "\(max(1, vnicSummary.totalVnicCount)) 块网卡 · \(vnicSummary.totalIpv6Count) 个 IPv6 · 增删附属网卡"
                                         : "主/附属网卡拓扑 · 增删多 IPv6 地址"
-                                    Text(subText)
+                                    Text(L(subText))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                         .lineLimit(1)
@@ -341,10 +341,10 @@ struct InstanceDetailView: View {
                                     .background(palette.accentSoft)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("安全组与防火墙端口放行")
+                                    Text(L("安全组与防火墙端口放行"))
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text("快捷放行 SSH / HTTP / HTTPS / 自定义端口")
+                                    Text(L("快捷放行 SSH / HTTP / HTTPS / 自定义端口"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                         .lineLimit(1)
@@ -368,7 +368,7 @@ struct InstanceDetailView: View {
                 OciCard(palette: palette) {
                     VStack(spacing: 11) {
                         HStack {
-                            Label("VPS 探针 · 7 天趋势", systemImage: "waveform.path.ecg")
+                            Label(L("VPS 探针 · 7 天趋势"), systemImage: "waveform.path.ecg")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -379,7 +379,7 @@ struct InstanceDetailView: View {
                                     Button {
                                         probeProto = proto
                                     } label: {
-                                        Text(proto.rawValue)
+                                        Text(L(proto.rawValue))
                                             .font(.system(size: 11, weight: active ? .bold : .medium, design: .monospaced))
                                             .foregroundStyle(active ? palette.accent : palette.textSecondary)
                                             .padding(.horizontal, 8)
@@ -399,7 +399,7 @@ struct InstanceDetailView: View {
                         if isLoadingProbe && !probeSnapshot.loaded {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("正在查询该实例的 7 天网络质量探针数据…")
+                                Text(L("正在查询该实例的 7 天网络质量探针数据…"))
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -407,7 +407,7 @@ struct InstanceDetailView: View {
                             .padding(.vertical, 22)
                         } else if let metric = currentProbeMetric, !metric.historyPoints.isEmpty {
                             HStack {
-                                Text("\(metric.taskName) · \(metric.target)")
+                                Text(L("\(metric.taskName) · \(metric.target)"))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
@@ -422,7 +422,7 @@ struct InstanceDetailView: View {
                             OciRecessedBox(palette: palette, padding: 11) {
                                 VStack(spacing: 6) {
                                     HStack {
-                                        Text("LATENCY (RTT) · \(metric.sampleCount) 次采样")
+                                        Text(L("LATENCY (RTT) · \(metric.sampleCount) 次采样"))
                                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                                             .foregroundStyle(palette.textSecondary)
                                         Spacer()
@@ -441,11 +441,11 @@ struct InstanceDetailView: View {
                                         height: 76
                                     )
                                     HStack {
-                                        Text("7天前")
+                                        Text(L("7天前"))
                                         Spacer()
-                                        Text("近 168 小时真实采样")
+                                        Text(L("近 168 小时真实采样"))
                                         Spacer()
-                                        Text("最新")
+                                        Text(L("最新"))
                                             .fontWeight(.semibold)
                                             .foregroundStyle(palette.accent)
                                     }
@@ -478,7 +478,7 @@ struct InstanceDetailView: View {
                                 HStack(spacing: 5) {
                                     if isRunningProbeNow { ProgressView().controlSize(.small) }
                                     Image(systemName: "bolt.horizontal")
-                                    Text(isRunningProbeNow ? "正在触发探针采样…" : "立即执行一次 \(probeProto.rawValue) 采样")
+                                    Text(L(isRunningProbeNow ? "正在触发探针采样…" : "立即执行一次 \(probeProto.rawValue) 采样"))
                                         .font(.system(size: 12, weight: .semibold))
                                 }
                                 .foregroundStyle(palette.accent)
@@ -501,20 +501,20 @@ struct InstanceDetailView: View {
                                             showDot: true
                                         )
                                         if !probeSnapshot.agentVersion.isEmpty {
-                                            Text("v\(probeSnapshot.agentVersion)")
+                                            Text(L("v\(probeSnapshot.agentVersion)"))
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(palette.textTertiary)
                                         }
                                         Spacer()
                                     }
-                                    Text("该实例暂无 \(probeProto.rawValue) 历史探针采样数据。安装监控探针并在「网络与 VPS 探针」绑定检测任务后，此处将自动展示真实 7 天延迟曲线与丢包率。")
+                                    Text(L("该实例暂无 \(probeProto.rawValue) 历史探针采样数据。安装监控探针并在「网络与 VPS 探针」绑定检测任务后，此处将自动展示真实 7 天延迟曲线与丢包率。"))
                                         .font(.system(size: 12))
                                         .foregroundStyle(palette.textSecondary)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .fixedSize(horizontal: false, vertical: true)
 
                                     HStack(spacing: 8) {
-                                        Button("前往网络探针管理") {
+                                        Button(L("前往网络探针管理")) {
                                             session.navigationPath.append(.networkVps(.probe))
                                         }
                                         .font(.system(size: 12, weight: .semibold))
@@ -525,7 +525,7 @@ struct InstanceDetailView: View {
                                         .clipShape(Capsule())
                                         .buttonStyle(.plain)
 
-                                        Button("重新拉取") {
+                                        Button(L("重新拉取")) {
                                             Task { await loadRealProbeData() }
                                         }
                                         .font(.system(size: 12, weight: .medium))
@@ -547,7 +547,7 @@ struct InstanceDetailView: View {
                 OciCard(palette: palette) {
                     VStack(spacing: 11) {
                         HStack {
-                            Label("引导卷与存储性能", systemImage: "internaldrive")
+                            Label(L("引导卷与存储性能"), systemImage: "internaldrive")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -559,10 +559,10 @@ struct InstanceDetailView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(liveInstance.bootVolumeSizeInGBs) GB · VPU \(liveInstance.vpusPerGB) (\(vpuTierLabel))")
+                                        Text(L("\(liveInstance.bootVolumeSizeInGBs) GB · VPU \(liveInstance.vpusPerGB) (\(vpuTierLabel))"))
                                             .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                             .foregroundStyle(palette.textPrimary)
-                                        Text(bootVolumePerformanceText)
+                                        Text(L(bootVolumePerformanceText))
                                             .font(.system(size: 11))
                                             .foregroundStyle(palette.textSecondary)
                                     }
@@ -576,9 +576,9 @@ struct InstanceDetailView: View {
                                 }
 
                                 HStack {
-                                    Text("性能档位 VPU \(liveInstance.vpusPerGB) / 120")
+                                    Text(L("性能档位 VPU \(liveInstance.vpusPerGB) / 120"))
                                     Spacer()
-                                    Text("卷容量 \(liveInstance.bootVolumeSizeInGBs) GB")
+                                    Text(L("卷容量 \(liveInstance.bootVolumeSizeInGBs) GB"))
                                 }
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
@@ -595,7 +595,7 @@ struct InstanceDetailView: View {
                             showVolumeSheet = true
                         } label: {
                             HStack {
-                                Label("在线扩容 / 调优 VPU 性能", systemImage: "slider.horizontal.3")
+                                Label(L("在线扩容 / 调优 VPU 性能"), systemImage: "slider.horizontal.3")
                                     .font(.system(size: 13, weight: .semibold))
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -612,7 +612,7 @@ struct InstanceDetailView: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("资源 OCID")
+                                Text(L("资源 OCID"))
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
@@ -620,13 +620,13 @@ struct InstanceDetailView: View {
                                     UIPasteboard.general.string = liveInstance.instanceId
                                     session.toast.show("完整 OCID 已复制")
                                 } label: {
-                                    Label("复制完整 OCID", systemImage: "doc.on.doc")
+                                    Label(L("复制完整 OCID"), systemImage: "doc.on.doc")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(palette.accent)
                                 }
                                 .buttonStyle(.plain)
                             }
-                            Text(liveInstance.instanceId)
+                            Text(L(liveInstance.instanceId))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
@@ -642,7 +642,7 @@ struct InstanceDetailView: View {
 
                 // 5. 高危操作（终止实例，强制验证码二次确认）
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("高危操作")
+                    Text(L("高危操作"))
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(palette.danger)
                         .padding(.horizontal, 2)
@@ -654,7 +654,7 @@ struct InstanceDetailView: View {
                                 terminateCodeSent = false
                                 showTerminateSheet = true
                             } label: {
-                                Label("终止实例 (Terminate)", systemImage: "trash")
+                                Label(L("终止实例 (Terminate)"), systemImage: "trash")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(palette.danger)
                                     .frame(maxWidth: .infinity)
@@ -665,7 +665,7 @@ struct InstanceDetailView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text("高危操作：终止实例前将自动发送消息验证码进行二次确认（支持保留或删除引导卷，释放关联公网 IP）。")
+                            Text(L("高危操作：终止实例前将自动发送消息验证码进行二次确认（支持保留或删除引导卷，释放关联公网 IP）。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -676,7 +676,7 @@ struct InstanceDetailView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(liveInstance.displayName)
+        .navigationTitle(L(liveInstance.displayName))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRenameAlert) {
             OciTextInputSheetView(
@@ -715,10 +715,10 @@ struct InstanceDetailView: View {
                 VStack(spacing: 16) {
                     OciCard(palette: palette, borderColor: palette.dangerBorder) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("终止实例：\(liveInstance.displayName)")
+                            Text(L("终止实例：\(liveInstance.displayName)"))
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(palette.danger)
-                            Text("为防止误删生产节点，需先向管理员通道下发一次性验证码，再提交终止指令。")
+                            Text(L("为防止误删生产节点，需先向管理员通道下发一次性验证码，再提交终止指令。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
 
@@ -729,7 +729,7 @@ struct InstanceDetailView: View {
                                     }
                                 }
                             } label: {
-                                Text(terminateCodeSent ? "重新发送验证码" : "发送终止验证码")
+                                Text(L(terminateCodeSent ? "重新发送验证码" : "发送终止验证码"))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.accent)
                                     .frame(maxWidth: .infinity)
@@ -739,7 +739,7 @@ struct InstanceDetailView: View {
                             }
                             .buttonStyle(.plain)
 
-                            TextField("输入 6 位销毁验证码", text: $terminateCode)
+                            TextField(L("输入 6 位销毁验证码"), text: $terminateCode)
                                 .font(.system(size: 15, weight: .semibold, design: .monospaced))
                                 .keyboardType(.numberPad)
                                 .padding(10)
@@ -758,7 +758,7 @@ struct InstanceDetailView: View {
                             }
                         }
                     } label: {
-                        Text("确认永久终止实例")
+                        Text(L("确认永久终止实例"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -772,11 +772,11 @@ struct InstanceDetailView: View {
                 }
                 .padding(16)
                 .background(palette.canvas.ignoresSafeArea())
-                .navigationTitle("二次验证销毁实例")
+                .navigationTitle(L("二次验证销毁实例"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { showTerminateSheet = false }
+                        Button(L("取消")) { showTerminateSheet = false }
                     }
                 }
             }
@@ -817,28 +817,28 @@ struct InstanceDetailView: View {
                         .foregroundStyle(scoreColor)
                     if ipReputation.loaded {
                         if ipReputation.riskEvaluated, let score = ipReputation.score {
-                            Text("IP 纯净度评分 \(score)/100 · \(ipReputation.scoreLevel)")
+                            Text(L("IP 纯净度评分 \(score)/100 · \(ipReputation.scoreLevel)"))
                                 .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         } else {
-                            Text("IP 归属画像 · \(ipReputation.scoreLevel)")
+                            Text(L("IP 归属画像 · \(ipReputation.scoreLevel)"))
                                 .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         }
                     } else if isLoadingReputation {
-                        Text("正在检测 IP 纯净度与滥用分…")
+                        Text(L("正在检测 IP 纯净度与滥用分…"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(palette.textSecondary)
                     } else if ipReputationError != nil {
-                        Text("IP 纯净度检测暂不可用")
+                        Text(L("IP 纯净度检测暂不可用"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.warning)
                     } else {
-                        Text(liveInstance.publicIp.isEmpty ? "无公网 IP · 暂不可检测" : "IP 纯净度待检测")
+                        Text(L(liveInstance.publicIp.isEmpty ? "无公网 IP · 暂不可检测" : "IP 纯净度待检测"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -851,7 +851,7 @@ struct InstanceDetailView: View {
                         if isLoadingReputation {
                             ProgressView().controlSize(.mini)
                         } else {
-                            Text(ipReputationError != nil ? "重试" : "重新检测")
+                            Text(L(ipReputationError != nil ? "重试" : "重新检测"))
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 10.5))
                         }
@@ -864,7 +864,7 @@ struct InstanceDetailView: View {
             }
 
             if let err = ipReputationError, !ipReputation.loaded {
-                Text("原因：\(err)（如后端尚未升级至含 /api/oci/ip-reputation 的版本，更新重启后即可显示实时评分）")
+                Text(L("原因：\(err)（如后端尚未升级至含 /api/oci/ip-reputation 的版本，更新重启后即可显示实时评分）"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -884,7 +884,7 @@ struct InstanceDetailView: View {
                         Circle()
                             .fill(ipReputation.isNative == true ? palette.success : palette.warning)
                             .frame(width: 6, height: 6)
-                        Text(typeAndNative)
+                        Text(L(typeAndNative))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
@@ -900,7 +900,7 @@ struct InstanceDetailView: View {
                         HStack(spacing: 4) {
                             Image(systemName: abuseScore <= 15 ? "checkmark.shield" : "exclamationmark.shield")
                                 .font(.system(size: 10.5))
-                            Text("滥用分 \(abuseScore) (\(ipReputation.riskLevel))")
+                            Text(L("滥用分 \(abuseScore) (\(ipReputation.riskLevel))"))
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
@@ -915,7 +915,7 @@ struct InstanceDetailView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "shield.slash")
                                 .font(.system(size: 10.5))
-                            Text("风险指标缺失 (\(ipReputation.riskLevel))")
+                            Text(L("风险指标缺失 (\(ipReputation.riskLevel))"))
                                 .font(.system(size: 11, weight: .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
@@ -931,10 +931,10 @@ struct InstanceDetailView: View {
 
                 if !ipReputation.provider.isEmpty || !ipReputation.org.isEmpty {
                     HStack(spacing: 6) {
-                        Text(ipReputation.org.isEmpty ? "数据源: \(ipReputation.provider)" : "\(ipReputation.org) · 数据源: \(ipReputation.provider)")
+                        Text(L(ipReputation.org.isEmpty ? "数据源: \(ipReputation.provider)" : "\(ipReputation.org) · 数据源: \(ipReputation.provider)"))
                             .lineLimit(1)
                         Spacer()
-                        Text(ipReputation.cached ? "缓存命中" : "实时检测")
+                        Text(L(ipReputation.cached ? "缓存命中" : "实时检测"))
                     }
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
@@ -1072,7 +1072,7 @@ struct InstanceDetailView: View {
                     .frame(width: 32, height: 32)
                     .background(bg)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
@@ -1089,10 +1089,10 @@ struct InstanceDetailView: View {
     private func probeStatBox(title: String, value: String, valueColor: Color) -> some View {
         OciRecessedBox(palette: palette, padding: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 15, weight: .bold, design: .monospaced))
                     .foregroundStyle(valueColor)
             }

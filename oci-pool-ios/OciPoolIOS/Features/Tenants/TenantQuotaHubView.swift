@@ -76,7 +76,7 @@ struct TenantQuotaHubView: View {
                             Button {
                                 subPage = tab
                             } label: {
-                                Text(tab.rawValue)
+                                Text(L(tab.rawValue))
                                     .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? palette.onAccent : palette.textPrimary)
                                     .padding(.horizontal, 13)
@@ -90,7 +90,7 @@ struct TenantQuotaHubView: View {
                         Button {
                             session.navigationPath.append(.bootCreate(tenant))
                         } label: {
-                            Text("发起开机")
+                            Text(L("发起开机"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .padding(.horizontal, 13)
@@ -107,7 +107,7 @@ struct TenantQuotaHubView: View {
                     OciCard(palette: palette) {
                         VStack(spacing: 11) {
                             HStack {
-                                Label("Always Free 免费额度透视", systemImage: "checkmark.shield")
+                                Label(L("Always Free 免费额度透视"), systemImage: "checkmark.shield")
                                     .font(.system(size: 14.5, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
@@ -170,10 +170,10 @@ struct TenantQuotaHubView: View {
                             .background(palette.accent)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("快速导入新租户 API 密钥")
+                            Text(L("快速导入新租户 API 密钥"))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("粘贴 OCI Config + 私钥 PEM，自动连通探活")
+                            Text(L("粘贴 OCI Config + 私钥 PEM，自动连通探活"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -192,7 +192,7 @@ struct TenantQuotaHubView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(displayTenantTitle)
+        .navigationTitle(L(displayTenantTitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -210,7 +210,7 @@ struct TenantQuotaHubView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 14.5, weight: .semibold))
                 }
-                .accessibilityLabel("更多租户操作")
+                .accessibilityLabel(L("更多租户操作"))
             }
         }
         .ociActionSheet(
@@ -287,7 +287,7 @@ struct TenantQuotaHubView: View {
                 if !session.isDemoMode {
                     if realQuotas.isEmpty {
                         VStack(spacing: 6) {
-                            Text(isLoading ? "正在从 OCI 拉取实时服务配额…" : "暂无配额数据或该租户未授予 Limits 读取权限")
+                            Text(L(isLoading ? "正在从 OCI 拉取实时服务配额…" : "暂无配额数据或该租户未授予 Limits 读取权限"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,15 +298,15 @@ struct TenantQuotaHubView: View {
                             VStack(spacing: 5) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(q.name)
+                                        Text(L(q.name))
                                             .font(.system(size: 13.5, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
-                                        Text(q.serviceName)
+                                        Text(L(q.serviceName))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                     Spacer()
-                                    Text("\(Int(q.used)) / \(Int(q.limit))")
+                                    Text(L("\(Int(q.used)) / \(Int(q.limit))"))
                                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                 }
@@ -319,19 +319,19 @@ struct TenantQuotaHubView: View {
                         VStack(spacing: 5) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
+                                    Text(L(item.name))
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text(item.sub)
+                                    Text(L(item.sub))
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 2) {
-                                    Text(item.used)
+                                    Text(L(item.used))
                                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text(item.badge)
+                                    Text(L(item.badge))
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(toneColor(item.tone))
                                 }
@@ -362,26 +362,26 @@ struct TenantQuotaHubView: View {
                 HStack(spacing: 10) {
                     OciRecessedBox(palette: palette, padding: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("近 30 日累计费用")
+                            Text(L("近 30 日累计费用"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                             Text(String(format: "$%.2f", totalCost))
                                 .font(.system(size: 22, weight: .bold, design: .monospaced))
                                 .foregroundStyle(totalCost <= 0 ? palette.onSuccessSoft : palette.warning)
-                            Text(totalCost <= 0 ? "USD · 零扣费" : "USD · Usage API")
+                            Text(L(totalCost <= 0 ? "USD · 零扣费" : "USD · Usage API"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textTertiary)
                         }
                     }
                     OciRecessedBox(palette: palette, padding: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("活跃实例数")
+                            Text(L("活跃实例数"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
-                            Text("\(tenant.instanceCount) 台")
+                            Text(L("\(tenant.instanceCount) 台"))
                                 .font(.system(size: 22, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.teal)
-                            Text(tenant.instanceSummary)
+                            Text(L(tenant.instanceSummary))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textTertiary)
                                 .lineLimit(1)
@@ -392,7 +392,7 @@ struct TenantQuotaHubView: View {
                 if !session.isDemoMode {
                     if realCosts.isEmpty {
                         OciRecessedBox(palette: palette, padding: 11) {
-                            Text(isLoading ? "正在从 OCI Usage API 查询近 30 日账单明细…" : "近 30 日无计费项明细（Always Free 免费套餐或账单未出账）")
+                            Text(L(isLoading ? "正在从 OCI Usage API 查询近 30 日账单明细…" : "近 30 日无计费项明细（Always Free 免费套餐或账单未出账）"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -403,12 +403,12 @@ struct TenantQuotaHubView: View {
                                 OciRecessedBox(palette: palette, padding: 10) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.service)
+                                            Text(L(item.service))
                                                 .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundStyle(palette.textPrimary)
                                                 .lineLimit(1)
                                             if !item.startTime.isEmpty {
-                                                Text(item.startTime)
+                                                Text(L(item.startTime))
                                                     .font(.system(size: 10.5, design: .monospaced))
                                                     .foregroundStyle(palette.textTertiary)
                                             }
@@ -442,11 +442,11 @@ struct TenantQuotaHubView: View {
                     OciRecessedBox(palette: palette, padding: 12) {
                         VStack(spacing: 6) {
                             HStack {
-                                Text("近 7 日出站流量趋势（演示）")
+                                Text(L("近 7 日出站流量趋势（演示）"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
-                                Text("日均 58.8 GB")
+                                Text(L("日均 58.8 GB"))
                                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(palette.teal)
                             }
@@ -463,7 +463,7 @@ struct TenantQuotaHubView: View {
                         OciRecessedBox(palette: palette, padding: 12) {
                             VStack(spacing: 6) {
                                 HStack {
-                                    Text("近 7 日出站流量趋势")
+                                    Text(L("近 7 日出站流量趋势"))
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(palette.textSecondary)
                                     Spacer()
@@ -481,7 +481,7 @@ struct TenantQuotaHubView: View {
                         }
                     } else {
                         OciRecessedBox(palette: palette, padding: 12) {
-                            Text(isLoading ? "正在从服务端拉取实例流量趋势…" : "当前租户近 7 日暂无流量趋势采样点（需后端开启实例流量定时采集）")
+                            Text(L(isLoading ? "正在从服务端拉取实例流量趋势…" : "当前租户近 7 日暂无流量趋势采样点（需后端开启实例流量定时采集）"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -494,7 +494,7 @@ struct TenantQuotaHubView: View {
                                 OciRecessedBox(palette: palette, padding: 10) {
                                     VStack(alignment: .leading, spacing: 4) {
                                         HStack {
-                                            Text(item.displayName)
+                                            Text(L(item.displayName))
                                                 .font(.system(size: 13, weight: .semibold))
                                                 .foregroundStyle(palette.textPrimary)
                                                 .lineLimit(1)
@@ -504,7 +504,7 @@ struct TenantQuotaHubView: View {
                                                 .foregroundStyle(palette.teal)
                                         }
                                         HStack {
-                                            Text("\(item.region) · \(item.publicIp)")
+                                            Text(L("\(item.region) · \(item.publicIp)"))
                                             Spacer()
                                             Text(String(format: "入站 %.2f GB · 合计 %.2f GB", item.ingressGB, item.totalGB))
                                         }
@@ -531,7 +531,7 @@ struct TenantQuotaHubView: View {
         )
         OciCard(palette: palette) {
             if realAudits.isEmpty {
-                Text(isLoading ? "正在从 OCI Audit 拉取审计事件…" : "近 7 日暂无审计日志记录（或租户未返回审计事件）")
+                Text(L(isLoading ? "正在从 OCI Audit 拉取审计事件…" : "近 7 日暂无审计日志记录（或租户未返回审计事件）"))
                     .font(.system(size: 12.5))
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -542,14 +542,14 @@ struct TenantQuotaHubView: View {
                         OciRecessedBox(palette: palette, padding: 10) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
-                                    Text(ev.eventName)
+                                    Text(L(ev.eventName))
                                         .font(.system(size: 12.5, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
                                     Spacer()
                                     StatusPill(text: ev.status, tone: ev.status.hasPrefix("2") ? .success : .warning, palette: palette, mono: true)
                                 }
-                                Text("\(ev.eventTime) · \(ev.source) · \(ev.principalName)")
+                                Text(L("\(ev.eventTime) · \(ev.source) · \(ev.principalName)"))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
@@ -594,15 +594,15 @@ struct TenantQuotaHubView: View {
     private func summaryTile(title: String, value: String, sub: String, tint: Color) -> some View {
         OciRecessedBox(palette: palette, padding: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)

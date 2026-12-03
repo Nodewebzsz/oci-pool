@@ -30,7 +30,7 @@ struct LiveBootLogsView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.textTertiary)
-                    TextField("过滤租户、区域、错误码 (如 429 / capacity)...", text: $searchText)
+                    TextField(L("过滤租户、区域、错误码 (如 429 / capacity)..."), text: $searchText)
                         .font(.system(size: 13))
                         .foregroundStyle(palette.textPrimary)
                         .textInputAutocapitalization(.never)
@@ -74,7 +74,7 @@ struct LiveBootLogsView: View {
                         Image(systemName: "play.fill")
                             .font(.system(size: 9))
                             .foregroundStyle(Color(hex: "4ae390"))
-                        Text("OCI 开机日志流")
+                        Text(L("OCI 开机日志流"))
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(palette.terminalText)
                         Text("/system/streamLogs")
@@ -85,7 +85,7 @@ struct LiveBootLogsView: View {
                     let streamLabel = isPaused ? "已暂停" : (session.isBootLogStreaming ? "已连接" : "连接中…")
                     let streamFg = isPaused ? Color(hex: "f0a34b") : (session.isBootLogStreaming ? Color(hex: "4ae390") : palette.terminalMuted)
                     let streamBg = isPaused ? Color(hex: "291c0e") : (session.isBootLogStreaming ? Color(hex: "0f291e") : Color.white.opacity(0.08))
-                    Text(streamLabel)
+                    Text(L(streamLabel))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(streamFg)
                         .padding(.horizontal, 8)
@@ -104,15 +104,15 @@ struct LiveBootLogsView: View {
                             .font(.system(size: 28, weight: .light))
                             .foregroundStyle(isPaused ? Color(hex: "f0a34b") : Color(hex: "4ae390").opacity(0.85))
 
-                        Text(session.openLogs.isEmpty
+                        Text(L(session.openLogs.isEmpty
                              ? (isPaused ? "日志流已暂停" : (session.isBootLogStreaming ? "SSE 已连接 · 正在监听开机任务日志" : "正在连接开机日志流…"))
-                             : "当前筛选条件下无匹配日志")
+                             : "当前筛选条件下无匹配日志"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(palette.terminalText)
 
-                        Text(session.openLogs.isEmpty
+                        Text(L(session.openLogs.isEmpty
                              ? "当前服务端日志中暂无抢机/开机任务记录。\n在「抢机」页触发手动开机或启动任务后，日志将实时推送至此。"
-                             : "可清空搜索关键词或切换日志级别查看全部记录。")
+                             : "可清空搜索关键词或切换日志级别查看全部记录。"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.terminalMuted)
                             .multilineTextAlignment(.center)
@@ -124,7 +124,7 @@ struct LiveBootLogsView: View {
                                 Button {
                                     session.navigationPath.append(.apiTokenSysLogs(.sysLogs))
                                 } label: {
-                                    Label("查看系统守护日志", systemImage: "doc.text")
+                                    Label(L("查看系统守护日志"), systemImage: "doc.text")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(Color(hex: "4ae390"))
                                         .padding(.horizontal, 12)
@@ -139,7 +139,7 @@ struct LiveBootLogsView: View {
                                     isPaused = false
                                     session.startBootLogStream()
                                 } label: {
-                                    Label("刷新历史", systemImage: "arrow.clockwise")
+                                    Label(L("刷新历史"), systemImage: "arrow.clockwise")
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(palette.terminalText)
                                         .padding(.horizontal, 12)
@@ -149,7 +149,7 @@ struct LiveBootLogsView: View {
                                 }
                                 .buttonStyle(.plain)
                             } else {
-                                Button("重置筛选") {
+                                Button(L("重置筛选")) {
                                     searchText = ""
                                     selectedLevel = .all
                                 }
@@ -173,22 +173,22 @@ struct LiveBootLogsView: View {
                             ForEach(filteredLogs) { entry in
                                 VStack(alignment: .leading, spacing: 5) {
                                     HStack(spacing: 7) {
-                                        Text(entry.timestamp)
+                                        Text(L(entry.timestamp))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(palette.terminalMuted)
-                                        Text(entry.level.rawValue)
+                                        Text(L(entry.level.rawValue))
                                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                                             .foregroundStyle(badgeColor(for: entry.level).fg)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(badgeColor(for: entry.level).bg)
                                             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                                        Text(entry.source)
+                                        Text(L(entry.source))
                                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                                             .foregroundStyle(palette.terminalMuted)
                                         Spacer()
                                     }
-                                    Text(entry.message)
+                                    Text(L(entry.message))
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(palette.terminalText)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -204,20 +204,20 @@ struct LiveBootLogsView: View {
 
                 HStack {
                     let latestClock = filteredLogs.first?.timestamp ?? "实时"
-                    Label("\(latestClock) · \(filteredLogs.count) 条", systemImage: "clock")
+                    Label(L("\(latestClock) · \(filteredLogs.count) 条"), systemImage: "clock")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(palette.terminalMuted)
                     Spacer()
                     Button {
                         autoScroll.toggle()
                     } label: {
-                        Label("自动滚动", systemImage: autoScroll ? "checkmark.circle.fill" : "circle")
+                        Label(L("自动滚动"), systemImage: autoScroll ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(autoScroll ? Color(hex: "4ae390") : palette.terminalMuted)
                     }
                     .buttonStyle(.plain)
 
-                    Button("清空") {
+                    Button(L("清空")) {
                         session.openLogs.removeAll()
                         session.toast.show("已清空当前日志视图缓存")
                     }
@@ -235,11 +235,11 @@ struct LiveBootLogsView: View {
             .padding(.bottom, 10)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("实时开机日志")
+        .navigationTitle(L("实时开机日志"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(isPaused ? "恢复" : "暂停") {
+                Button(L(isPaused ? "恢复" : "暂停")) {
                     isPaused.toggle()
                     if isPaused {
                         session.stopBootLogStream()
@@ -264,7 +264,7 @@ struct LiveBootLogsView: View {
         return Button {
             selectedLevel = level
         } label: {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(active ? palette.onAccent : chipForeground(for: level))
                 .padding(.horizontal, 11)

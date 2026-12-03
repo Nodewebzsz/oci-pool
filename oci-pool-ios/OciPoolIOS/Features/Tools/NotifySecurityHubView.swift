@@ -60,11 +60,11 @@ struct NotifySecurityHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("通知与安全风控")
+        .navigationTitle(L("通知与安全风控"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("测试推送") {
+                Button(L("测试推送")) {
                     if session.isDemoMode {
                         session.toast.show("已向全部已启用渠道发送测试推送消息")
                     } else {
@@ -119,7 +119,7 @@ struct NotifySecurityHubView: View {
         OciSectionHeader(title: "推送渠道（抢机成功 / 告警 / 登录验证码）", trailingText: "● \(session.notifyChannels.filter(\.enabled).count) 路就绪", palette: palette)
         if session.notifyChannels.isEmpty {
             OciCard(palette: palette) {
-                Text("暂无已配置的消息通知渠道")
+                Text(L("暂无已配置的消息通知渠道"))
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -138,16 +138,16 @@ struct NotifySecurityHubView: View {
                                 .background(channelBg(ch.id))
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(ch.name)
+                                Text(L(ch.name))
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
-                                Text(ch.subtitle)
+                                Text(L(ch.subtitle))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Toggle(ch.name, isOn: Binding(
+                            Toggle(L(ch.name), isOn: Binding(
                                 get: { session.notifyChannels[idx].enabled },
                                 set: { val in
                                     session.notifyChannels[idx].enabled = val
@@ -160,11 +160,11 @@ struct NotifySecurityHubView: View {
 
                         Divider().overlay(palette.border.opacity(0.7))
                         HStack {
-                            Text(ch.eventsLabel)
+                            Text(L(ch.eventsLabel))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                             Spacer()
-                            Button(isLoadingDetails && !detailsLoaded && !session.isDemoMode ? "加载中…" : "参数配置 ›") {
+                            Button(L(isLoadingDetails && !detailsLoaded && !session.isDemoMode ? "加载中…" : "参数配置 ›")) {
                                 editingChannel = ch
                             }
                             .disabled(isLoadingDetails && !detailsLoaded && !session.isDemoMode)
@@ -193,15 +193,15 @@ struct NotifySecurityHubView: View {
                 // TOTP MFA 开关（直连 /api/system/updateMfaConfig）
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("TOTP 双因素认证 (MFA)")
+                        Text(L("TOTP 双因素认证 (MFA)"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
-                        Text("发行方：\(securityOverview.mfaIssuer) · 登录校验 6 位动态口令")
+                        Text(L("发行方：\(securityOverview.mfaIssuer) · 登录校验 6 位动态口令"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
                     Spacer()
-                    Toggle("TOTP 双因素认证 (MFA)", isOn: Binding(
+                    Toggle(L("TOTP 双因素认证 (MFA)"), isOn: Binding(
                         get: { securityOverview.mfaEnabled },
                         set: { val in
                             securityOverview.mfaEnabled = val
@@ -220,7 +220,7 @@ struct NotifySecurityHubView: View {
                 // Telegram 恢复通道真实状态（直连 /api/security/telegram-recovery/status）
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Telegram 私聊登录恢复")
+                        Text(L("Telegram 私聊登录恢复"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
                         let tgSub: String = {
@@ -229,7 +229,7 @@ struct NotifySecurityHubView: View {
                             let chat = telegramRecovery.boundChatIdMasked.isEmpty ? "私聊就绪" : "Chat \(telegramRecovery.boundChatIdMasked)"
                             return telegramRecovery.hasActiveCode ? "\(chat) · 已签发恢复码" : "\(chat) · 未签发恢复码"
                         }()
-                        Text(tgSub)
+                        Text(L(tgSub))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -248,10 +248,10 @@ struct NotifySecurityHubView: View {
                 // Turnstile 人机校验状态
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Cloudflare Turnstile 人机校验")
+                        Text(L("Cloudflare Turnstile 人机校验"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
-                        Text("登录防机器人与暴力撞库保护")
+                        Text(L("登录防机器人与暴力撞库保护"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -270,17 +270,17 @@ struct NotifySecurityHubView: View {
                 // IP 白名单与爆破封禁（打开交互式管理弹窗）
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("IP 白名单与爆破封禁")
+                        Text(L("IP 白名单与爆破封禁"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
                         let activeBanCount = ipBans.filter(\.isActive).count
                         let wlDesc = session.ipWhitelistSummary.isEmpty ? "点击查看白名单与封禁记录" : session.ipWhitelistSummary
-                        Text(activeBanCount > 0 ? "\(wlDesc) · 封禁中 \(activeBanCount) 个" : wlDesc)
+                        Text(L(activeBanCount > 0 ? "\(wlDesc) · 封禁中 \(activeBanCount) 个" : wlDesc))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                     }
                     Spacer()
-                    Button("管理 ›") {
+                    Button(L("管理 ›")) {
                         showWhitelistSheet = true
                     }
                     .font(.system(size: 12.5, weight: .semibold))
@@ -443,21 +443,21 @@ private struct IpWhitelistAndBansSheet: View {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 11) {
                             HStack {
-                                Text("当前访问 IP")
+                                Text(L("当前访问 IP"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
-                                Text(currentIp.isEmpty ? "—" : currentIp)
+                                Text(L(currentIp.isEmpty ? "—" : currentIp))
                                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
                             }
-                            Toggle("启用隐身 IP 白名单", isOn: $enabled)
+                            Toggle(L("启用隐身 IP 白名单"), isOn: $enabled)
                                 .tint(palette.success)
-                            Toggle("始终放行本机回环 (127.0.0.1 / ::1)", isOn: $allowLoopback)
+                            Toggle(L("始终放行本机回环 (127.0.0.1 / ::1)"), isOn: $allowLoopback)
                                 .tint(palette.teal)
 
                             HStack(spacing: 8) {
-                                Button("一键放行当前 IP") {
+                                Button(L("一键放行当前 IP")) {
                                     Task { await addCurrentIp() }
                                 }
                                 .font(.system(size: 12, weight: .semibold))
@@ -469,7 +469,7 @@ private struct IpWhitelistAndBansSheet: View {
                                 .buttonStyle(.plain)
                                 .disabled(isBusy)
 
-                                Button(isBusy ? "保存中…" : "保存白名单策略") {
+                                Button(L(isBusy ? "保存中…" : "保存白名单策略")) {
                                     Task { await savePolicy() }
                                 }
                                 .font(.system(size: 12, weight: .semibold))
@@ -487,19 +487,19 @@ private struct IpWhitelistAndBansSheet: View {
                     // 新增 CIDR 规则
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 9) {
-                            Text("白名单规则列表（\(entries.count) 条）")
+                            Text(L("白名单规则列表（\(entries.count) 条）"))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
 
                             HStack(spacing: 8) {
-                                TextField("IP 或 CIDR（如 1.2.3.4/32）", text: $newCidr)
+                                TextField(L("IP 或 CIDR（如 1.2.3.4/32）"), text: $newCidr)
                                     .font(.system(size: 12.5, design: .monospaced))
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     .padding(9)
                                     .background(palette.recessed)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                Button("添加") {
+                                Button(L("添加")) {
                                     let cidr = newCidr.trimmingCharacters(in: .whitespacesAndNewlines)
                                     guard !cidr.isEmpty else { return }
                                     if !entries.contains(where: { $0.cidr == cidr }) {
@@ -518,7 +518,7 @@ private struct IpWhitelistAndBansSheet: View {
                             }
 
                             if entries.isEmpty {
-                                Text("暂无白名单规则，启用前请先放行当前 IP 防止锁死。")
+                                Text(L("暂无白名单规则，启用前请先放行当前 IP 防止锁死。"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                             } else {
@@ -526,11 +526,11 @@ private struct IpWhitelistAndBansSheet: View {
                                     OciRecessedBox(palette: palette, padding: 9) {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(entry.cidr)
+                                                Text(L(entry.cidr))
                                                     .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                                                     .foregroundStyle(palette.textPrimary)
                                                 if !entry.remark.isEmpty {
-                                                    Text(entry.remark)
+                                                    Text(L(entry.remark))
                                                         .font(.system(size: 11))
                                                         .foregroundStyle(palette.textSecondary)
                                                 }
@@ -554,11 +554,11 @@ private struct IpWhitelistAndBansSheet: View {
                     // 封禁记录
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 9) {
-                            Text("爆破封禁记录（\(bans.count) 条）")
+                            Text(L("爆破封禁记录（\(bans.count) 条）"))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(palette.textPrimary)
                             if bans.isEmpty {
-                                Text("暂无登录爆破封禁记录")
+                                Text(L("暂无登录爆破封禁记录"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                             } else {
@@ -566,17 +566,17 @@ private struct IpWhitelistAndBansSheet: View {
                                     OciRecessedBox(palette: palette, padding: 9) {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(item.ipAddress)
+                                                Text(L(item.ipAddress))
                                                     .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                                                     .foregroundStyle(palette.textPrimary)
-                                                Text("\(item.reason.isEmpty ? "异常访问" : item.reason) · \(item.createTime)")
+                                                Text(L("\(item.reason.isEmpty ? "异常访问" : item.reason) · \(item.createTime)"))
                                                     .font(.system(size: 11))
                                                     .foregroundStyle(palette.textSecondary)
                                                     .lineLimit(1)
                                             }
                                             Spacer()
                                             if item.isActive {
-                                                Button("解封") {
+                                                Button(L("解封")) {
                                                     Task { await unban(item) }
                                                 }
                                                 .font(.system(size: 11.5, weight: .semibold))
@@ -599,11 +599,11 @@ private struct IpWhitelistAndBansSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("IP 白名单与封禁")
+            .navigationTitle(L("IP 白名单与封禁"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

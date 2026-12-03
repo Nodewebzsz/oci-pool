@@ -57,7 +57,11 @@ jobs:
 
       - name: Commit version bump back to master
         run: |
-          git add VERSION oci-server/src/main/resources/application.yml
+          python3 tools/sync-version.py --check
+          git add VERSION oci-server/src/main/resources/application.yml \
+            oci-pool-mac/project.yml oci-pool-mac/OciPool/Info.plist \
+            oci-pool-mac/OciPool.xcodeproj/project.pbxproj \
+            oci-pool-ios/OciPoolIOS.xcodeproj/project.pbxproj
           if git diff --cached --quiet; then
             echo "No version change - continuing build"
           else

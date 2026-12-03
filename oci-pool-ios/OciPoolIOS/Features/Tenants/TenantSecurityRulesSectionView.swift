@@ -63,7 +63,7 @@ struct TenantSecurityRulesSectionView: View {
             OciCard(palette: palette) {
                 VStack(alignment: .leading, spacing: 11) {
                     HStack {
-                        Label("VCN 安全列表与端口放行", systemImage: "shield.lefthalf.filled")
+                        Label(L("VCN 安全列表与端口放行"), systemImage: "shield.lefthalf.filled")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
@@ -76,7 +76,7 @@ struct TenantSecurityRulesSectionView: View {
                                 } else {
                                     Image(systemName: "arrow.clockwise")
                                         .font(.system(size: 11))
-                                    Text("刷新")
+                                    Text(L("刷新"))
                                 }
                             }
                             .font(.system(size: 11.5, weight: .semibold))
@@ -106,7 +106,7 @@ struct TenantSecurityRulesSectionView: View {
                             Button {
                                 openAddSheet(direction: directionTab, proto: .tcp, ports: "")
                             } label: {
-                                Text("+ 自定义端口")
+                                Text(L("+ 自定义端口"))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(palette.onAccent)
                                     .padding(.horizontal, 10)
@@ -127,10 +127,10 @@ struct TenantSecurityRulesSectionView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(palette.warning)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("后端安全策略提醒")
+                            Text(L("后端安全策略提醒"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(palette.onWarningSoft)
-                            Text(warn)
+                            Text(L(warn))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -158,7 +158,7 @@ struct TenantSecurityRulesSectionView: View {
                 OciCard(palette: palette) {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Text("正在从 OCI Security List 拉取安全规则…")
+                        Text(L("正在从 OCI Security List 拉取安全规则…"))
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textSecondary)
                     }
@@ -171,19 +171,19 @@ struct TenantSecurityRulesSectionView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.octagon.fill")
                                 .foregroundStyle(palette.danger)
-                            Text("安全规则拉取失败")
+                            Text(L("安全规则拉取失败"))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(palette.danger)
                             Spacer()
                         }
-                        Text(err)
+                        Text(L(err))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button {
                             Task { await loadRules() }
                         } label: {
-                            Label("重新查询安全规则", systemImage: "arrow.clockwise")
+                            Label(L("重新查询安全规则"), systemImage: "arrow.clockwise")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .frame(maxWidth: .infinity)
@@ -197,10 +197,10 @@ struct TenantSecurityRulesSectionView: View {
             } else if filteredRules.isEmpty {
                 OciCard(palette: palette) {
                     VStack(spacing: 6) {
-                        Text("当前方向暂无自定义安全规则")
+                        Text(L("当前方向暂无自定义安全规则"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
-                        Text("点击上方快捷放行标签（SSH / HTTP / HTTPS / 自定义）即可向默认安全列表写入规则。")
+                        Text(L("点击上方快捷放行标签（SSH / HTTP / HTTPS / 自定义）即可向默认安全列表写入规则。"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
                             .multilineTextAlignment(.center)
@@ -243,7 +243,7 @@ struct TenantSecurityRulesSectionView: View {
         Button {
             openAddSheet(direction: .ingress, proto: proto, ports: ports)
         } label: {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(palette.accent)
                 .padding(.horizontal, 10)
@@ -278,7 +278,7 @@ struct TenantSecurityRulesSectionView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     StatusPill(text: rule.protocolName, tone: protoTone, palette: palette, mono: true)
-                    Text("端口 \(rule.ports)")
+                    Text(L("端口 \(rule.ports)"))
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.textPrimary)
                     Spacer()
@@ -294,23 +294,23 @@ struct TenantSecurityRulesSectionView: View {
                     }
                     .disabled(isOperating)
                     .buttonStyle(.plain)
-                    .accessibilityLabel("删除安全规则")
+                    .accessibilityLabel(L("删除安全规则"))
                 }
 
                 OciRecessedBox(palette: palette, padding: 9) {
                     HStack {
-                        Text(rule.direction == "ingress" ? "源 CIDR" : "目标 CIDR")
+                        Text(L(rule.direction == "ingress" ? "源 CIDR" : "目标 CIDR"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
-                        Text(rule.sourceCidr)
+                        Text(L(rule.sourceCidr))
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                     }
                 }
 
                 if !rule.description.isEmpty {
-                    Text(rule.description)
+                    Text(L(rule.description))
                         .font(.system(size: 12))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -320,7 +320,7 @@ struct TenantSecurityRulesSectionView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(palette.warning)
-                        Text(warning)
+                        Text(L(warning))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.onWarningSoft)
                     }
@@ -339,7 +339,7 @@ struct TenantSecurityRulesSectionView: View {
                 VStack(spacing: 14) {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("流量方向")
+                            Text(L("流量方向"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             OciSegmentedControl(
@@ -349,7 +349,7 @@ struct TenantSecurityRulesSectionView: View {
                                 palette: palette
                             )
 
-                            Text("传输协议")
+                            Text(L("传输协议"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                             OciSegmentedControl(
@@ -360,7 +360,7 @@ struct TenantSecurityRulesSectionView: View {
                             )
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(draftDirection == .ingress ? "来源 CIDR 网段" : "目标 CIDR 网段")
+                                Text(L(draftDirection == .ingress ? "来源 CIDR 网段" : "目标 CIDR 网段"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 TextField("0.0.0.0/0", text: $draftCidr)
@@ -375,7 +375,7 @@ struct TenantSecurityRulesSectionView: View {
 
                             if draftProtocol == .tcp || draftProtocol == .udp {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text("目标端口或端口范围（1–65535，例如 443 或 8000-8080，留空表示 ALL）")
+                                    Text(L("目标端口或端口范围（1–65535，例如 443 或 8000-8080，留空表示 ALL）"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
                                     TextField("22 / 443 / 8000-8080", text: $draftPorts)
@@ -388,7 +388,7 @@ struct TenantSecurityRulesSectionView: View {
                                 }
                             } else if draftProtocol == .icmp {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text("ICMP Type（常用 8=Ping Echo，留空放行全部 ICMP）")
+                                    Text(L("ICMP Type（常用 8=Ping Echo，留空放行全部 ICMP）"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
                                     TextField("8", text: $draftIcmpType)
@@ -405,7 +405,7 @@ struct TenantSecurityRulesSectionView: View {
                                 HStack(alignment: .top, spacing: 8) {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .foregroundStyle(palette.warning)
-                                    Text("安全提示：对 0.0.0.0/0 放行全部协议/端口将暴露实例所有监听服务，生产环境建议仅放行必要端口或限定固定来源 IP。")
+                                    Text(L("安全提示：对 0.0.0.0/0 放行全部协议/端口将暴露实例所有监听服务，生产环境建议仅放行必要端口或限定固定来源 IP。"))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(palette.onWarningSoft)
                                 }
@@ -428,11 +428,11 @@ struct TenantSecurityRulesSectionView: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("新增放行规则")
+            .navigationTitle(L("新增放行规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showAddRuleSheet = false }
+                    Button(L("取消")) { showAddRuleSheet = false }
                 }
             }
         }

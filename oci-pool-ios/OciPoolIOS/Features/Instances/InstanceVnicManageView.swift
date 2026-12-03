@@ -56,11 +56,11 @@ struct InstanceVnicManageView: View {
                     VStack(spacing: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(displayInstanceName(instance.displayName))
+                                Text(L(displayInstanceName(instance.displayName)))
                                     .font(.system(size: 15, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.textPrimary)
                                     .lineLimit(1)
-                                Text("\(instance.regionFlag) \(instance.regionCode) · 附属弹性网卡与多 IPv6 编排")
+                                Text(L("\(instance.regionFlag) \(instance.regionCode) · 附属弹性网卡与多 IPv6 编排"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(palette.textSecondary)
                             }
@@ -82,7 +82,7 @@ struct InstanceVnicManageView: View {
                                 createIpv6PerVnic = 1
                                 showCreateVnicSheet = true
                             } label: {
-                                Label("新增附属 VNIC", systemImage: "plus.circle.fill")
+                                Label(L("新增附属 VNIC"), systemImage: "plus.circle.fill")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.onAccent)
                                     .frame(maxWidth: .infinity)
@@ -96,7 +96,7 @@ struct InstanceVnicManageView: View {
                             Button {
                                 showDeleteAllSecondaryConfirm = true
                             } label: {
-                                Label("清理附属", systemImage: "trash")
+                                Label(L("清理附属"), systemImage: "trash")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(secondaryCount == 0 ? palette.textTertiary : palette.danger)
                                     .padding(.horizontal, 14)
@@ -115,7 +115,7 @@ struct InstanceVnicManageView: View {
                     OciCard(palette: palette) {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("正在从 OCI 拉取完整 VNIC 拓扑与 IPv6 地址…")
+                            Text(L("正在从 OCI 拉取完整 VNIC 拓扑与 IPv6 地址…"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -128,10 +128,10 @@ struct InstanceVnicManageView: View {
                             Image(systemName: "network.slash")
                                 .font(.system(size: 26))
                                 .foregroundStyle(palette.textTertiary)
-                            Text("暂未获取到该实例的 VNIC 数据")
+                            Text(L("暂未获取到该实例的 VNIC 数据"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
-                            Text("请点击右上角刷新按钮，从 OCI 云端重新同步网卡拓扑。")
+                            Text(L("请点击右上角刷新按钮，从 OCI 云端重新同步网卡拓扑。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -148,7 +148,7 @@ struct InstanceVnicManageView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("VNIC 与 IPv6 管理")
+        .navigationTitle(L("VNIC 与 IPv6 管理"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -249,7 +249,7 @@ struct InstanceVnicManageView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(displayInstanceName(vnic.displayName))
+                            Text(L(displayInstanceName(vnic.displayName)))
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -259,7 +259,7 @@ struct InstanceVnicManageView: View {
                                 palette: palette
                             )
                         }
-                        Text(displayOcid(vnic.vnicId))
+                        Text(L(displayOcid(vnic.vnicId)))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(palette.textTertiary)
                             .lineLimit(1)
@@ -289,10 +289,10 @@ struct InstanceVnicManageView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("IPv6 地址 (\(vnic.ipv6Addresses.count))")
+                            Text(L("IPv6 地址 (\(vnic.ipv6Addresses.count))"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
-                            Text("注：新增 IPv6 后后端将自动强制重启实例 (RESET)")
+                            Text(L("注：新增 IPv6 后后端将自动强制重启实例 (RESET)"))
                                 .font(.system(size: 10))
                                 .foregroundStyle(palette.warning)
                         }
@@ -303,7 +303,7 @@ struct InstanceVnicManageView: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 10.5, weight: .bold))
-                                Text("新增 IPv6")
+                                Text(L("新增 IPv6"))
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
                             .foregroundStyle(palette.teal)
@@ -318,7 +318,7 @@ struct InstanceVnicManageView: View {
 
                     if vnic.ipv6Addresses.isEmpty {
                         OciRecessedBox(palette: palette, padding: 9) {
-                            Text("当前网卡尚未分配 IPv6 地址，点击右上角可按需分配。")
+                            Text(L("当前网卡尚未分配 IPv6 地址，点击右上角可按需分配。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textTertiary)
                         }
@@ -326,7 +326,7 @@ struct InstanceVnicManageView: View {
                         ForEach(vnic.ipv6Addresses, id: \.self) { addr in
                             OciRecessedBox(palette: palette, padding: 9) {
                                 HStack(spacing: 8) {
-                                    Text(displayIp(addr))
+                                    Text(L(displayIp(addr)))
                                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                         .lineLimit(1)
@@ -341,7 +341,7 @@ struct InstanceVnicManageView: View {
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("复制 IPv6")
+                                    .accessibilityLabel(L("复制 IPv6"))
 
                                     Button {
                                         pendingDeleteIpv6 = (vnic, addr)
@@ -352,7 +352,7 @@ struct InstanceVnicManageView: View {
                                     }
                                     .disabled(isOperating)
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("删除 IPv6")
+                                    .accessibilityLabel(L("删除 IPv6"))
                                 }
                             }
                         }
@@ -365,7 +365,7 @@ struct InstanceVnicManageView: View {
                     Button {
                         pendingDeleteVnic = vnic
                     } label: {
-                        Label("卸载此附属 VNIC", systemImage: "eject")
+                        Label(L("卸载此附属 VNIC"), systemImage: "eject")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.danger)
                             .frame(maxWidth: .infinity)
@@ -387,12 +387,12 @@ struct InstanceVnicManageView: View {
                     OciCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                Text("目标子网 (Subnet)")
+                                Text(L("目标子网 (Subnet)"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
                                 if !availableSubnets.isEmpty {
-                                    Button(useCustomSubnetInput ? "使用子网选择器" : "手动输入 OCID") {
+                                    Button(L(useCustomSubnetInput ? "使用子网选择器" : "手动输入 OCID")) {
                                         useCustomSubnetInput.toggle()
                                     }
                                     .font(.system(size: 11.5, weight: .semibold))
@@ -433,17 +433,17 @@ struct InstanceVnicManageView: View {
 
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("新增附属网卡数量")
+                                    Text(L("新增附属网卡数量"))
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text("单次 1~4 块（受实例 OCPU 上限约束）")
+                                    Text(L("单次 1~4 块（受实例 OCPU 上限约束）"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 Spacer()
                                 Stepper("\(createVnicCount) 块", value: $createVnicCount, in: 1...4)
                                     .labelsHidden()
-                                Text("\(createVnicCount) 块")
+                                Text(L("\(createVnicCount) 块"))
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.accent)
                                     .frame(minWidth: 36, alignment: .trailing)
@@ -451,17 +451,17 @@ struct InstanceVnicManageView: View {
 
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("每块网卡分配 IPv6 数")
+                                    Text(L("每块网卡分配 IPv6 数"))
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(palette.textPrimary)
-                                    Text("后端必填参数 ipv6CountPerVnic（0~5 个）")
+                                    Text(L("后端必填参数 ipv6CountPerVnic（0~5 个）"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 Spacer()
                                 Stepper("\(createIpv6PerVnic) 个", value: $createIpv6PerVnic, in: 0...5)
                                     .labelsHidden()
-                                Text("\(createIpv6PerVnic) 个")
+                                Text(L("\(createIpv6PerVnic) 个"))
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
                                     .foregroundStyle(palette.teal)
                                     .frame(minWidth: 36, alignment: .trailing)
@@ -481,11 +481,11 @@ struct InstanceVnicManageView: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("新增附属 VNIC")
+            .navigationTitle(L("新增附属 VNIC"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showCreateVnicSheet = false }
+                    Button(L("取消")) { showCreateVnicSheet = false }
                 }
             }
         }
@@ -648,13 +648,13 @@ struct InstanceVnicManageView: View {
     private func metricTile(title: String, value: String, sub: String, tint: Color) -> some View {
         OciRecessedBox(palette: palette, padding: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
-                Text(value)
+                Text(L(value))
                     .font(.system(size: 18, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(sub)
+                Text(L(sub))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(1)
@@ -666,7 +666,7 @@ struct InstanceVnicManageView: View {
         OciRecessedBox(palette: palette, padding: 9) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(label)
+                    Text(L(label))
                         .font(.system(size: 10.5))
                         .foregroundStyle(palette.textSecondary)
                     Spacer()
@@ -682,7 +682,7 @@ struct InstanceVnicManageView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                Text(displayValue)
+                Text(L(displayValue))
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)

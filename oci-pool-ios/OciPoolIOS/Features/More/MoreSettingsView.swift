@@ -40,10 +40,10 @@ struct MoreSettingsView: View {
                 // 顶栏
                 HStack(spacing: 8) {
                     BrandMarkView(palette: palette, size: 28)
-                    Text("更多")
+                    Text(L("更多"))
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
-                    StatusPill(text: DemoDataCatalog.appVersion, tone: .accent, palette: palette, mono: true)
+                    StatusPill(text: AppVersion.current, tone: .accent, palette: palette, mono: true)
                     Spacer()
                     Button {
                         if session.isDemoMode {
@@ -54,10 +54,10 @@ struct MoreSettingsView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Circle().fill(session.isDemoMode ? palette.warning : palette.success).frame(width: 6, height: 6)
-                            Text(session.isDemoMode ? "切换远程" : "远程后端")
+                            Text(L(session.isDemoMode ? "切换远程" : "远程后端"))
                                 .foregroundStyle(palette.textSecondary)
                             if !session.isDemoMode && session.endpointLatencyMs > 0 {
-                                Text("\(session.endpointLatencyMs)ms")
+                                Text(L("\(session.endpointLatencyMs)ms"))
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(palette.onSuccessSoft)
                             }
@@ -83,7 +83,7 @@ struct MoreSettingsView: View {
                                 .clipShape(Circle())
                                 .overlay(Circle().stroke(palette.border, lineWidth: 1))
                             if session.unreadMessageCount > 0 {
-                                Text(session.unreadMessageCount > 99 ? "99+" : "\(session.unreadMessageCount)")
+                                Text(L(session.unreadMessageCount > 99 ? "99+" : "\(session.unreadMessageCount)"))
                                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 4)
@@ -95,7 +95,7 @@ struct MoreSettingsView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("站内消息中心")
+                    .accessibilityLabel(L("站内消息中心"))
 
                     Text("AD")
                         .font(.system(size: 11, weight: .bold))
@@ -119,12 +119,12 @@ struct MoreSettingsView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text("AI 运维助手")
+                                    Text(L("AI 运维助手"))
                                         .font(.system(size: 14.5, weight: .bold))
                                         .foregroundStyle(palette.textPrimary)
                                     StatusPill(text: "Beta", tone: .accent, palette: palette, mono: true)
                                 }
-                                Text("OCI GenAI 多模型对话 · 租户模型启停管理")
+                                Text(L("OCI GenAI 多模型对话 · 租户模型启停管理"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                                     .lineLimit(1)
@@ -156,7 +156,7 @@ struct MoreSettingsView: View {
 
                         // 色彩模式（浅色 / 深色 / 跟随系统）
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("色彩模式")
+                            Text(L("色彩模式"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(palette.textSecondary)
                             OciSegmentedControl(
@@ -170,11 +170,11 @@ struct MoreSettingsView: View {
                         // 6 组强调色圆点
                         VStack(spacing: 8) {
                             HStack {
-                                Text("主色强调调色板")
+                                Text(L("主色强调调色板"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
-                                Text("\(appearance.accent.title) \(appearance.accent.hexString)")
+                                Text("\(L(appearance.accent.title)) \(appearance.accent.hexString)")
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(palette.accent)
                             }
@@ -203,14 +203,14 @@ struct MoreSettingsView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .frame(maxWidth: .infinity)
-                                    .accessibilityLabel(preset.title)
+                                    .accessibilityLabel(L(preset.title))
                                 }
                             }
                         }
 
                         // 排版密度
                         HStack {
-                            Text("排版密度")
+                            Text(L("排版密度"))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(palette.textPrimary)
                             Spacer()
@@ -220,7 +220,22 @@ struct MoreSettingsView: View {
                                 title: { $0.title },
                                 palette: palette
                             )
-                            .frame(width: 148)
+                            .frame(width: 192)
+                        }
+
+                        // 界面语言（简体中文 / English，使用母语自称避免误切后无法辨识）
+                        HStack {
+                            Text(L("界面语言"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            OciSegmentedControl(
+                                items: AppLocale.allCases,
+                                selection: Bindable(appearance).locale,
+                                title: { $0.displayTitle },
+                                palette: palette
+                            )
+                            .frame(width: 192)
                         }
                     }
                 }
@@ -285,18 +300,18 @@ struct MoreSettingsView: View {
 
                 // 底部快捷操作与版本签名
                 HStack(spacing: 14) {
-                    Button(isCheckingUpdate ? "检查中…" : "检查更新") {
+                    Button(L(isCheckingUpdate ? "检查中…" : "检查更新")) {
                         Task { await checkVersion() }
                     }
                     .disabled(isCheckingUpdate)
                     .foregroundStyle(palette.textSecondary)
                     Text("|").foregroundStyle(palette.borderStrong)
-                    Button("诊断报告") {
+                    Button(L("诊断报告")) {
                         showDiagnosticSheet = true
                     }
                     .foregroundStyle(palette.textSecondary)
                     Text("|").foregroundStyle(palette.borderStrong)
-                    Button("退出登录") { Task { await session.signOut() } }
+                    Button(L("退出登录")) { Task { await session.signOut() } }
                         .foregroundStyle(palette.danger)
                 }
                 .font(.system(size: 12.5, weight: .medium))
@@ -306,7 +321,7 @@ struct MoreSettingsView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "shield.lefthalf.filled")
                         .font(.system(size: 11))
-                    Text("OCI-Pool iOS \(DemoDataCatalog.appVersion)\(serverVersionText.isEmpty ? "" : " · 服务端 \(serverVersionText)") · 端侧私钥硬件级隔离")
+                    Text(L("OCI-Pool iOS \(AppVersion.current)\(serverVersionText.isEmpty ? "" : " · 服务端 \(serverVersionText)") · 端侧私钥硬件级隔离"))
                         .font(.system(size: 11))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -325,7 +340,7 @@ struct MoreSettingsView: View {
 
     private func checkVersion() async {
         if session.isDemoMode {
-            session.toast.show("演示模式：客户端 \(DemoDataCatalog.appVersion) 已是最新")
+            session.toast.show("演示模式：客户端 \(AppVersion.current) 已是最新")
             return
         }
         isCheckingUpdate = true
@@ -334,6 +349,10 @@ struct MoreSettingsView: View {
         do {
             let res = try await svc.checkServerVersion()
             serverVersionText = res.currentVersion
+            guard !res.currentVersion.isEmpty else {
+                session.toast.show("服务端版本暂不可用", isError: true)
+                return
+            }
             if res.needUpdate {
                 session.toast.show("发现服务端新版本：\(res.currentVersion) → \(res.latestVersion)（\(res.deployType)）")
             } else {
@@ -357,7 +376,7 @@ struct MoreSettingsView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(style.title)
+                    Text(L(style.title))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(selected ? palette.onAccentSoft : palette.textPrimary)
                     Spacer()
@@ -380,7 +399,7 @@ struct MoreSettingsView: View {
                             .overlay(Circle().stroke(palette.borderStrong, lineWidth: 0.8))
                     }
                 }
-                Text(style.subtitle)
+                Text(L(style.subtitle))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
@@ -417,11 +436,11 @@ struct MoreSettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(L(title))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
-                    Text(subtitle)
+                    Text(L(subtitle))
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -457,12 +476,13 @@ private struct DiagnosticReportSheet: View {
         return """
         OCI-Pool iOS 诊断报告
         ────────────────────────
-        客户端版本: \(DemoDataCatalog.appVersion)
+        客户端版本: \(AppVersion.current)
         服务端版本: \(serverVersion.isEmpty ? "未检测" : serverVersion)
         运行模式: \(session.isDemoMode ? "离线演示模式" : "真实远程后端")
         远程地址: \(session.serverURL)
         通信状态: \(session.endpointReachable ? "在线" : "未探测") (\(session.endpointLatencyMs) ms)
         主题风格: \(appearance.design.title) · \(appearance.mode.title) · \(appearance.accent.title)
+        界面语言: \(appearance.locale.displayTitle)
         ────────────────────────
         纳管租户: \(session.tenants.count) 个（正常 \(session.tenants.filter(\.isActive).count)）
         纳管实例: \(session.instances.count) 台（运行中 \(runningInstances)）
@@ -477,7 +497,7 @@ private struct DiagnosticReportSheet: View {
             ScrollView {
                 VStack(spacing: 12) {
                     OciCard(palette: palette) {
-                        Text(reportText)
+                        Text(L(reportText))
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -493,11 +513,11 @@ private struct DiagnosticReportSheet: View {
                 .padding(16)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("客户端诊断报告")
+            .navigationTitle(L("客户端诊断报告"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button(L("关闭")) { dismiss() }
                 }
             }
         }

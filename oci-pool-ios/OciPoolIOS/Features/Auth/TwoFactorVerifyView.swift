@@ -10,6 +10,7 @@ struct TwoFactorVerifyView: View {
     let username: String
     let factorConfig: LoginFactorConfig
     let session: AppSession
+    let appearance: AppearanceStore
     let palette: AppPalette
 
     @State private var channel: FactorChannel
@@ -25,11 +26,13 @@ struct TwoFactorVerifyView: View {
         username: String,
         factorConfig: LoginFactorConfig,
         session: AppSession,
+        appearance: AppearanceStore,
         palette: AppPalette
     ) {
         self.username = username
         self.factorConfig = factorConfig
         self.session = session
+        self.appearance = appearance
         self.palette = palette
         // 严格依据后端真实开关决定默认通道：只开消息码时默认消息码，只开或双开 MFA 时优先 TOTP
         let defaultChannel: FactorChannel = factorConfig.mfaEnabled ? .totp : .message
@@ -56,7 +59,7 @@ struct TwoFactorVerifyView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 15, weight: .semibold))
-                        Text("返回登录")
+                        Text(L("返回登录"))
                             .font(.system(size: 15, weight: .semibold))
                     }
                     .foregroundStyle(palette.accent)
@@ -65,19 +68,33 @@ struct TwoFactorVerifyView: View {
 
                 Spacer()
 
-                Text("安全验证")
+                Text(L("安全验证"))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(palette.textPrimary)
 
                 Spacer()
 
-                Text(DemoDataCatalog.appVersion)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(palette.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        appearance.toggleLocale()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                        Text(appearance.locale.shortLabel)
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(palette.textPrimary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
                     .background(palette.tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("切换界面语言"))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -93,13 +110,13 @@ struct TwoFactorVerifyView: View {
                         BrandMarkView(palette: palette, size: 60)
                             .padding(.top, 10)
 
-                        Text("二次身份验证")
+                        Text(L("二次身份验证"))
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(palette.textPrimary)
 
-                        Text(channel == .message
+                        Text(L(channel == .message
                              ? "账号 \(username) 已启用消息验证码保护，请输入推送至通知渠道的 6 位验证码"
-                             : "账号 \(username) 已启用双因素保护，请输入验证器中的 6 位动态口令")
+                             : "账号 \(username) 已启用双因素保护，请输入验证器中的 6 位动态口令"))
                             .font(.system(size: 13))
                             .foregroundStyle(palette.textSecondary)
                             .multilineTextAlignment(.center)
@@ -107,7 +124,7 @@ struct TwoFactorVerifyView: View {
 
                         HStack(spacing: 6) {
                             Circle().fill(palette.success).frame(width: 6, height: 6)
-                            Text("\(session.serverURL) · \(serverProtocolLabel)")
+                            Text(L("\(session.serverURL) · \(serverProtocolLabel)"))
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
@@ -140,7 +157,7 @@ struct TwoFactorVerifyView: View {
                     OciCard(palette: palette, padding: 16) {
                         VStack(spacing: 14) {
                             HStack {
-                                Text(channel == .totp ? "请输入 6 位动态口令" : "请输入 6 位消息验证码")
+                                Text(L(channel == .totp ? "请输入 6 位动态口令" : "请输入 6 位消息验证码"))
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer()
@@ -186,7 +203,7 @@ struct TwoFactorVerifyView: View {
                                                         .stroke(isCurrent ? palette.accent : palette.borderStrong, lineWidth: isCurrent ? 1.5 : 1)
                                                 )
                                             if isFilled {
-                                                Text(String(chars[index]))
+                                                Text(L(String(chars[index])))
                                                     .font(.system(size: 22, weight: .bold, design: .monospaced))
                                                     .foregroundStyle(palette.textPrimary)
                                             } else if isCurrent {
@@ -204,14 +221,14 @@ struct TwoFactorVerifyView: View {
                             }
 
                             HStack {
-                                Label("记住本次登录状态（30 天）", systemImage: "iphone")
+                                Label(L("记住本次登录状态（30 天）"), systemImage: "iphone")
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer()
                                 Button {
                                     rememberDevice.toggle()
                                 } label: {
-                                    Text(rememberDevice ? "已勾选" : "未勾选")
+                                    Text(L(rememberDevice ? "已勾选" : "未勾选"))
                                         .font(.system(size: 12.5, weight: .semibold))
                                         .foregroundStyle(rememberDevice ? palette.teal : palette.textTertiary)
                                 }
@@ -249,9 +266,9 @@ struct TwoFactorVerifyView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "paperplane")
                                         .font(.system(size: 11.5))
-                                    Text(cooldownSeconds > 0
+                                    Text(L(cooldownSeconds > 0
                                          ? "重新发送验证码 (\(cooldownSeconds)s)"
-                                         : (isSendingCode ? "正在发送验证码…" : "发送 / 重发消息验证码"))
+                                         : (isSendingCode ? "正在发送验证码…" : "发送 / 重发消息验证码")))
                                         .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                 }
                                 .foregroundStyle(cooldownSeconds > 0 ? palette.textTertiary : palette.accent)
@@ -266,7 +283,7 @@ struct TwoFactorVerifyView: View {
                             Button {
                                 session.toast.show("可直接输入 8 位离线 MFA 恢复码")
                             } label: {
-                                Text("使用备用恢复码")
+                                Text(L("使用备用恢复码"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(palette.accent)
                             }

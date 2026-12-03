@@ -72,12 +72,12 @@ struct DomainCdnHubView: View {
             .padding(.vertical, 12)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle("域名与 CDN")
+        .navigationTitle(L("域名与 CDN"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if tab != .keys {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("+ 记录") {
+                    Button(L("+ 记录")) {
                         showAddRecordSheet = true
                     }
                     .disabled(session.activeZoneId.isEmpty && !session.isDemoMode)
@@ -129,13 +129,13 @@ struct DomainCdnHubView: View {
                             if session.domainErrorMessage != nil { return "\(tab.rawValue) 读取失败" }
                             return "暂无 \(tab.rawValue) 站点"
                         }()
-                        Text(headerTitle)
+                        Text(L(headerTitle))
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                             .foregroundStyle(session.domainErrorMessage != nil && session.activeZoneName.isEmpty ? palette.danger : palette.textPrimary)
                             .lineLimit(1)
-                        Text(session.domainErrorMessage != nil && session.activeZoneName.isEmpty
+                        Text(L(session.domainErrorMessage != nil && session.activeZoneName.isEmpty
                              ? "上游接口返回异常，请点击下方只读重试"
-                             : "\(tab.rawValue) · \(session.dnsRecords.count) 条解析记录 · 共 \(session.dnsZones.count) 个站点")
+                             : "\(tab.rawValue) · \(session.dnsRecords.count) 条解析记录 · 共 \(session.dnsZones.count) 个站点"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -167,7 +167,7 @@ struct DomainCdnHubView: View {
                             }
                         )
                     } else if session.domainErrorMessage != nil {
-                        Button("重试") {
+                        Button(L("重试")) {
                             Task { await loadForCurrentTab() }
                         }
                         .font(.system(size: 12, weight: .semibold))
@@ -178,7 +178,7 @@ struct DomainCdnHubView: View {
                         .clipShape(Capsule())
                         .buttonStyle(.plain)
                     } else {
-                        Button("去配置") {
+                        Button(L("去配置")) {
                             tab = .keys
                         }
                         .font(.system(size: 12, weight: .semibold))
@@ -195,7 +195,7 @@ struct DomainCdnHubView: View {
                     Button {
                         extractPublicIpList()
                     } label: {
-                        Label("提取公网 IP 清单", systemImage: "arrow.down.to.line")
+                        Label(L("提取公网 IP 清单"), systemImage: "arrow.down.to.line")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -214,7 +214,7 @@ struct DomainCdnHubView: View {
                             } else {
                                 Image(systemName: "arrow.trianglehead.2.clockwise")
                             }
-                            Text(isSyncing ? "同步中…" : "同步云端解析")
+                            Text(L(isSyncing ? "同步中…" : "同步云端解析"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -235,7 +235,7 @@ struct DomainCdnHubView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.textTertiary)
-                TextField("搜索域名记录 / IP 地址 / 类型...", text: $searchText)
+                TextField(L("搜索域名记录 / IP 地址 / 类型..."), text: $searchText)
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textPrimary)
                     .textInputAutocapitalization(.never)
@@ -268,7 +268,7 @@ struct DomainCdnHubView: View {
             OciCard(palette: palette) {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("正在拉取 \(tab.rawValue) 站点与 DNS 解析记录…")
+                    Text(L("正在拉取 \(tab.rawValue) 站点与 DNS 解析记录…"))
                         .font(.system(size: 13))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -281,16 +281,16 @@ struct DomainCdnHubView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 26))
                         .foregroundStyle(palette.danger)
-                    Text("\(tab.rawValue) 站点拉取失败")
+                    Text(L("\(tab.rawValue) 站点拉取失败"))
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
-                    Text(errMsg)
+                    Text(L(errMsg))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(palette.danger)
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                     HStack(spacing: 10) {
-                        Button("只读重试") {
+                        Button(L("只读重试")) {
                             Task { await loadForCurrentTab() }
                         }
                         .font(.system(size: 13, weight: .semibold))
@@ -301,7 +301,7 @@ struct DomainCdnHubView: View {
                         .clipShape(Capsule())
                         .buttonStyle(.plain)
 
-                        Button("核对密钥配置") {
+                        Button(L("核对密钥配置")) {
                             tab = .keys
                         }
                         .font(.system(size: 13, weight: .semibold))
@@ -322,14 +322,14 @@ struct DomainCdnHubView: View {
                     Image(systemName: "key.horizontal")
                         .font(.system(size: 26))
                         .foregroundStyle(palette.textTertiary)
-                    Text("当前账号下暂无 \(tab.rawValue) 站点")
+                    Text(L("当前账号下暂无 \(tab.rawValue) 站点"))
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
-                    Text("若尚未绑定服务商凭据，请前往「密钥配置」填入 API 凭据并启用 \(tab.rawValue)。")
+                    Text(L("若尚未绑定服务商凭据，请前往「密钥配置」填入 API 凭据并启用 \(tab.rawValue)。"))
                         .font(.system(size: 12))
                         .foregroundStyle(palette.textSecondary)
                         .multilineTextAlignment(.center)
-                    Button("前往密钥配置") {
+                    Button(L("前往密钥配置")) {
                         tab = .keys
                     }
                     .font(.system(size: 13, weight: .semibold))
@@ -345,7 +345,7 @@ struct DomainCdnHubView: View {
             }
         } else if filteredRecords.isEmpty {
             OciCard(palette: palette) {
-                Text(searchText.isEmpty ? "当前站点暂无 DNS 解析记录" : "未找到匹配的解析记录")
+                Text(L(searchText.isEmpty ? "当前站点暂无 DNS 解析记录" : "未找到匹配的解析记录"))
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -356,14 +356,14 @@ struct DomainCdnHubView: View {
                 OciCard(palette: palette, padding: 13) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 7) {
-                            Text(rec.recordType)
+                            Text(L(rec.recordType))
                                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.info)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(palette.infoSoft)
                                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            Text(rec.host)
+                            Text(L(rec.host))
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
@@ -376,12 +376,12 @@ struct DomainCdnHubView: View {
                         }
 
                         HStack {
-                            Text(rec.value)
+                            Text(L(rec.value))
                                 .font(.system(size: 13, design: .monospaced))
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                             Spacer()
-                            Text("TTL \(rec.ttl)")
+                            Text(L("TTL \(rec.ttl)"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.textTertiary)
                         }
@@ -393,17 +393,17 @@ struct DomainCdnHubView: View {
                             let targetText = (cleanTarget.isEmpty || cleanTarget.lowercased() == "null")
                                 ? "\(tab.rawValue) DNS"
                                 : cleanTarget
-                            Label(targetText, systemImage: "server.rack")
+                            Label(L(targetText), systemImage: "server.rack")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
                                 .lineLimit(1)
                             Spacer()
-                            Button("编辑") {
+                            Button(L("编辑")) {
                                 editingRecord = rec
                             }
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            Button("复制") {
+                            Button(L("复制")) {
                                 UIPasteboard.general.string = rec.value
                                 session.toast.show("已复制解析值：\(rec.value)")
                             }
@@ -426,7 +426,7 @@ struct DomainCdnHubView: View {
         OciSectionHeader(title: "Cloudflare API 密钥配置", systemImage: "cloud", trailingText: cfEnabled ? "已启用" : "未启用", palette: palette)
         OciCard(palette: palette) {
             VStack(alignment: .leading, spacing: 11) {
-                Toggle("启用 Cloudflare DNS 集成", isOn: $cfEnabled)
+                Toggle(L("启用 Cloudflare DNS 集成"), isOn: $cfEnabled)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
                     .tint(palette.accent)
@@ -441,7 +441,7 @@ struct DomainCdnHubView: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isTestingCf { ProgressView().controlSize(.small) }
-                            Text(isTestingCf ? "测试中…" : "测试连接")
+                            Text(L(isTestingCf ? "测试中…" : "测试连接"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -458,7 +458,7 @@ struct DomainCdnHubView: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isSavingCf { ProgressView().tint(palette.onAccent).controlSize(.small) }
-                            Text(isSavingCf ? "保存中…" : "保存配置")
+                            Text(L(isSavingCf ? "保存中…" : "保存配置"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.onAccent)
@@ -477,7 +477,7 @@ struct DomainCdnHubView: View {
         OciSectionHeader(title: "腾讯云 EdgeOne 密钥配置", systemImage: "globe", trailingText: eoEnabled ? "已启用" : "未启用", palette: palette)
         OciCard(palette: palette) {
             VStack(alignment: .leading, spacing: 11) {
-                Toggle("启用腾讯云 EdgeOne 集成", isOn: $eoEnabled)
+                Toggle(L("启用腾讯云 EdgeOne 集成"), isOn: $eoEnabled)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
                     .tint(palette.teal)
@@ -492,7 +492,7 @@ struct DomainCdnHubView: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isTestingEo { ProgressView().controlSize(.small) }
-                            Text(isTestingEo ? "测试中…" : "测试连接")
+                            Text(L(isTestingEo ? "测试中…" : "测试连接"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.textPrimary)
@@ -509,7 +509,7 @@ struct DomainCdnHubView: View {
                     } label: {
                         HStack(spacing: 5) {
                             if isSavingEo { ProgressView().tint(palette.onAccent).controlSize(.small) }
-                            Text(isSavingEo ? "保存中…" : "保存配置")
+                            Text(L(isSavingEo ? "保存中…" : "保存配置"))
                                 .font(.system(size: 12.5, weight: .semibold))
                         }
                         .foregroundStyle(palette.onAccent)
@@ -529,14 +529,14 @@ struct DomainCdnHubView: View {
 
     private func configField(title: String, placeholder: String, text: Binding<String>, secure: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
+            Text(L(title))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)
             Group {
                 if secure {
-                    SecureField(placeholder, text: text)
+                    SecureField(L(placeholder), text: text)
                 } else {
-                    TextField(placeholder, text: text)
+                    TextField(L(placeholder), text: text)
                 }
             }
             .font(.system(size: 13, design: .monospaced))

@@ -53,12 +53,12 @@ struct OciActionSheetView: View {
             // 顶部紧凑标题栏
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(L(title))
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
+                        Text(L(subtitle))
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -76,7 +76,7 @@ struct OciActionSheetView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("关闭菜单")
+                .accessibilityLabel(L("关闭菜单"))
             }
 
             // 常规操作分组卡
@@ -139,12 +139,12 @@ struct OciActionSheetView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(item.title)
+                    Text(L(item.title))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(item.isDestructive ? palette.danger : palette.textPrimary)
                         .lineLimit(1)
                     if let sub = item.subtitle, !sub.isEmpty {
-                        Text(sub)
+                        Text(L(sub))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
@@ -194,12 +194,12 @@ struct OciConfirmDialogView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
+                    Text(L(title))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if !message.isEmpty {
-                        Text(message)
+                        Text(L(message))
                             .font(.system(size: 12.5))
                             .foregroundStyle(palette.textSecondary)
                             .lineSpacing(3)
@@ -227,7 +227,7 @@ struct OciConfirmDialogView: View {
                 Button {
                     onCancel()
                 } label: {
-                    Text(cancelTitle)
+                    Text(L(cancelTitle))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -241,7 +241,7 @@ struct OciConfirmDialogView: View {
                 Button {
                     onConfirm()
                 } label: {
-                    Text(confirmTitle)
+                    Text(L(confirmTitle))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(isDestructive ? .white : palette.onAccent)
                         .lineLimit(1)
@@ -280,17 +280,17 @@ struct OciTextInputSheetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(L(title))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(palette.textPrimary)
                 if !message.isEmpty {
-                    Text(message)
+                    Text(L(message))
                         .font(.system(size: 12))
                         .foregroundStyle(palette.textSecondary)
                 }
             }
 
-            TextField(placeholder, text: $text)
+            TextField(L(placeholder), text: $text)
                 .font(.system(size: 13.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(palette.textPrimary)
                 .textInputAutocapitalization(.never)
@@ -305,7 +305,7 @@ struct OciTextInputSheetView: View {
                 Button {
                     onCancel()
                 } label: {
-                    Text("取消")
+                    Text(L("取消"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -320,7 +320,7 @@ struct OciTextInputSheetView: View {
                 Button {
                     onConfirm()
                 } label: {
-                    Text(confirmTitle)
+                    Text(L(confirmTitle))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
