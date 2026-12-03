@@ -29,6 +29,8 @@ import com.nodewebzsz.ociserver.pojo.request.GithubConfig;
 import com.nodewebzsz.ociserver.pojo.request.GithubConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.IpCheckConfig;
 import com.nodewebzsz.ociserver.pojo.request.IpCheckConfigRequest;
+import com.nodewebzsz.ociserver.pojo.request.IpReputationConfigRequest;
+import com.nodewebzsz.ociserver.pojo.response.IpReputationConfigRes;
 import com.nodewebzsz.ociserver.pojo.request.TaskConfig;
 import com.nodewebzsz.ociserver.pojo.request.TaskConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.TelegramConfig;
@@ -86,6 +88,12 @@ public class SystemConfigService {
     private QRCodeService qrCodeService;
 
     private static final String REMEMBER_ME_KEY_CONFIG = "security.remember.me.key";
+
+    public static final String IP_REP_PROVIDER_KEY = "ipreputation.provider";
+    public static final String IP_REP_IPAPI_IS_KEY = "ipreputation.ipapi_is_key";
+    public static final String IP_REP_ABUSEIPDB_KEY = "ipreputation.abuseipdb_key";
+    public static final String IP_REP_IPQS_KEY = "ipreputation.ipqs_key";
+    public static final String IP_REP_PROXYCHECK_KEY = "ipreputation.proxycheck_key";
 
 
     // Telegram配置相关
@@ -1156,5 +1164,125 @@ public class SystemConfigService {
         } catch (Exception e) {
             log.error("[LocalBypass] 禁用 Turnstile 失败: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 获取 IP 纯净度数据源与 API Key 配置（仅返回脱敏掩码与来源，严禁明文回传前端）
+     */
+    public IpReputationConfigRes getIpReputationConfig() {
+        String provider = getPreferredIpReputationProvider();
+
+        String[] ipapi = resolveSecretMeta(IP_REP_IPAPI_IS_KEY, "IPAPI_IS_KEY");
+        String[] abuse = resolveSecretMeta(IP_REP_ABUSEIPDB_KEY, "ABUSEIPDB_API_KEY");
+        String[] ipqs = resolveSecretMeta(IP_REP_IPQS_KEY, "IPQS_API_KEY");
+        String[] proxyCheck = resolveSecretMeta(IP_REP_PROXYCHECK_KEY, "PROXYCHECK_API_KEY");
+
+        return IpReputationConfigRes.builder()
+                .preferredProvider(provider)
+                .ipapiIsConfigured(!"none".equals(ipapi[0]))
+                .ipapiIsSource(ipapi[0])
+                .ipapiIsMasked(ipapi[1])
+                .abuseIpDbConfigured(!"none".equals(abuse[0]))
+                .abuseIpDbSource(abuse[0])
+                .abuseIpDbMasked(abuse[1])
+                .ipqsConfigured(!"none".equals(ipqs[0]))
+                .ipqsSource(ipqs[0])
+                .ipqsMasked(ipqs[1])
+                .proxyCheckConfigured(!"none".equals(proxyCheck[0]))
+                .proxyCheckSource(proxyCheck[0])
+                .proxyCheckMasked(proxyCheck[1])
+                .build();
+    }
+
+    /**
+     * 更新 IP 纯净度数据源与 API Key 配置（留空保持原密钥，勾选清空才移除）
+     */
+    public void updateIpReputationConfig(IpReputationConfigRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("配置参数不能为空");
+        }
+        String normalizedProvider = normalizeIpReputationProvider(request.getPreferredProvider());
+        saveOrUpdateConfig(IP_REP_PROVIDER_KEY, normalizedProvider);
+
+        updateOptionalSecret(IP_REP_IPAPI_IS_KEY, request.getIpapiIsKey(), request.isClearIpapiIsKey());
+        updateOptionalSecret(IP_REP_ABUSEIPDB_KEY, request.getAbuseIpDbKey(), request.isClearAbuseIpDbKey());
+        updateOptionalSecret(IP_REP_IPQS_KEY, request.getIpqsKey(), request.isClearIpqsKey());
+        updateOptionalSecret(IP_REP_PROXYCHECK_KEY, request.getProxyCheckKey(), request.isClearProxyCheckKey());
+    }
+
+    /**
+     * 获取当前生效的优先主数据源
+     */
+    public String getPreferredIpReputationProvider() {
+        String val = readConfigValue(IP_REP_PROVIDER_KEY);
+        return normalizeIpReputationProvider(val);
+    }
+
+    /**
+     * 解析 IP 纯净度某项 API Key（优先读取面板配置，其次读取环境变量）
+     */
+    public String getEffectiveIpReputationKey(String configKey, String envName) {
+        String dbVal = readConfigValue(configKey);
+        if (StringUtils.isNotBlank(dbVal)) {
+            return dbVal.trim();
+        }
+        String envVal = System.getenv(envName);
+        return StringUtils.isNotBlank(envVal) ? envVal.trim() : null;
+    }
+
+    public static String normalizeIpReputationProvider(String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return "auto";
+        }
+        String p = raw.trim().toLowerCase();
+        if ("ipapi_is".equals(p) || "ipquery".equals(p) || "proxycheck".equals(p) || "auto".equals(p)) {
+            return p;
+        }
+        throw new IllegalArgumentException("不支持的数据源类型：" + raw);
+    }
+
+    public static String maskApiSecret(String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        int len = trimmed.length();
+        if (len <= 6) {
+            return trimmed.substring(0, 1) + "****";
+        }
+        return trimmed.substring(0, 4) + "****" + trimmed.substring(len - 4);
+    }
+
+    private void updateOptionalSecret(String configKey, String newValue, boolean clear) {
+        if (clear) {
+            saveOrUpdateConfig(configKey, "");
+        } else if (StringUtils.isNotBlank(newValue)) {
+            String trimmed = newValue.trim();
+            if (trimmed.length() > 256) {
+                throw new IllegalArgumentException("API Key 长度超出限制");
+            }
+            saveOrUpdateConfig(configKey, trimmed);
+        }
+    }
+
+    private String readConfigValue(String configKey) {
+        if (systemConfigRepository == null) {
+            return null;
+        }
+        return systemConfigRepository.findByKey(configKey)
+                .map(SystemConfig::getValue)
+                .orElse(null);
+    }
+
+    private String[] resolveSecretMeta(String configKey, String envName) {
+        String dbVal = readConfigValue(configKey);
+        if (StringUtils.isNotBlank(dbVal)) {
+            return new String[]{"db", maskApiSecret(dbVal)};
+        }
+        String envVal = System.getenv(envName);
+        if (StringUtils.isNotBlank(envVal)) {
+            return new String[]{"env", maskApiSecret(envVal)};
+        }
+        return new String[]{"none", ""};
     }
 }

@@ -127,15 +127,23 @@ function MonitorPage({ density }) {
 
   // 对齐原项目 DashboardStats(totalApiCalls / totalBootInstances / totalAttempts / successfulAttempts / failCounts / successRate)
   const d = s.dashboard;
-  const kpis = [
-    { label: tr('monitor.kpi.api'),     value: d.totalApiCalls,       icon: 'list',        color: 'var(--cyan)' },
-    { label: tr('monitor.kpi.boot'),    value: d.totalBootInstances,  icon: 'server',      color: 'var(--accent)' },
-    { label: tr('monitor.kpi.total'),   value: d.totalAttempts,       icon: 'refresh-cw',  color: 'var(--info)' },
-    { label: tr('monitor.kpi.success'), value: d.successfulAttempts,  icon: 'check-circle', color: 'var(--accent)' },
-    { label: tr('monitor.kpi.failed'),  value: d.failCounts,          icon: 'x-circle',    color: 'var(--danger)' },
-  ];
+  const activeMain = Number(portrait?.totalMainTenants || 0);
+  const inactiveMain = Number(portrait?.inactiveCount || 0);
+  const apiSubtitle = portrait && (activeMain + inactiveMain > 0)
+    ? (lang === 'en' ? `Active ${activeMain} · Inactive ${inactiveMain}` : `有效 ${activeMain} · 失效 ${inactiveMain}`)
+    : null;
+  const computedRate = d.totalAttempts > 0
+    ? ((d.successfulAttempts / d.totalAttempts) * 100)
+    : Number(d.successRate || 0);
+  const successRateDisplay = Number.isFinite(computedRate) ? `${computedRate.toFixed(1)}%` : '0.0%';
 
-  const timeLabels = ['24h', '18h', '12h', '6h', '3h', 'now'];
+  const kpis = [
+    { label: tr('monitor.kpi.api'),     value: d.totalApiCalls,       icon: 'list',         color: 'var(--cyan)',   subtitle: apiSubtitle },
+    { label: tr('monitor.kpi.boot'),    value: d.totalBootInstances,  icon: 'server',       color: 'var(--accent)' },
+    { label: tr('monitor.kpi.total'),   value: d.totalAttempts,       icon: 'refresh-cw',   color: 'var(--info)' },
+    { label: tr('monitor.kpi.success'), value: d.successfulAttempts,  icon: 'check-circle', color: 'var(--accent)' },
+    { label: tr('monitor.kpi.failed'),  value: d.failCounts,          icon: 'x-circle',     color: 'var(--danger)' },
+  ];
 
   return (
     <div className="monitor-page" style={{ paddingBottom: 16 }}>
@@ -160,7 +168,7 @@ function MonitorPage({ density }) {
       {/* Top KPI strip */}
       <div className="monitor-kpi-grid">
         {kpis.map((k, i) => (
-          <KPICard key={i} label={k.label} value={k.value} icon={k.icon} iconColor={k.color} />
+          <KPICard key={i} label={k.label} value={k.value} subtitle={k.subtitle} icon={k.icon} iconColor={k.color} />
         ))}
       </div>
 
@@ -232,35 +240,118 @@ function MonitorPage({ density }) {
       {/* 号池主账号多维画像 */}
       <TenantPortraitSection portrait={portrait} error={portraitError} tr={tr} lang={lang} />
 
-      {/* Bottom charts row: Grab trend + activity feed */}
+      {/* Bottom row: 真实抢机成效概览 + 实时活动（移除空占位趋势图） */}
       <div className="monitor-bottom-grid">
         <Card
-          title={tr('monitor.chart.grabRate')}
-          subtitle={tr('monitor.chart.subtitle')}
+          title={lang === 'en' ? 'Grab Execution Overview' : '抢机成效概览'}
+          subtitle={lang === 'en' ? 'Live cumulative execution metrics from boot engine' : '基于抢机引擎实时累计统计（移除空占位图）'}
           headerIcon="bar-chart-3"
           headerIconColor="var(--cyan)"
-          padding={0}
           action={
-            <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--fg-2)' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--cyan)' }} />
-                {tr('monitor.chart.attempts')}
-              </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)' }} />
-                {tr('monitor.chart.success')}
-              </span>
-            </div>
+            <Button
+              size="xs"
+              variant="outline"
+              icon="arrow-right"
+              onClick={() => {
+                if (window.ociRouter?.go) window.ociRouter.go('boot');
+                else window.location.hash = '#/boot';
+              }}
+            >
+              {lang === 'en' ? 'Boot Monitor' : '抢机监控'}
+            </Button>
           }
         >
-          <div style={{ padding: '16px 20px' }}>
-            <BarChart
-              data={[]}
-              successAt={[]}
-              height={200}
-              maxY={120}
-              xLabels={timeLabels.concat(['', '', '']).slice(0, 6)}
-            />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{
+              display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12,
+              padding: '12px 14px', borderRadius: 8, background: 'var(--bg-2)', border: '1px solid var(--border)',
+            }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4 }}>
+                  {lang === 'en' ? 'Overall Success Rate' : '累计抢机成功率'}
+                </div>
+                <div className="mono" style={{ fontSize: 26, fontWeight: 700, color: 'var(--accent)', lineHeight: 1.1 }}>
+                  {successRateDisplay}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4 }}>
+                  {lang === 'en' ? 'Boot Instances' : '已纳管开机任务'}
+                </div>
+                <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--fg-0)' }}>
+                  {d.totalBootInstances}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              {(() => {
+                const total = Math.max(0, Number(d.totalAttempts || 0));
+                const ok = Math.max(0, Number(d.successfulAttempts || 0));
+                const fail = Math.max(0, Number(d.failCounts || 0));
+                const other = Math.max(0, total - ok - fail);
+                const denom = Math.max(total, ok + fail);
+                const okPct = denom > 0 ? (ok / denom) * 100 : 0;
+                const failPct = denom > 0 ? (fail / denom) * 100 : 0;
+                const summaryText = total === 0
+                  ? (lang === 'en' ? 'No attempts yet' : '暂无尝试记录')
+                  : (other > 0
+                    ? (lang === 'en' ? `Success ${ok} · Failed ${fail} · Other ${other} (Total ${total})` : `成功 ${ok} · 失败 ${fail} · 其余 ${other}（共 ${total}）`)
+                    : (lang === 'en' ? `Success ${ok} · Failed ${fail} (Total ${total})` : `成功 ${ok} · 失败 ${fail}（共 ${total}）`));
+                return (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--fg-2)', marginBottom: 6, flexWrap: 'wrap' }}>
+                      <span>{lang === 'en' ? 'Attempt Outcome Breakdown' : '尝试结果分布'}</span>
+                      <span className="mono">{summaryText}</span>
+                    </div>
+                    <div style={{ height: 8, borderRadius: 999, background: 'var(--bg-3)', overflow: 'hidden', display: 'flex' }}>
+                      {denom > 0 ? (
+                        <>
+                          {ok > 0 && (
+                            <div style={{
+                              width: `${Math.min(100, okPct)}%`,
+                              background: 'var(--accent)',
+                              transition: 'width 240ms ease',
+                            }} />
+                          )}
+                          {fail > 0 && (
+                            <div style={{
+                              width: `${Math.min(100 - Math.min(100, okPct), failPct)}%`,
+                              background: 'var(--danger)',
+                              opacity: 0.78,
+                              transition: 'width 240ms ease',
+                            }} />
+                          )}
+                        </>
+                      ) : null}
+                    </div>
+                    {other > 0 && (
+                      <div style={{ fontSize: 10.5, color: 'var(--fg-3)', marginTop: 5 }}>
+                        {lang === 'en'
+                          ? '“Other” covers attempts without recorded errors (e.g. out-of-capacity retries or after failure counter reset).'
+                          : '注：“其余”包含无报错轮询未中或手动重置失败次数后的历史尝试，不计入失败。'}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+              {[
+                { label: tr('monitor.kpi.total'), value: d.totalAttempts, color: 'var(--info)' },
+                { label: tr('monitor.kpi.success'), value: d.successfulAttempts, color: 'var(--accent)' },
+                { label: tr('monitor.kpi.failed'), value: d.failCounts, color: 'var(--danger)' },
+              ].map((m, idx) => (
+                <div key={idx} style={{
+                  padding: '10px 12px', borderRadius: 7,
+                  background: 'var(--bg-2)', border: '1px solid var(--border)',
+                }}>
+                  <div style={{ fontSize: 10.5, color: 'var(--fg-3)', marginBottom: 4 }}>{m.label}</div>
+                  <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: m.color }}>{m.value}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </Card>
 

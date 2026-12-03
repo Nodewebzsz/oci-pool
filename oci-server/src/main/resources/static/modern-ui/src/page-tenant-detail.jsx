@@ -99,7 +99,8 @@ function TenantDetailPage({ density, ctx, navigate, updateDetailCtx }) {
   // 区域切换下拉的开关状态
   const [regionMenuOpen, setRegionMenuOpen] = useStateTD(false);
   // 敏感信息脱敏切换(默认脱敏，与租户列表保持一致；亦可通过眼睛按钮或点击标题切换)
-  const [masked, setMasked] = useStateTD(true);
+  const masked = shell.privacyMasked;
+  const setMasked = shell.setPrivacyMasked;
 
   // 若 tenant 不存在(数据变化/直链非法),让 app 层已经处理了回退,这里兜底
   if (loading) {

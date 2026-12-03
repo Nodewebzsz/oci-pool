@@ -67,12 +67,11 @@ struct TopNavDropdownOverlay: View {
                         maxHeight: max(220, geo.size.height - topBarHeight - 16),
                         onOpenAll: {
                             closeAll()
-                            navigation.select(.notify)
+                            header.openMessageCenterHistory()
                         },
                         onOpenMessage: { message in
                             closeAll()
-                            navigation.select(.notify)
-                            Task { await header.openMessageDetail(message) }
+                            header.openMessageCenterDetail(message)
                         }
                     )
                     .padding(.top, topBarHeight + 8)

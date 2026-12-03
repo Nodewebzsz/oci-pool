@@ -17,7 +17,8 @@ function TenantsPage({ density }) {
   const [page, setPage] = useStateT(initPage);
   const [perPage, setPerPage] = useStateT(initSize);
   const [cloudType, setCloudType] = useStateT(initCloudType);
-  const [masked, setMasked] = useStateT(true);
+  const masked = shell.privacyMasked;
+  const setMasked = shell.setPrivacyMasked;
   const [checking, setChecking] = useStateT(false);
   const [checkProgress, setCheckProgress] = useStateT(0);
   const [exportCode, setExportCode] = useStateT('');
@@ -118,7 +119,7 @@ function TenantsPage({ density }) {
     };
     const render = () => shell.openModal({
       title: tr('tenants.cost.editTitle'),
-      subtitle: getTenantName(row) || row._ui.name,
+      subtitle: masked ? window.maskName(getTenantName(row) || row._ui.name) : (getTenantName(row) || row._ui.name),
       icon: 'dollar-sign', iconColor: 'var(--orange)', size: 'sm',
       body: (
         <div style={{ padding: 6 }}>
@@ -213,15 +214,82 @@ function TenantsPage({ density }) {
 
   const runBatchCheck = async () => {
     setChecking(true);
-    setCheckProgress(0);
-    try {
-      const res = await fetch('/tenants/checkAccounts', { headers: { 'Accept':'application/json','X-Requested-With':'XMLHttpRequest' }, credentials: 'include' });
-      const j = await res.json();
+    setCheckProgress(5);
+    const fallbackFetch = async () => {
+      try {
+        const res = await fetch('/tenants/checkAccounts', { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'include' });
+        const j = await res.json();
+        setChecking(false);
+        setCheckProgress(100);
+        shell.showToast(tr('tenants.check.done').replace('{total}', j.totalAccounts).replace('{active}', j.activeAccounts).replace('{inactive}', j.inactiveAccounts), { kind: j.inactiveAccounts > 0 ? 'warn' : 'success' });
+        setTimeout(() => setCheckProgress(0), 600);
+        if (loadTenantsRef.current) loadTenantsRef.current();
+      } catch (e) {
+        setChecking(false);
+        setCheckProgress(0);
+        shell.showToast(tr('tenants.check.fail').replace('{err}', e.message || e), { kind: 'error' });
+      }
+    };
+
+    if (typeof EventSource === 'undefined') {
+      return fallbackFetch();
+    }
+
+    let settled = false;
+    let total = 0;
+    let processed = 0;
+    const es = new EventSource('/tenants/checkAccountsStream', { withCredentials: true });
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try { es.close(); } catch {}
+    };
+
+    es.addEventListener('start', (e) => {
+      try {
+        const obj = JSON.parse(e.data || '{}');
+        total = Number(obj.total || 0);
+      } catch {}
+      setCheckProgress(10);
+    });
+
+    es.addEventListener('progress', () => {
+      processed += 1;
+      if (total > 0) {
+        setCheckProgress(Math.min(95, Math.max(10, Math.round((processed / total) * 100))));
+      } else {
+        setCheckProgress(p => Math.min(90, p + 8));
+      }
+    });
+
+    es.addEventListener('complete', (e) => {
+      finish();
       setChecking(false);
       setCheckProgress(100);
-      shell.showToast(tr('tenants.check.done').replace('{total}', j.totalAccounts).replace('{active}', j.activeAccounts).replace('{inactive}', j.inactiveAccounts), { kind: j.inactiveAccounts > 0 ? 'warn' : 'success' });
+      let j = {};
+      try { j = JSON.parse(e.data || '{}'); } catch {}
+      const totalAcc = j.totalAccounts ?? total ?? processed;
+      const activeAcc = j.activeAccounts ?? 0;
+      const inactiveAcc = j.inactiveAccounts ?? 0;
+      shell.showToast(
+        tr('tenants.check.done').replace('{total}', totalAcc).replace('{active}', activeAcc).replace('{inactive}', inactiveAcc),
+        { kind: inactiveAcc > 0 ? 'warn' : 'success' }
+      );
       setTimeout(() => setCheckProgress(0), 600);
-    } catch (e) { setChecking(false); setCheckProgress(0); shell.showToast(tr('tenants.check.fail').replace('{err}', e.message || e), { kind: 'error' }); }
+      if (loadTenantsRef.current) loadTenantsRef.current();
+    });
+
+    es.addEventListener('error', (e) => {
+      if (settled) return;
+      finish();
+      if (processed === 0 && total === 0) {
+        fallbackFetch();
+      } else {
+        setChecking(false);
+        setCheckProgress(0);
+        shell.showToast(tr('tenants.check.fail').replace('{err}', (e && e.data) || 'SSE 连接中断'), { kind: 'error' });
+      }
+    });
   };
 
   const exportAll = async () => {
@@ -363,11 +431,11 @@ function TenantsPage({ density }) {
       );
     } },
     { key: 'name', label: tr('tenants.col.name'), width: 155,
-      tooltip: r => r._ui.name || '',
+      tooltip: r => masked ? window.maskName(r._ui.name) : (r._ui.name || ''),
       render: r => (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%' }}>
           <span
-            title={r._ui.name || ''}
+            title={masked ? window.maskName(r._ui.name) : (r._ui.name || '')}
             className="mono"
             style={{
               padding: '2px 6px', background: 'var(--bg-3)', borderRadius: 4,
@@ -504,7 +572,9 @@ function TenantsPage({ density }) {
         <button
           onClick={e => {
             e.stopPropagation();
-            if (window.__ocipNavigate) {
+            if (typeof window.openQuickBootModal === 'function') {
+              window.openQuickBootModal(shell, r, getTenantRegion(r));
+            } else if (window.__ocipNavigate) {
               window.__ocipNavigate('tenant-boot-create', { tenantDbId: getTenantDbId(r), region: getTenantRegion(r) });
             } else {
               window.ociRouter.go('tenant-boot-create', { tenantDbId: getTenantDbId(r), region: getTenantRegion(r) });
@@ -519,6 +589,7 @@ function TenantsPage({ density }) {
             display: 'inline-flex', alignItems: 'center', gap: 5,
             transition: 'filter 100ms',
           }}
+          title="极速开机（Always Free 预设，支持一键进入完整工作台）"
           onMouseEnter={e => e.currentTarget.style.filter = 'brightness(1.1)'}
           onMouseLeave={e => e.currentTarget.style.filter = 'brightness(1)'}
         >
@@ -680,7 +751,10 @@ function TenantsPage({ density }) {
 // The 14-item action grid — same look as before, now dispatches real actions.
 // 租户 14 项操作菜单 · 使用统一的 <RowActionMenu>(见 shell.jsx)
 function TenantActionMenu({ tenant, anchorEl, onClose, onAction }) {
+  const shell = useShell();
   const isManaged = Boolean(tenant?._ui?.isManaged || tenant?.permissionMode);
+  const rawName = getTenantName(tenant);
+  const menuTitle = shell.privacyMasked && window.maskName ? window.maskName(rawName) : rawName;
   const items = [
     { id: 'add-boot',         label: tr('tenants.menu.addBoot'), icon: 'plus'        },
     { id: 'tenant-detail',    label: tr('tenants.menu.detail'), icon: 'info'        },
@@ -701,8 +775,8 @@ function TenantActionMenu({ tenant, anchorEl, onClose, onAction }) {
   const header = (
     <>
       <StatusDot status={tenant._ui.status} size={5} pulse={tenant._ui.status === 'active'} />
-      <span style={{ color: 'var(--fg-0)', fontWeight: 600, fontSize: 12, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {getTenantName(tenant)}
+      <span style={{ color: 'var(--fg-0)', fontWeight: 600, fontSize: 12, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={menuTitle}>
+        {menuTitle}
       </span>
     </>
   );

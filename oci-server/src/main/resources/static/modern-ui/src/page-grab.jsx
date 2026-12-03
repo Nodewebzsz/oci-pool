@@ -39,8 +39,15 @@ function GrabPage({ density }) {
   const [page, setPage] = useStateG(Math.max(1, Number(routeQuery.page || 1)));
   const [perPage, setPerPage] = useStateG(Math.max(1, Number(routeQuery.size || 20)));
   const [menuFor, setMenuFor] = useStateG(null);
-  // 显示/隐藏脱敏 toggle — 打开后 tenantName 列从 z***c 展开为完整 tenancyName
-  const [unmask, setUnmask] = useStateG(false);
+  // 联动全局隐私脱敏开关（unmask = !shell.privacyMasked）
+  const unmask = !shell.privacyMasked;
+  const setUnmask = React.useCallback((next) => {
+    shell.setPrivacyMasked(prev => {
+      const curUnmask = !prev;
+      const nextUnmask = typeof next === 'function' ? Boolean(next(curUnmask)) : Boolean(next);
+      return !nextUnmask;
+    });
+  }, [shell]);
 
 
 
@@ -188,6 +195,21 @@ function GrabPage({ density }) {
   ];
 
   // Toolbar actions
+  const startAll = () => shell.openConfirm({
+    title: '批量启动抢机任务',
+    body: <div>确认启动全部已暂停/待命的抢机任务？</div>,
+    confirmLabel: '确认批量启动',
+    onConfirm: async () => {
+      try {
+        const result = await window.ociServices.boot.batchStart();
+        if (!result?.success) throw new Error(result?.message || '批量启动失败');
+        shell.showToast(result?.message || '已批量启动抢机任务', { kind: 'success' });
+        await loadTasks();
+      } catch (error) {
+        shell.showToast(`批量启动失败: ${error.message || error}`, { kind: 'error' });
+      }
+    },
+  });
   const stopAll = () => shell.openConfirm({
     title: tr('grab.confirm.stopAll.title'),
     body: <div>{tasks.filter(t => t.status === 'running').length}{tr('grab.confirm.stopAll.body')}</div>,
@@ -422,7 +444,10 @@ function GrabPage({ density }) {
   ];
 
   const fromTenant = tenantOptions.find(t => String(t.id) === String(tenantFilter));
-  const tenantDisplayName = fromTenant ? (getTenantName(fromTenant) || fromTenant.name || fromTenant.userName || '') : '';
+  const rawTenantDisplayName = fromTenant ? (getTenantName(fromTenant) || fromTenant.name || fromTenant.userName || '') : '';
+  const tenantDisplayName = !unmask && rawTenantDisplayName && window.maskName
+    ? window.maskName(rawTenantDisplayName)
+    : rawTenantDisplayName;
 
   return (
     <div style={{
@@ -445,7 +470,7 @@ function GrabPage({ density }) {
                 placeholder={tr('common.selectTenant')}
                 width={220}
                 searchable={tenantOptions.length > 5}
-                options={Array.from(new Map(tenantOptions.map(t => [t.id, { value: t.id, label: getTenantLabel(t, lang) }])).values())}
+                options={Array.from(new Map(tenantOptions.map(t => [t.id, { value: t.id, label: getTenantLabel(t, lang, !unmask) }])).values())}
               />
             ) : (
               <span style={{ fontSize: 12, color: 'var(--fg-3)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -477,6 +502,7 @@ function GrabPage({ density }) {
               }}
             />
             <Button variant="primary" size="md" icon="play-circle" onClick={() => addBoot(null)} style={{ color: '#ffffff' }}>{tr('grab.action.create')}</Button>
+            <Button variant="outline" size="md" icon="play" onClick={startAll}>批量启动</Button>
             <Button variant="orange" size="md" icon="pause-circle" onClick={stopAll} style={{ color: '#ffffff' }}>批量停止</Button>
             <Button variant="danger" size="md" icon="rotate-ccw" onClick={resetAll} style={{ color: '#ffffff' }}>{tr('grab.action.reset')}</Button>
           </>
@@ -651,11 +677,18 @@ function GrabTaskMenu({ task, anchorEl, onClose, onAction }) {
     { id: 'instances',  label: `${tr('grab.menu.instancesCount')} (${getGrabSucceeded(task) || 0})`, icon: 'server', color: 'var(--cyan)' },
     { id: 'one-shot',   label: tr('grab.menu.oneShot'), icon: 'zap',        color: 'var(--orange)' },
   ];
+  const shell = useShell();
+  const masked = shell?.privacyMasked ?? true;
+  const rawTaskTenantName = getTenantName(task) || '';
+  const displayTaskTenantName = masked ? window.maskName(rawTaskTenantName) : rawTaskTenantName;
   const header = (
     <>
       <StatusDot status={task.status} size={5} pulse={task.status === 'running'} />
-      <span style={{ color: 'var(--fg-0)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-        {getTenantName(task)}
+      <span
+        title={displayTaskTenantName}
+        style={{ color: 'var(--fg-0)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}
+      >
+        {displayTaskTenantName}
       </span>
     </>
   );

@@ -19,14 +19,14 @@ enum AppTheme {
     static var borderLight: Color { Color(hex: isClaude ? "e6dfd8" : "d9dfe3") }
     static var sidebarTextLight: Color { Color(hex: isClaude ? "3d3d3a" : "2d3439") }
 
-    /// 当前强调色（随 `AppearanceController.accent` 变化，对齐 Web `--accent`）。
-    static var sidebarActive: Color { AppearanceController.shared.accent.color }
+    /// 当前强调色（随 `AppearanceController.accent` 与深浅色变化，对齐 Web `--accent`）。
+    static var sidebarActive: Color { AppearanceController.shared.accent.resolvedColor(AppearanceController.shared.isDarkEffective) }
 
     static func topNavBg(_ dark: Bool) -> Color { dark ? topNavBgDark : topNavBgLight }
     static func sidebarBg(_ dark: Bool) -> Color { dark ? sidebarBgDark : sidebarBgLight }
     static func sidebarHover(_ dark: Bool) -> Color { dark ? sidebarHoverDark : sidebarHoverLight }
     static func sidebarText(_ dark: Bool) -> Color { dark ? sidebarTextDark : sidebarTextLight }
-    static func brand(_ dark: Bool) -> Color { AppearanceController.shared.accent.color }
+    static func brand(_ dark: Bool) -> Color { AppearanceController.shared.accent.resolvedColor(dark) }
     static func pageBg(_ dark: Bool) -> Color { dark ? pageBgDark : pageBgLight }
     static func border(_ dark: Bool) -> Color { dark ? borderDark : borderLight }
     static func navIcon(_ dark: Bool) -> Color {
@@ -128,7 +128,7 @@ enum AccentPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 主强调色 — Web `getAccentColor` = `oklch(0.72 0.16 hue)`（精确换算 sRGB）。
+    /// 强调色主色（深色/色块预览用，对齐 Web dark `oklch(0.72 0.16 hue)`）。
     var color: Color {
         switch self {
         case .coral: return Color(hex: "cc785c")
@@ -140,16 +140,29 @@ enum AccentPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Web `--accent-soft`：dark `oklch(0.30 0.10 hue)` / light `oklch(0.93 0.06 hue)`。
-    func accentSoft(_ dark: Bool) -> Color {
-        if AppTheme.isClaude { return AppTheme.mix(color, over: AppTheme.sidebarBg(dark), amount: dark ? 0.22 : 0.14) }
+    /// 深浅色自适应强调色（浅色对齐 Web `oklch(0.47 0.14 hue)`，确保白字与浅底对比度 ≥ 5:1）。
+    func resolvedColor(_ dark: Bool) -> Color {
+        if dark { return color }
         switch self {
-        case .coral: return AppTheme.mix(color, over: AppTheme.sidebarBg(dark), amount: dark ? 0.22 : 0.14)
-        case .green: return dark ? Color(hex: "003b15") : Color(hex: "c9f4d7")
-        case .cyan: return dark ? Color(hex: "003b41") : Color(hex: "b9f5f8")
-        case .violet: return dark ? Color(hex: "3a1c55") : Color(hex: "f1deff")
-        case .orange: return dark ? Color(hex: "511a00") : Color(hex: "ffdec2")
-        case .blue: return dark ? Color(hex: "00315a") : Color(hex: "c4eeff")
+        case .coral: return Color(hex: "cc785c")
+        case .green: return Color(hex: "007035")
+        case .cyan: return Color(hex: "007079")
+        case .violet: return Color(hex: "6e4199")
+        case .orange: return Color(hex: "933e00")
+        case .blue: return Color(hex: "0061a0")
+        }
+    }
+
+    /// Web `--accent-soft`：dark `oklch(0.30 0.10 hue)` / light `oklch(0.95 0.045 hue)`。
+    func accentSoft(_ dark: Bool) -> Color {
+        if AppTheme.isClaude { return AppTheme.mix(resolvedColor(dark), over: AppTheme.sidebarBg(dark), amount: dark ? 0.22 : 0.14) }
+        switch self {
+        case .coral: return AppTheme.mix(resolvedColor(dark), over: AppTheme.sidebarBg(dark), amount: dark ? 0.22 : 0.14)
+        case .green: return dark ? Color(hex: "003b15") : Color(hex: "d8f8e2")
+        case .cyan: return dark ? Color(hex: "003b41") : Color(hex: "ccf8fa")
+        case .violet: return dark ? Color(hex: "3a1c55") : Color(hex: "f5e8ff")
+        case .orange: return dark ? Color(hex: "511a00") : Color(hex: "ffe7d2")
+        case .blue: return dark ? Color(hex: "00315a") : Color(hex: "d4f3ff")
         }
     }
 

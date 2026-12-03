@@ -31,7 +31,7 @@ function TenantTrafficPage({ density, ctx, navigate }) {
   const [trendSeries, setTrendSeries] = useStateTF({ times: [], ingress: [], egress: [], total: [] });
   const [loading, setLoading] = useStateTF(false);
   const [queried, setQueried] = useStateTF(false);
-  const [masked, setMasked] = useStateTF(false); // 默认完整显示真实租户名
+  const masked = shell?.privacyMasked ?? true;
 
   const regionMenuRef = useRefTF(null);
 
@@ -189,11 +189,12 @@ function TenantTrafficPage({ density, ctx, navigate }) {
   // 租户副标题（纯净对齐：租户名 · 区域中文名，无多余灰色别名小方块）
   const tenantSubtitle = useMemoTF(() => {
     if (!tenant) return '';
-    const name = getTenantName(tenant) || '';
+    const rawName = getTenantName(tenant) || '';
+    const name = masked ? window.maskName(rawName) : rawName;
     const regCode = getTenantRegion(tenant) || '';
     const regCn = regionShortName(regCode) || regCode || '—';
     return `${name} · ${regCn}`;
-  }, [tenant]);
+  }, [tenant, masked]);
 
   return (
     <div style={{

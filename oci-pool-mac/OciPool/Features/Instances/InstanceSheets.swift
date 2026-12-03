@@ -15,6 +15,14 @@ struct InstanceSheetHost: View {
 
     var body: some View {
         switch sheet {
+        case .detail(let item):
+            InstanceDetailSheetView(item: item, model: model)
+                .environmentObject(appearance)
+                .environmentObject(session)
+        case .securityRules(let item):
+            InstanceSecurityRulesSheetView(item: item)
+                .environmentObject(appearance)
+                .environmentObject(session)
         case .updateName(let item):
             editTextSheet(
                 title: "修改实例名称",
@@ -487,4 +495,388 @@ struct InstanceSheetHost: View {
         }
     }
 
+}
+
+// MARK: - 实例详情 + IP 纯净度检测 + 引导卷性能估算
+
+private struct InstanceDetailSheetView: View {
+    let item: InstanceItem
+    @ObservedObject var model: InstancesViewModel
+    @EnvironmentObject private var appearance: AppearanceController
+    @Environment(\.presentationMode) private var presentationMode
+
+    private var dark: Bool { appearance.isDarkEffective }
+    private var primaryText: Color { AppSheetSurface.primaryText(dark) }
+    private var mutedText: Color { AppSheetSurface.mutedText(dark) }
+
+    private var cleanPublicIp: String {
+        let s = item.publicIps.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (s.isEmpty || s == "—" || s == "-") ? "" : s
+    }
+
+    var body: some View {
+        AppSheetChrome(
+            title: item.displayName.isEmpty ? "实例详情" : item.displayName,
+            subtitle: "\(item.regionName.isEmpty ? item.regionCode : item.regionName) · \(item.stateLabel)",
+            systemImage: "server.rack",
+            width: 600,
+            height: 620,
+            fixedSize: true,
+            onClose: { presentationMode.wrappedValue.dismiss() },
+            footer: { footerActions },
+            content: {
+                VStack(alignment: .leading, spacing: 14) {
+                    statusStrip
+                    specCard
+                    networkCard
+                    ipReputationCard
+                    ocidCard
+                }
+            }
+        )
+    }
+
+    private var footerActions: some View {
+        HStack(spacing: 8) {
+            if item.isRunning {
+                AppButton(title: "停止", systemImage: "stop.fill", kind: .secondary) {
+                    presentationMode.wrappedValue.dismiss()
+                    model.confirmStop(item)
+                }
+            } else if item.isStopped {
+                AppButton(title: "启动", systemImage: "play.fill", kind: .primary) {
+                    presentationMode.wrappedValue.dismiss()
+                    model.confirmStart(item)
+                }
+            }
+            AppButton(title: "安全规则", systemImage: "shield", kind: .secondary) {
+                model.openSecurityRules(item)
+            }
+            AppButton(title: "网络管理", systemImage: "network", kind: .secondary) {
+                presentationMode.wrappedValue.dismiss()
+                model.openVnic(item)
+            }
+            AppButton(title: "SSH", systemImage: "terminal", kind: .secondary) {
+                presentationMode.wrappedValue.dismiss()
+                model.openSSH(item)
+            }
+            Spacer(minLength: 0)
+            AppButton(title: "关闭", kind: .secondary) {
+                presentationMode.wrappedValue.dismiss()
+            }
+        }
+    }
+
+    private var statusStrip: some View {
+        HStack(spacing: 8) {
+            StatusBadge(
+                text: item.stateLabel,
+                tone: item.isRunning ? .success : (item.isStopped ? .neutral : .warning)
+            )
+            if !item.architecture.isEmpty {
+                StatusBadge(text: item.architecture, tone: item.architecture.uppercased() == "ARM" ? .info : .neutral)
+            }
+            if !item.shape.isEmpty {
+                Text(L(item.shape))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(mutedText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if !item.createDateText.isEmpty && item.createDateText != "—" {
+                Text(L("创建：\(item.createDateText)"))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(mutedText)
+            }
+        }
+    }
+
+    private var specCard: some View {
+        let perf = item.estimatedBootVolumePerf
+        let diskText = item.bootVolumeSizeInGBs > 0 ? "\(item.bootVolumeSizeInGBs) GB" : "—"
+        let vpuVal = item.vpusPerGB.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "10" : item.vpusPerGB
+        let perfText: String = {
+            guard let perf = perf else { return "\(vpuVal) VPU · —" }
+            let nf = NumberFormatter()
+            nf.numberStyle = .decimal
+            nf.locale = Locale(identifier: "en_US")
+            let iopsStr = nf.string(from: NSNumber(value: perf.iops)) ?? "\(perf.iops)"
+            let mbStr = nf.string(from: NSNumber(value: perf.throughput)) ?? "\(perf.throughput)"
+            return "\(perf.vpu) VPU · 理论估算 \(iopsStr) IOPS · \(mbStr) MB/s"
+        }()
+        let tenantText: String = {
+            guard !item.tenancyName.isEmpty else { return "—" }
+            return model.namesHidden ? item.maskedTenancyName : item.tenancyName
+        }()
+        return detailSection(title: "基础规格与引导卷") {
+            VStack(spacing: 8) {
+                kvRow("所属租户", tenantText,
+                      "所属区域", item.regionName.isEmpty ? (item.regionCode.isEmpty ? "—" : item.regionCode) : item.regionName)
+                kvRow("规格配置", item.cpuAndMem,
+                      "可用域 (AD)", item.availabilityDomain.isEmpty ? "—" : item.availabilityDomain)
+                kvRow("引导卷容量", diskText,
+                      "VPU / 理论性能估算", perfText)
+                if !item.remark.isEmpty && item.remark != "未设置" {
+                    kvSingleRow("备注", item.remark)
+                }
+            }
+        }
+    }
+
+    private var networkCard: some View {
+        return detailSection(title: "网络信息") {
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    kvBlock(label: "公网 IPv4", value: cleanPublicIp.isEmpty ? "—" : cleanPublicIp, mono: true, highlight: !cleanPublicIp.isEmpty)
+                    kvBlock(label: "内网 IP", value: item.privateIps.isEmpty ? "—" : item.privateIps, mono: true)
+                }
+                HStack(spacing: 12) {
+                    kvBlock(label: "IPv6", value: item.hasIpv6 ? item.ipv6Addresses : "未启用", mono: item.hasIpv6)
+                    kvBlock(label: "引导卷 ID", value: item.bootVolumeId.isEmpty ? "—" : item.bootVolumeId, mono: true)
+                }
+            }
+        }
+    }
+
+    private var ipReputationCard: some View {
+        detailSection(title: "IP 纯净度评估", trailing: {
+            if !cleanPublicIp.isEmpty {
+                AppButton(
+                    title: model.ipReputationLoading ? "检测中" : "重新检测",
+                    systemImage: "arrow.clockwise",
+                    kind: .secondary,
+                    isLoading: model.ipReputationLoading,
+                    enabled: !model.ipReputationLoading
+                ) {
+                    model.loadIpReputation(ip: cleanPublicIp, refresh: true)
+                }
+            }
+        }) {
+            if cleanPublicIp.isEmpty {
+                Text(L("当前实例暂无公网 IPv4，无法执行纯净度检测。"))
+                    .font(.system(size: 12))
+                    .foregroundColor(mutedText)
+            } else if model.ipReputationLoading && model.ipReputation == nil {
+                HStack(spacing: 8) {
+                    ProgressView().scaleEffect(0.75)
+                    Text(L("正在检测 \(cleanPublicIp) 纯净度与滥用风险…"))
+                        .font(.system(size: 12))
+                        .foregroundColor(mutedText)
+                }
+                .padding(.vertical, 6)
+            } else if let err = model.ipReputationError, !err.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(AppSheetSurface.accentRed(dark))
+                    Text(L(err))
+                        .font(.system(size: 12))
+                        .foregroundColor(AppSheetSurface.accentRed(dark))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if let rep = model.ipReputation {
+                ipReputationBody(rep)
+            } else {
+                Text(L("点击右上角「重新检测」获取实时 IP 纯净度评估。"))
+                    .font(.system(size: 12))
+                    .foregroundColor(mutedText)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ipReputationBody(_ rep: InstanceIpReputation) -> some View {
+        let scoreColor: Color = {
+            guard let s = rep.score else { return AppTheme.orange }
+            if s >= 80 { return AppTheme.success }
+            if s >= 50 { return AppTheme.orange }
+            return AppTheme.danger
+        }()
+        let nativeLabel: String = {
+            if let n = rep.isNative { return n ? "原生 IP" : "广播 IP" }
+            return "未知"
+        }()
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("纯净度评分"))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(mutedText)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(L(rep.score != nil ? "\(rep.score!)" : "—"))
+                            .font(.system(size: 22, weight: .bold, design: .monospaced))
+                            .foregroundColor(scoreColor)
+                        if rep.score != nil {
+                            Text(L("/ 100"))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(mutedText)
+                        }
+                    }
+                    Text(L(rep.level.isEmpty ? (rep.riskEvaluated ? "已评估" : "风险受限") : rep.level))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(scoreColor)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(scoreColor.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        if !rep.type.isEmpty {
+                            repPill(rep.type, color: AppTheme.info)
+                        }
+                        repPill(nativeLabel, color: rep.isNative == true ? AppTheme.success : AppTheme.orange)
+                        if !rep.country.isEmpty {
+                            repPill(rep.country, color: AppTheme.cyan)
+                        }
+                        if let abuse = rep.abuseScore {
+                            repPill("滥用 \(abuse)", color: abuse >= 50 ? AppTheme.danger : (abuse >= 20 ? AppTheme.orange : AppTheme.success))
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        if !rep.asn.isEmpty {
+                            Text(L(rep.asn))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(primaryText)
+                        }
+                        if !rep.org.isEmpty {
+                            Text(L(rep.org))
+                                .font(.system(size: 11))
+                                .foregroundColor(mutedText)
+                                .lineLimit(1)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        if !rep.provider.isEmpty {
+                            Text(L("来源：\(rep.provider)"))
+                                .font(.system(size: 10.5))
+                                .foregroundColor(mutedText)
+                        }
+                        Text(L(rep.cached ? "缓存命中" : "实时检测"))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(rep.cached ? mutedText : AppTheme.sidebarActive)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            if !rep.riskEvaluated, !rep.riskMessage.isEmpty {
+                Text(L(rep.riskMessage))
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func repPill(_ text: String, color: Color) -> some View {
+        Text(L(text))
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundColor(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.14)))
+    }
+
+    private var ocidCard: some View {
+        detailSection(title: "OCID") {
+            HStack(spacing: 8) {
+                Text(L(item.instanceId.isEmpty ? "—" : item.instanceId))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(mutedText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AppButton(title: "复制", systemImage: "doc.on.doc", kind: .secondary, enabled: !item.instanceId.isEmpty) {
+                    model.copyText(item.instanceId, label: "OCID")
+                }
+            }
+        }
+    }
+
+    private func detailSection<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        detailSection(title: title, trailing: { EmptyView() }, content: content)
+    }
+
+    private func detailSection<Trailing: View, Content: View>(
+        title: String,
+        @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L(title))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(primaryText)
+                Spacer(minLength: 8)
+                trailing()
+            }
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AppSheetSurface.panelBg(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppSheetSurface.border(dark), lineWidth: 1))
+    }
+
+    private func kvRow(_ k1: String, _ v1: String, _ k2: String, _ v2: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            kvBlock(label: k1, value: v1, mono: false)
+            kvBlock(label: k2, value: v2, mono: false)
+        }
+    }
+
+    private func kvSingleRow(_ label: String, _ value: String) -> some View {
+        kvBlock(label: label, value: value, mono: false)
+    }
+
+    private func kvBlock(label: String, value: String, mono: Bool, highlight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L(label))
+                .font(.system(size: 10.5))
+                .foregroundColor(mutedText)
+            Text(L(value))
+                .font(mono ? .system(size: 11.5, weight: .medium, design: .monospaced) : .system(size: 12, weight: .medium))
+                .foregroundColor(highlight ? AppTheme.cyan : primaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - 实例上下文安全规则入口（复用 TenantSheetHost.securityRules）
+
+private struct InstanceSecurityRulesSheetView: View {
+    let item: InstanceItem
+    @EnvironmentObject private var appearance: AppearanceController
+    @EnvironmentObject private var session: AppSession
+    @StateObject private var rulesModel = TenantsViewModel()
+
+    private var targetTenant: TenantItem {
+        var t = TenantItem()
+        t.id = item.tenantId > 0 ? item.tenantId : (Int64(item.tenantIdStr) ?? 0)
+        t.tenantId = item.tenantIdStr.isEmpty ? "\(t.id)" : item.tenantIdStr
+        t.tenancyName = item.tenancyName
+        t.userName = item.userName
+        t.region = item.regionCode.isEmpty ? item.regionName : item.regionCode
+        return t
+    }
+
+    var body: some View {
+        let t = targetTenant
+        return TenantSheetHost(sheet: .securityRules(t), model: rulesModel)
+            .environmentObject(appearance)
+            .environmentObject(session)
+            .onAppear {
+                rulesModel.rulesTab = "ingress"
+                rulesModel.ingressRules = []
+                rulesModel.egressRules = []
+                rulesModel.showAddRule = false
+                rulesModel.loadSecurityRules(t)
+            }
+    }
 }

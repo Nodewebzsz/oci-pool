@@ -13,12 +13,14 @@ import com.nodewebzsz.ociserver.pojo.request.BarkConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.DingTalkConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.GithubConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.IpCheckConfigRequest;
+import com.nodewebzsz.ociserver.pojo.request.IpReputationConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.PasswordUpdateRequest;
 import com.nodewebzsz.ociserver.pojo.request.TaskConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.TelegramConfigRequest;
 import com.nodewebzsz.ociserver.pojo.request.TurnstileConfigRequest;
 import com.nodewebzsz.ociserver.config.context.UserContext;
 import com.nodewebzsz.ociserver.config.telegram.TelegramBotConfig;
+import com.nodewebzsz.ociserver.service.IpReputationService;
 import com.nodewebzsz.ociserver.service.impl.system.SystemConfigService;
 import com.nodewebzsz.ociserver.third.dns.CloudflareService;
 import com.nodewebzsz.ociserver.utils.EdgeUtils;
@@ -63,6 +65,9 @@ public class SystemSettingsApiController  extends BaseController{
 
     @Resource
     private TelegramBotConfig telegramBotConfig;
+
+    @Resource
+    private IpReputationService ipReputationService;
 
     @PostMapping("/updatePassword")
     public ResponseEntity<?> updatePassword(@RequestBody PasswordUpdateRequest request, HttpServletRequest httpServletRequest) {
@@ -210,6 +215,7 @@ public class SystemSettingsApiController  extends BaseController{
         try {
             Map<String, Object> data = new HashMap<>();
             data.put("ipCheck", systemConfigService.getIpCheckConfig());
+            data.put("ipReputation", systemConfigService.getIpReputationConfig());
             data.put("telecom", systemConfigService.getVPSConfig("telecom"));
             data.put("unicom", systemConfigService.getVPSConfig("unicom"));
             data.put("mobile", systemConfigService.getVPSConfig("mobile"));
@@ -259,6 +265,33 @@ public class SystemSettingsApiController  extends BaseController{
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    /**
+     * 更新 IP 纯净度数据源与 API Key 配置，保存后自动清空评分内存缓存
+     */
+    @PostMapping("/updateIpReputationConfig")
+    public ResponseEntity<?> updateIpReputationConfig(@RequestBody IpReputationConfigRequest request) {
+        try {
+            systemConfigService.updateIpReputationConfig(request);
+            ipReputationService.clearCache();
+            Map<String, Object> body = new HashMap<>();
+            body.put("success", true);
+            body.put("message", "IP 纯净度数据源与 API Key 已保存并刷新缓存");
+            body.put("data", systemConfigService.getIpReputationConfig());
+            return ResponseEntity.ok(body);
+        } catch (IllegalArgumentException e) {
+            Map<String, Object> body = new HashMap<>();
+            body.put("success", false);
+            body.put("message", e.getMessage());
+            return ResponseEntity.badRequest().body(body);
+        } catch (Exception e) {
+            log.error("更新 IP 纯净度配置失败", e);
+            Map<String, Object> body = new HashMap<>();
+            body.put("success", false);
+            body.put("message", "保存配置失败：" + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
         }
     }
 

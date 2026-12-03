@@ -17,7 +17,7 @@ struct TenantUserManageView: View {
     var body: some View {
         PageScaffold(
             title: "用户管理",
-            subtitle: tenant.map { "\($0.displayName) · \($0.region.isEmpty ? "—" : $0.region)" },
+            subtitle: tenant.map { "\(model.namesHidden ? $0.maskedName : $0.displayName) · \($0.region.isEmpty ? "—" : $0.region)" },
             systemImage: "person.2",
             toolbar: { toolbar },
             content: {
@@ -997,23 +997,29 @@ struct TenantUserManageView: View {
                     guard let t = tenant else { return }
                     model.openUserApiKeys(for: t, user: user)
                 }
-                if user.canManage {
-                    AppButton(title: user.isDomainActive ? "冻结" : "激活", kind: .secondary) {
+                if user.canManage || user.currentPanelUser {
+                    let locked = !user.canManage && user.currentPanelUser
+                    AppButton(title: user.isDomainActive ? "冻结" : "激活", kind: .secondary, enabled: !locked) {
                         guard let t = tenant else { return }
                         model.toggleUserState(for: t, user: user)
                     }
+                    .help(L(locked ? "当前面板 API 凭据用户，已防自锁保护（禁止冻结）" : (user.isDomainActive ? "冻结用户" : "激活用户")))
                 }
-                if user.canResetPassword {
-                    AppButton(title: "重置", kind: .secondary) {
+                if user.canResetPassword || user.currentPanelUser {
+                    let locked = !user.canResetPassword && user.currentPanelUser
+                    AppButton(title: "重置", kind: .secondary, enabled: !locked) {
                         guard let t = tenant else { return }
                         model.resetUserPassword(for: t, user: user)
                     }
+                    .help(L(locked ? "当前面板 API 凭据用户，禁止重置密码" : "重置控制台密码"))
                 }
-                if user.canDelete {
-                    AppButton(title: "删除", kind: .danger) {
+                if user.canDelete || user.currentPanelUser {
+                    let locked = !user.canDelete && user.currentPanelUser
+                    AppButton(title: "删除", kind: .danger, enabled: !locked) {
                         guard let t = tenant else { return }
                         model.deleteUser(for: t, user: user)
                     }
+                    .help(L(locked ? "当前面板 API 凭据用户，已防自锁保护（禁止删除）" : "删除用户"))
                 }
             }
             .frame(width: wAction, alignment: .center)

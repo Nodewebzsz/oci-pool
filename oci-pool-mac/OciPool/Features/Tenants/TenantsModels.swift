@@ -289,11 +289,12 @@ struct TenantOracleUser: Decodable, Identifiable, Equatable {
     var canManage: Bool = false
     var canResetPassword: Bool = true
     var canDelete: Bool = true
+    var currentPanelUser: Bool = false
 
     enum CodingKeys: String, CodingKey {
         case id, username, lifecycleState, userId, email, domain
         case lastSuccessfulLoginTime, timeCreated
-        case active, canManage, canResetPassword, canDelete
+        case active, canManage, canResetPassword, canDelete, currentPanelUser
     }
 
     init(from decoder: Decoder) throws {
@@ -310,6 +311,7 @@ struct TenantOracleUser: Decodable, Identifiable, Equatable {
         canManage = (try? c.decode(Bool.self, forKey: .canManage)) ?? false
         canResetPassword = (try? c.decode(Bool.self, forKey: .canResetPassword)) ?? true
         canDelete = (try? c.decode(Bool.self, forKey: .canDelete)) ?? true
+        currentPanelUser = (try? c.decode(Bool.self, forKey: .currentPanelUser)) ?? false
     }
 
     var isDomainActive: Bool {
@@ -685,6 +687,18 @@ struct TenantRegionOption: Decodable, Identifiable, Equatable {
         return s
     }
 
+    var maskedTenantPrimaryName: String {
+        AppSession.maskText(tenantPrimaryName.isEmpty ? id : tenantPrimaryName)
+    }
+
+    /// 隐私脱敏模式下的下拉标签：租户名脱敏 · 保留区域中文名
+    var maskedLabel: String {
+        var s = maskedTenantPrimaryName
+        let rn = regionNameText
+        if !rn.isEmpty { s += " · \(rn)" }
+        return s
+    }
+
     /// 转为列表行模型，不足字段从父租户继承（对齐 Web regionList 行数据）
     func toTenantItem(fallback parent: TenantItem) -> TenantItem {
         var t = TenantItem()
@@ -907,6 +921,54 @@ struct TenantAccountCheckResult: Decodable, Equatable {
 }
 
 /// One row from `/tenants/quota` items[]（对齐 Web `renderQuotaContent`）。
+struct TenantQuotaMetricSummary: Equatable {
+    var found: Bool = false
+    var limitName: String = ""
+    var used: Double = 0
+    var available: Double = 0
+    var total: Double = 0
+    var freeBaseline: Double = 0
+
+    static func parse(_ raw: Any?, defaultBaseline: Double) -> TenantQuotaMetricSummary {
+        var m = TenantQuotaMetricSummary(freeBaseline: defaultBaseline)
+        guard let obj = raw as? [String: Any] else { return m }
+        m.found = (obj["found"] as? Bool) ?? false
+        m.limitName = (obj["limitName"] as? String) ?? ""
+        m.used = Self.num(obj["used"])
+        m.available = Self.num(obj["available"])
+        m.total = Self.num(obj["total"])
+        let fb = Self.num(obj["freeBaseline"])
+        if fb > 0 { m.freeBaseline = fb }
+        return m
+    }
+
+    private static func num(_ any: Any?) -> Double {
+        if let n = any as? NSNumber { return n.doubleValue }
+        if let s = any as? String, let v = Double(s) { return v }
+        return 0
+    }
+}
+
+struct TenantAlwaysFreeSummary: Equatable {
+    var status: String = ""
+    var region: String = ""
+    var error: String = ""
+    var armCore = TenantQuotaMetricSummary(freeBaseline: 4)
+    var armMemory = TenantQuotaMetricSummary(freeBaseline: 24)
+    var blockStorage = TenantQuotaMetricSummary(freeBaseline: 200)
+
+    static func parse(_ dict: [String: Any]) -> TenantAlwaysFreeSummary {
+        var s = TenantAlwaysFreeSummary()
+        s.status = (dict["status"] as? String) ?? ""
+        s.region = (dict["region"] as? String) ?? ""
+        s.error = (dict["error"] as? String) ?? ""
+        s.armCore = TenantQuotaMetricSummary.parse(dict["armCore"], defaultBaseline: 4)
+        s.armMemory = TenantQuotaMetricSummary.parse(dict["armMemory"], defaultBaseline: 24)
+        s.blockStorage = TenantQuotaMetricSummary.parse(dict["blockStorage"], defaultBaseline: 200)
+        return s
+    }
+}
+
 struct TenantQuotaItem: Identifiable, Equatable {
     var id: String { "\(name)-\(scope)-\(available)-\(used)-\(limit)" }
     var name: String
@@ -1244,6 +1306,8 @@ enum TenantSheet: Identifiable, Equatable {
     case syncProgress(tenantId: Int64, name: String)
     /// 原生二级弹层
     case bootCreate(TenantItem)
+    /// 极速开机预设弹窗（ARM 4C24G / AMD Micro）
+    case quickBoot(TenantItem)
     case regionSub(TenantItem)
     case trafficQuery(TenantItem)
     case aiChat(TenantItem)
@@ -1273,6 +1337,7 @@ enum TenantSheet: Identifiable, Equatable {
         case .updateProgress(let id, _): return "update-\(id)"
         case .syncProgress(let id, _): return "sync-\(id)"
         case .bootCreate(let t): return "boot-create-\(t.id)"
+        case .quickBoot(let t): return "quick-boot-\(t.id)"
         case .regionSub(let t): return "region-sub-\(t.id)"
         case .trafficQuery(let t): return "traffic-query-\(t.id)"
         case .aiChat(let t): return "ai-chat-\(t.id)"

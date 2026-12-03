@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html class="" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>代理池与区域健康测速 - OCI-Pool (claude-light)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #f5f0e8;
+    color: #141413;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#f5f0e8;color:#141413;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#f5f0e8eb;border-bottom:1px solid #e6dfd8;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#141413;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#cc785c;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block "><rect x="1" y="1" width="62" height="62" rx="17" fill="#26231f" stroke="rgba(250,249,245,0.16)" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#faf9f5"/><path d="m32 30 11 6-11 6-11-6Z" fill="#cc785c"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#cc785c"/></g></svg>
+      <h1 class="text-[15.5px] font-bold" style="color:#141413;">代理池与区域测速</h1>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold flex items-center gap-1" style="background:#f3e7df;color:#cc785c;border:1px solid #dfb9a9;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      <span>全测</span>
+    </span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-6 space-y-4">
+  <!-- 3-Way Switch: Proxy Pool / Regions / Link Test -->
+  <div class="p-1 rounded-xl grid grid-cols-3 gap-1" style="background:#efe9de;border:1px solid #e6dfd8;">
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-semibold" style="background:#faf9f5;color:#cc785c;border:1px solid #dfb9a9;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/></svg>
+      <span>代理池 (5/6)</span>
+    </div>
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium" style="color:#6c6a64;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+      <span>区域 (45)</span>
+    </div>
+    <div class="py-2 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium" style="color:#6c6a64;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg>
+      <span>链路测试</span>
+    </div>
+  </div>
+
+  <!-- Client Exit IP & Direct Link Test Card (nav.link · /api/getCurrentIp) -->
+  <div class="rounded-2xl p-3 flex items-center justify-between gap-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:#e1f0ec;color:#3f9b8a;"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg></div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[12.5px] font-bold" style="color:#141413;">本机出口链路</span>
+          <span class="font-mono text-[11px] font-semibold" style="color:#3f9b8a;">114.242.***.88</span>
+        </div>
+        <div class="text-[11px] truncate mt-0.5" style="color:#6c6a64;">🇨🇳 北京 · 中国联通 · 直测最优 ap-tokyo-1 (34ms)</div>
+      </div>
+    </div>
+    <span class="px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0" style="background:#efe9de;color:#3d3d3a;">直测</span>
+  </div>
+
+  <!-- Proxy Pool KPI Summary -->
+  <div class="grid grid-cols-3 gap-2">
+    <div class="rounded-2xl p-3" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="text-[11px]" style="color:#6b635b;">可用节点</div>
+      <div class="text-[19px] font-mono font-bold mt-0.5" style="color:#4f9a63;">5 <span class="text-[12px] font-normal" style="color:#6b635b;">/ 6</span></div>
+      <div class="text-[10px]" style="color:#6b635b;">1 个异常降级</div>
+    </div>
+    <div class="rounded-2xl p-3" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="text-[11px]" style="color:#6b635b;">绑定租户</div>
+      <div class="text-[19px] font-mono font-bold mt-0.5" style="color:#141413;">10 <span class="text-[12px] font-normal" style="color:#6b635b;">个</span></div>
+      <div class="text-[10px]" style="color:#3f9b8a;">防封隔离中</div>
+    </div>
+    <div class="rounded-2xl p-3" style="background:#faf9f5;border:1px solid #e6dfd8;">
+      <div class="text-[11px]" style="color:#6b635b;">平均出口延迟</div>
+      <div class="text-[19px] font-mono font-bold mt-0.5" style="color:#3f9b8a;">45<span class="text-[11px]">ms</span></div>
+      <div class="text-[10px]" style="color:#6b635b;">P95 62ms</div>
+    </div>
+  </div>
+
+  <!-- Proxy Pool Nodes List (aligned to page-proxy.jsx) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <span class="text-[12px] font-semibold" style="color:#6b635b;">代理出口节点</span>
+      <span class="text-[11.5px] font-semibold flex items-center gap-1" style="color:#cc785c;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> 添加代理</span>
+    </div>
+    <div class="space-y-2.5">
+
+      <div class="rounded-2xl p-3.5 space-y-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:#4f9a63;"></span>
+            <span class="text-[13.5px] font-semibold truncate" style="color:#141413;">hk-res-01 · 香港住宅</span>
+          </div>
+          <span class="px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold shrink-0" style="background:#e5f3e9;color:#4f9a63;">38ms</span>
+        </div>
+        <div class="flex items-center justify-between text-[11.5px] font-mono" style="color:#6b635b;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#f0e9df;color:#3f3a36;">SOCKS5</span>
+            <span>103.84.***.12:1080</span>
+          </div>
+          <span>4 租户</span>
+        </div>
+        <div class="flex items-center justify-between pt-2" style="border-top:1px solid #e6dfd8;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-medium" style="background:#e2f1ee;color:#3f9b8a;">强制代理</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11.5px]">
+            <span class="px-2.5 py-1 rounded-lg font-medium flex items-center gap-1" style="background:#f0e9df;color:#3f3a36;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg> 测活</span>
+            <span class="px-2.5 py-1 rounded-lg font-medium" style="background:#f0e9df;color:#3f3a36;">编辑</span>
+          </div>
+        </div>
+      </div>
+      <div class="rounded-2xl p-3.5 space-y-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:#4f9a63;"></span>
+            <span class="text-[13.5px] font-semibold truncate" style="color:#141413;">sg-res-02 · 新加坡出口</span>
+          </div>
+          <span class="px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold shrink-0" style="background:#e5f3e9;color:#4f9a63;">44ms</span>
+        </div>
+        <div class="flex items-center justify-between text-[11.5px] font-mono" style="color:#6b635b;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#f0e9df;color:#3f3a36;">HTTP</span>
+            <span>45.142.***.88:8080</span>
+          </div>
+          <span>3 租户</span>
+        </div>
+        <div class="flex items-center justify-between pt-2" style="border-top:1px solid #e6dfd8;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-medium" style="background:#e2f1ee;color:#3f9b8a;">强制代理</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11.5px]">
+            <span class="px-2.5 py-1 rounded-lg font-medium flex items-center gap-1" style="background:#f0e9df;color:#3f3a36;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg> 测活</span>
+            <span class="px-2.5 py-1 rounded-lg font-medium" style="background:#f0e9df;color:#3f3a36;">编辑</span>
+          </div>
+        </div>
+      </div>
+      <div class="rounded-2xl p-3.5 space-y-2.5" style="background:#faf9f5;border:1px solid #e6dfd8;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:#4f9a63;"></span>
+            <span class="text-[13.5px] font-semibold truncate" style="color:#141413;">jp-isp-03 · 东京原生</span>
+          </div>
+          <span class="px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold shrink-0" style="background:#e5f3e9;color:#4f9a63;">52ms</span>
+        </div>
+        <div class="flex items-center justify-between text-[11.5px] font-mono" style="color:#6b635b;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#f0e9df;color:#3f3a36;">SOCKS5</span>
+            <span>154.21.***.64:1080</span>
+          </div>
+          <span>2 租户</span>
+        </div>
+        <div class="flex items-center justify-between pt-2" style="border-top:1px solid #e6dfd8;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-medium" style="background:#f0e9df;color:#6b635b;">按需回退</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11.5px]">
+            <span class="px-2.5 py-1 rounded-lg font-medium flex items-center gap-1" style="background:#f0e9df;color:#3f3a36;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg> 测活</span>
+            <span class="px-2.5 py-1 rounded-lg font-medium" style="background:#f0e9df;color:#3f3a36;">编辑</span>
+          </div>
+        </div>
+      </div>
+      <div class="rounded-2xl p-3.5 space-y-2.5" style="background:#faf9f5;border:1px solid #c6454555;">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:#c64545;"></span>
+            <span class="text-[13.5px] font-semibold truncate" style="color:#141413;">us-west-04 · 圣何塞备用</span>
+          </div>
+          <span class="px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold shrink-0" style="background:#f9e6e6;color:#c64545;">超时</span>
+        </div>
+        <div class="flex items-center justify-between text-[11.5px] font-mono" style="color:#6b635b;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#f0e9df;color:#3f3a36;">HTTP</span>
+            <span>198.51.***.29:3128</span>
+          </div>
+          <span>1 租户</span>
+        </div>
+        <div class="flex items-center justify-between pt-2" style="border-top:1px solid #e6dfd8;">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-medium" style="background:#f0e9df;color:#6b635b;">按需回退</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11.5px]">
+            <span class="px-2.5 py-1 rounded-lg font-medium flex items-center gap-1" style="background:#f0e9df;color:#3f3a36;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg> 测活</span>
+            <span class="px-2.5 py-1 rounded-lg font-medium" style="background:#f0e9df;color:#3f3a36;">编辑</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Regions Health & Open Today Matrix (aligned to page-regions.jsx) -->
+  <section class="space-y-2">
+    <div class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-1.5">
+        <span style="color:#cc785c;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg></span>
+        <span class="text-[12px] font-semibold" style="color:#6b635b;">热门区域健康与放货热度</span>
+      </div>
+      <span class="text-[11px] font-mono" style="color:#4f9a63;">今日放货 3 区</span>
+    </div>
+    <div class="rounded-2xl divide-y overflow-hidden" style="background:#faf9f5;border:1px solid #e6dfd8;--tw-divide-opacity:1;border-color:#e6dfd8;">
+
+      <div class="px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-color:#e6dfd8;">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[17px]">🇯🇵</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-semibold" style="color:#141413;">东京</span>
+              <span class="text-[11px] font-mono" style="color:#6b635b;">ap-tokyo-1</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[10px]" style="color:#968d83;">亚太</span>
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-semibold" style="background:#e5f3e9;color:#4f9a63;">今日有放货</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-14 h-1.5 rounded-full overflow-hidden" style="background:#f0e9df;">
+            <div class="h-full rounded-full" style="width:92%;background:#4f9a63;"></div>
+          </div>
+          <span class="w-12 text-right font-mono text-[12px] font-semibold" style="color:#4f9a63;">34ms</span>
+        </div>
+      </div>
+      <div class="px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-color:#e6dfd8;">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[17px]">🇸🇬</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-semibold" style="color:#141413;">新加坡</span>
+              <span class="text-[11px] font-mono" style="color:#6b635b;">ap-singapore-1</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[10px]" style="color:#968d83;">亚太</span>
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-semibold" style="background:#e5f3e9;color:#4f9a63;">今日有放货</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-14 h-1.5 rounded-full overflow-hidden" style="background:#f0e9df;">
+            <div class="h-full rounded-full" style="width:86%;background:#4f9a63;"></div>
+          </div>
+          <span class="w-12 text-right font-mono text-[12px] font-semibold" style="color:#4f9a63;">42ms</span>
+        </div>
+      </div>
+      <div class="px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-color:#e6dfd8;">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[17px]">🇰🇷</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-semibold" style="color:#141413;">首尔</span>
+              <span class="text-[11px] font-mono" style="color:#6b635b;">ap-seoul-1</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[10px]" style="color:#968d83;">亚太</span>
+
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-14 h-1.5 rounded-full overflow-hidden" style="background:#f0e9df;">
+            <div class="h-full rounded-full" style="width:78%;background:#3f9b8a;"></div>
+          </div>
+          <span class="w-12 text-right font-mono text-[12px] font-semibold" style="color:#3f9b8a;">51ms</span>
+        </div>
+      </div>
+      <div class="px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-color:#e6dfd8;">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[17px]">🇺🇸</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-semibold" style="color:#141413;">圣何塞</span>
+              <span class="text-[11px] font-mono" style="color:#6b635b;">us-sanjose-1</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[10px]" style="color:#968d83;">北美</span>
+
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-14 h-1.5 rounded-full overflow-hidden" style="background:#f0e9df;">
+            <div class="h-full rounded-full" style="width:58%;background:#c98a3b;"></div>
+          </div>
+          <span class="w-12 text-right font-mono text-[12px] font-semibold" style="color:#c98a3b;">118ms</span>
+        </div>
+      </div>
+      <div class="px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-color:#e6dfd8;">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[17px]">🇩🇪</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-semibold" style="color:#141413;">法兰克福</span>
+              <span class="text-[11px] font-mono" style="color:#6b635b;">eu-frankfurt-1</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[10px]" style="color:#968d83;">欧洲</span>
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-semibold" style="background:#e5f3e9;color:#4f9a63;">今日有放货</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-14 h-1.5 rounded-full overflow-hidden" style="background:#f0e9df;">
+            <div class="h-full rounded-full" style="width:44%;background:#c98a3b;"></div>
+          </div>
+          <span class="w-12 text-right font-mono text-[12px] font-semibold" style="color:#c98a3b;">168ms</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#d5cdc3;"></div></div>
+</main>
+
+</body>
+</html>

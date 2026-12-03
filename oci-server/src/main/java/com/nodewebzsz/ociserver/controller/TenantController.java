@@ -1694,4 +1694,28 @@ public class TenantController extends BaseController{
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(err);
         }
     }
+
+    /**
+     * 独立获取租户 Always Free 核心汇总（ARM A1 核数/内存 + 块存储总量），不随配额明细分页改变。
+     */
+    @GetMapping("/quota/always-free-summary")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> getTenantAlwaysFreeSummary(@RequestParam Long tenantId) {
+        try {
+            Tenant tenant = tenantService.getById(tenantId);
+            if (tenant == null) {
+                Map<String, Object> err = new HashMap<>();
+                err.put("status", "error");
+                err.put("error", "租户不存在");
+                return ResponseEntity.badRequest().body(err);
+            }
+            return ResponseEntity.ok(OciLimitsUtils.getAlwaysFreeSummary(tenant));
+        } catch (Exception e) {
+            log.error("获取 Always Free 配额汇总失败, tenantId: {}", tenantId, e);
+            Map<String, Object> err = new HashMap<>();
+            err.put("status", "error");
+            err.put("error", "获取汇总失败: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(err);
+        }
+    }
 }

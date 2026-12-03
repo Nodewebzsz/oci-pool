@@ -2,15 +2,20 @@ package com.nodewebzsz.ociserver.service;
 
 import com.nodewebzsz.dao.entity.RegisterDetail;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.dao.repository.TenantRepository;
 import com.nodewebzsz.ociserver.pojo.response.TenantPortraitVO;
 import com.nodewebzsz.ociserver.service.impl.TenantServiceImpl;
 import com.oracle.bmc.ospgateway.model.Subscription;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Query;
 
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TenantPortraitServiceTest {
 
@@ -159,5 +164,15 @@ class TenantPortraitServiceTest {
         assertEquals(0L, vo.getUpgradedCount());
         assertEquals(0L, vo.getFreeCount());
         assertEquals(1L, vo.getUnknownPlanCount());
+    }
+
+    @Test
+    void dashboardApiCountQueryExcludesMultiRegionChildRows() throws Exception {
+        Method method = TenantRepository.class.getMethod("queryDistinctByTenantId");
+        Query query = method.getAnnotation(Query.class);
+        assertNotNull(query);
+        String jpql = query.value().toLowerCase();
+        assertTrue(jpql.contains("parenid is null or b.parenid = 0"));
+        assertTrue(jpql.contains("ishomeregion is null or b.ishomeregion = true"));
     }
 }

@@ -196,6 +196,17 @@ struct InstancesService {
         return r.message
     }
 
+    /// IP 纯净度检测（`GET /api/oci/ip-reputation`）
+    func inspectIpReputation(ip: String, refresh: Bool = false) async throws -> InstanceIpReputation {
+        let q: [String: String] = [
+            "ip": ip,
+            "refresh": refresh ? "true" : "false"
+        ]
+        let url = try client.makeURL(baseURL, path: "/api/oci/ip-reputation", query: q)
+        let raw = try await client.getJSON(url)
+        return try InstanceJSON.parseIpReputation(raw)
+    }
+
     /// 系统重装 SSE（Web EventSource `/oci/instance/quickDD`）
     func streamQuickDD(
         instanceId: String,

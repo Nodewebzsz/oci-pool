@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<meta content="mobile_tab" name="shell-type"/>
+<title>OCI-Pool 租户管理</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-tertiary-container": "#04150c",
+            "on-primary": "#04150c",
+            "surface-container": "#161e24",
+            "on-primary-container": "#f0f6fc",
+            "tertiary-fixed": "#291c0e",
+            "primary": "#35c177",
+            "surface-dim": "#040709",
+            "secondary-fixed": "#0f291e",
+            "primary-fixed": "#10281d",
+            "on-secondary-fixed": "#4ae390",
+            "surface-container-low": "#11171c",
+            "secondary": "#2dd4bf",
+            "on-tertiary-fixed": "#f2a866",
+            "on-primary-fixed": "#56e398",
+            "on-secondary-container": "#4ae390",
+            "surface-tint": "#35c177",
+            "surface-bright": "#0d1216",
+            "surface": "#060a0d",
+            "primary-container": "#238636",
+            "primary-fixed-dim": "#56e398",
+            "surface-variant": "#1b242c",
+            "on-tertiary": "#04150c",
+            "on-error-container": "#ff8a8a",
+            "on-surface-variant": "#8b949e",
+            "on-primary-fixed-variant": "#56e398",
+            "on-background": "#f0f6fc",
+            "on-surface": "#f0f6fc",
+            "tertiary-fixed-dim": "#f2a866",
+            "tertiary": "#f0a34b",
+            "outline-variant": "#23303b",
+            "inverse-on-surface": "#0d1216",
+            "surface-container-highest": "#1f2a33",
+            "on-secondary": "#04150c",
+            "tertiary-container": "#b5691d",
+            "background": "#060a0d",
+            "error": "#f26d6d",
+            "inverse-surface": "#e6edf3",
+            "on-secondary-fixed-variant": "#4ae390",
+            "inverse-primary": "#35c177",
+            "surface-container-high": "#1b242c",
+            "on-tertiary-fixed-variant": "#f2a866",
+            "error-container": "#2c1416",
+            "secondary-fixed-dim": "#193c2d",
+            "on-error": "#0d1216",
+            "secondary-container": "#0f291e",
+            "outline": "#6e7681",
+            "surface-container-lowest": "#0d1216"
+          },
+          fontFamily: {
+            body: ["Inter", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    /* Strictly target iPhone 13 Pro Max (428 x 926 pt) viewport ergonomics */
+    body {
+      width: 100vw;
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      background-color: #161e24;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .pt-safe-notch {
+      padding-top: 47px;
+    }
+    .pb-safe-home {
+      padding-bottom: 34px;
+    }
+  </style>
+<style id="iphone13pm-enforce">html,body{width:428px!important;max-width:428px!important;margin-left:auto!important;margin-right:auto!important;overflow-x:hidden!important;}svg.lucide-icon{display:inline-block;vertical-align:middle;}</style>
+</head>
+<body class="bg-[#161e24] text-on-surface antialiased flex justify-center selection:bg-primary-fixed">
+<!-- iPhone 13 Pro Max Frame Simulation Container (428px max width) -->
+<div class="relative w-full max-w-[428px] min-h-screen bg-surface flex flex-col shadow-2xl border-x border-surface-container-high/60 overflow-hidden">
+<!-- Classic iOS Notch Status Bar (47pt height, clean transparent bar consistent with all other screens) -->
+<header class="fixed top-0 w-full max-w-[428px] z-50 bg-surface/95 backdrop-blur-md pt-safe-notch border-b border-surface-container-high/80">
+<div class="absolute top-0 left-0 right-0 h-[47px] flex items-center justify-between px-7 pt-1 pointer-events-none select-none">
+<span class="text-[14px] font-semibold tracking-tight text-on-surface">9:41</span>
+<div class="flex items-center gap-1.5 text-on-surface">
+<svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+<svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+<svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+</div>
+</div>
+<!-- Top Toolbar (Clean single-row iOS layout, zero wrapping) -->
+<div class="h-[52px] px-4 flex items-center justify-between gap-2">
+<div class="flex items-center gap-2 min-w-0">
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#0d1216" stroke="rgba(53,193,119,0.32)" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#e6edf3"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+<h1 class="text-[19px] leading-none font-bold text-on-surface tracking-tight whitespace-nowrap">租户管理</h1>
+<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-surface-container border border-outline-variant/60 text-on-surface-variant whitespace-nowrap">14</span>
+</div>
+<!-- Trailing action buttons (strictly single-line, zero cramped wrapping) -->
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="w-8 h-8 rounded-xl bg-surface-container border border-outline-variant/40 text-on-surface hover:bg-surface-container-high active:scale-95 transition flex items-center justify-center" id="maskToggleBtn" onclick="toggleMasking()" title="切换脱敏">
+<svg id="maskIcon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-primary" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
+</button>
+<button class="w-8 h-8 rounded-xl bg-surface-container border border-outline-variant/40 text-on-surface flex items-center justify-center active:rotate-180 transition-transform duration-300" title="批量 API 探活">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+</button>
+<button class="h-8 px-2.5 rounded-xl bg-primary text-on-primary flex items-center gap-1 text-[12px] font-semibold shadow-sm active:scale-95 transition whitespace-nowrap" title="导入 API 凭据">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+<span>API 导入</span>
+</button>
+<button class="w-8 h-8 rounded-xl bg-surface-container border border-outline-variant/40 text-on-surface flex items-center justify-center active:scale-95 transition" title="导入/导出配置 JSON">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Scrollable Content (pt-[112px] ensures zero header clipping above status banner) -->
+<main class="flex-1 w-full pt-[112px] pb-[88px] px-4 space-y-3.5">
+<!-- Live Fleet Global Health Banner -->
+<div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-surface-container border border-surface-container-high shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+<div class="flex items-center gap-2 min-w-0">
+<span class="relative flex h-2 w-2">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
+</span>
+<p class="text-[11px] text-on-surface truncate">
+<span class="font-semibold text-secondary">14 个租户就绪</span> · 跨区 API 正常 · 探活率 <span class="font-bold">100%</span>
+</p>
+</div>
+<span class="text-[10px] font-medium font-mono text-secondary px-1.5 py-0.5 rounded bg-secondary/10 shrink-0">
+          32ms P95
+        </span>
+</div>
+<!-- Search & Segment Filter Bar -->
+<div class="space-y-2">
+<div class="relative flex items-center">
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 absolute left-3 text-outline pointer-events-none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+<input class="w-full h-10 pl-9 pr-9 rounded-xl bg-surface-container-lowest border border-surface-container-highest/80 text-xs text-on-surface placeholder:text-outline/80 shadow-[0_1px_2px_rgba(0,0,0,0.35)] focus:outline-none focus:ring-1 focus:ring-primary/60 transition" placeholder="搜索租户别名 / 邮箱 / 区域 / OCID..." type="text"/>
+<button class="absolute right-2.5 w-6 h-6 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface" type="button">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+</button>
+</div>
+<!-- Filter Chips Row matching TenantsView.swift -->
+<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+<button class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary shadow-sm">
+            全部 (14)
+          </button>
+<button class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-container text-on-surface flex items-center gap-1.5 border border-surface-container-high/60 active:scale-95 transition">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span>健康 (12)</span>
+</button>
+<button class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-container text-on-surface flex items-center gap-1.5 border border-surface-container-high/60 active:scale-95 transition">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
+<span>异常/受限 (2)</span>
+</button>
+<button class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-container text-on-surface flex items-center gap-1.5 border border-surface-container-high/60 active:scale-95 transition">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-primary" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+<span>已告警</span>
+</button>
+</div>
+</div>
+<!-- Unified Flat Peer Tenant Cards (Scheme A) -->
+<div class="space-y-3">
+
+<article class="rounded-2xl bg-surface-container-lowest border border-surface-container-high shadow-[0_1px_4px_rgba(0,0,0,0.32)] p-3.5 space-y-2.5">
+  <div class="flex items-start gap-2.5">
+    <div class="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-lg shrink-0">🇯🇵</div>
+    <div class="flex-1 min-w-0 space-y-0.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-[15px] font-bold text-on-surface tracking-tight truncate">主账号-东京01</h2>
+          <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary/12 text-primary whitespace-nowrap shrink-0">主区域</span>
+        </div>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-secondary-container text-on-secondary-container whitespace-nowrap shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          <span>正常 · 32ms</span>
+        </span>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px] font-mono text-on-surface-variant">
+        <span class="masked-field truncate">orac***@example.com</span>
+        <span class="text-outline-variant">·</span>
+        <span class="text-on-surface font-medium whitespace-nowrap shrink-0">ap-tokyo-1</span>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-1 flex-wrap">
+    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-secondary" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span>代理已绑</span></span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">免费号·个人</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">账龄 248天</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-secondary-container text-on-secondary-container whitespace-nowrap">2 区域</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-primary-fixed text-primary whitespace-nowrap">2 任务</span>
+  </div>
+  <div class="rounded-xl bg-surface-container-low border border-surface-container-high/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+    <div class="flex items-center gap-1.5 min-w-0 truncate">
+      <span class="font-semibold text-on-surface">4 台实例</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-primary font-semibold">ARM 4/4C</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-on-surface-variant">卷 150/200G</span>
+    </div>
+    <span class="font-bold text-secondary shrink-0">$0.00</span>
+  </div>
+  <div class="flex items-center justify-between pt-1.5 border-t border-surface-container/80 gap-1.5">
+    <div class="flex items-center gap-1.5 overflow-x-auto">
+      <button class="h-7 px-2.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0" style="background:#35c177;color:#042111;"><svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><span>极速开机</span></button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">区域</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">安全</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">配额</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">IAM</button>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button aria-label="更多维护动作" class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#151c21;color:#8695a0;border:1px solid #232a2f;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+      <a href="#" class="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-primary whitespace-nowrap">详情 <svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a>
+    </div>
+  </div>
+</article>
+
+<article class="rounded-2xl bg-surface-container-lowest border border-surface-container-high shadow-[0_1px_4px_rgba(0,0,0,0.32)] p-3.5 space-y-2.5">
+  <div class="flex items-start gap-2.5">
+    <div class="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-lg shrink-0">🇸🇬</div>
+    <div class="flex-1 min-w-0 space-y-0.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-[15px] font-bold text-on-surface tracking-tight truncate">新加坡备用</h2>
+          <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary/12 text-primary whitespace-nowrap shrink-0">主区域</span>
+        </div>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-secondary-container text-on-secondary-container whitespace-nowrap shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          <span>正常 · 42ms</span>
+        </span>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px] font-mono text-on-surface-variant">
+        <span class="masked-field truncate">orac***@example.com</span>
+        <span class="text-outline-variant">·</span>
+        <span class="text-on-surface font-medium whitespace-nowrap shrink-0">ap-singapore-1</span>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-1 flex-wrap">
+    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-secondary" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span>代理已绑</span></span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">升级号·企业</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">账龄 410天</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-secondary-container text-on-secondary-container whitespace-nowrap">2 区域</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-primary-fixed text-primary whitespace-nowrap">1 任务</span>
+  </div>
+  <div class="rounded-xl bg-surface-container-low border border-surface-container-high/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+    <div class="flex items-center gap-1.5 min-w-0 truncate">
+      <span class="font-semibold text-on-surface">3 台实例</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-primary font-semibold">ARM 2/4C</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-on-surface-variant">卷 100/200G</span>
+    </div>
+    <span class="font-bold text-secondary shrink-0">$0.00</span>
+  </div>
+  <div class="flex items-center justify-between pt-1.5 border-t border-surface-container/80 gap-1.5">
+    <div class="flex items-center gap-1.5 overflow-x-auto">
+      <button class="h-7 px-2.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0" style="background:#35c177;color:#042111;"><svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><span>极速开机</span></button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">区域</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">安全</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">配额</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">IAM</button>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button aria-label="更多维护动作" class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#151c21;color:#8695a0;border:1px solid #232a2f;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+      <a href="#" class="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-primary whitespace-nowrap">详情 <svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a>
+    </div>
+  </div>
+</article>
+
+<article class="rounded-2xl bg-surface-container-lowest border border-surface-container-high shadow-[0_1px_4px_rgba(0,0,0,0.32)] p-3.5 space-y-2.5">
+  <div class="flex items-start gap-2.5">
+    <div class="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-lg shrink-0">🇩🇪</div>
+    <div class="flex-1 min-w-0 space-y-0.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-[15px] font-bold text-on-surface tracking-tight truncate">法兰克福测试</h2>
+          <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary/12 text-primary whitespace-nowrap shrink-0">主区域</span>
+        </div>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-secondary-container text-on-secondary-container whitespace-nowrap shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          <span>正常 · 128ms</span>
+        </span>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px] font-mono text-on-surface-variant">
+        <span class="masked-field truncate">oci_***@example.com</span>
+        <span class="text-outline-variant">·</span>
+        <span class="text-on-surface font-medium whitespace-nowrap shrink-0">eu-frankfurt-1</span>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-1 flex-wrap">
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">直连</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">免费号·个人</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">账龄 92天</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-secondary-container text-on-secondary-container whitespace-nowrap">1 区域</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-primary-fixed text-primary whitespace-nowrap">1 任务</span>
+  </div>
+  <div class="rounded-xl bg-surface-container-low border border-surface-container-high/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+    <div class="flex items-center gap-1.5 min-w-0 truncate">
+      <span class="font-semibold text-on-surface">1 台实例</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-primary font-semibold">ARM 0/4C</span>
+      <span class="text-outline-variant">·</span>
+      <span class="text-on-surface-variant">卷 47/200G</span>
+    </div>
+    <span class="font-bold text-secondary shrink-0">$0.00</span>
+  </div>
+  <div class="flex items-center justify-between pt-1.5 border-t border-surface-container/80 gap-1.5">
+    <div class="flex items-center gap-1.5 overflow-x-auto">
+      <button class="h-7 px-2.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0" style="background:#35c177;color:#042111;"><svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><span>极速开机</span></button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">区域</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">安全</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">配额</button>
+      <button class="h-7 px-2 rounded-lg bg-surface-container text-on-surface text-[11px] font-medium whitespace-nowrap shrink-0">IAM</button>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button aria-label="更多维护动作" class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#151c21;color:#8695a0;border:1px solid #232a2f;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+      <a href="#" class="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-primary whitespace-nowrap">详情 <svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a>
+    </div>
+  </div>
+</article>
+
+<article class="rounded-2xl bg-surface-container-lowest border border-error/35 shadow-[0_1px_4px_rgba(0,0,0,0.32)] p-3.5 space-y-2.5">
+  <div class="flex items-start gap-2.5">
+    <div class="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-lg shrink-0">🇺🇸</div>
+    <div class="flex-1 min-w-0 space-y-0.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <h2 class="text-[15px] font-bold text-on-surface tracking-tight truncate">美西凤凰城旧号</h2>
+        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-error-container text-error whitespace-nowrap shrink-0">API 401</span>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px] font-mono text-on-surface-variant">
+        <span class="masked-field truncate">us_l***@example.com</span>
+        <span class="text-outline-variant">·</span>
+        <span class="text-error font-medium whitespace-nowrap shrink-0">us-phoenix-1</span>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-1.5">
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-error-container text-error whitespace-nowrap">签名失效</span>
+    <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium bg-surface-container text-on-surface-variant whitespace-nowrap">账龄 620天</span>
+  </div>
+  <div class="rounded-xl bg-error-container px-3 py-2 flex items-center justify-between gap-2">
+    <span class="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-error truncate"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg><span>API 私钥失效或租户已停用</span></span>
+    <button class="px-2.5 py-1 rounded-full bg-primary text-on-primary text-[11px] font-semibold whitespace-nowrap shrink-0">重新授权</button>
+  </div>
+</article>
+</div>
+<!-- Pro Tip Card -->
+<div class="p-3 rounded-xl bg-surface-container-low border border-surface-container-high flex items-start gap-2.5 text-on-surface-variant">
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0 text-primary shrink-0 mt-0.5" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+<p class="text-[11px] leading-relaxed">
+          提示：点击「极速开机」一键开跑 ARM/AMD 免费预设；点击「···」支持改别名、同步实例、验证码安全导出与删除；点击卡片直达配额 / 区域订阅 / 安全规则 / IAM / 费用 / 流量 / 审计。
+        </p>
+</div>
+</main>
+<!-- Native iOS 5-Tab Bar (translucent blur, frosted parchment background, 34pt bottom safe area for Home Indicator) -->
+<nav class="fixed bottom-0 inset-x-0 z-50 bg-[#0a0f14]/95 border-t border-[#1c2630] shadow-[0_-4px_16px_rgba(0,0,0,0.32)] backdrop-blur-xl">
+<div class="flex justify-around items-center h-[54px] px-2">
+<a href="#"  class="flex flex-col items-center justify-center gap-1 min-w-[60px] h-12 text-[#8b949e] font-medium transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+<span class="text-[10.5px] leading-none tracking-tight">概览</span>
+</a>
+<a href="#"  class="flex flex-col items-center justify-center gap-1 min-w-[60px] h-12 text-[#8b949e] font-medium transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+<span class="text-[10.5px] leading-none tracking-tight">实例</span>
+</a>
+<a href="#"  class="flex flex-col items-center justify-center gap-1 min-w-[60px] h-12 text-[#8b949e] font-medium transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+<span class="text-[10.5px] leading-none tracking-tight">抢机</span>
+</a>
+<a href="#" aria-current="page" class="flex flex-col items-center justify-center gap-1 min-w-[60px] h-12 text-[#35c177] font-semibold transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+<span class="text-[10.5px] leading-none tracking-tight">租户</span>
+</a>
+<a href="#"  class="flex flex-col items-center justify-center gap-1 min-w-[60px] h-12 text-[#8b949e] font-medium transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="lucide-icon shrink-0" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+<span class="text-[10.5px] leading-none tracking-tight">更多</span>
+</a>
+</div>
+<div class="w-full flex justify-center pb-2 pt-0.5"><div class="w-[134px] h-[5px] rounded-full bg-[#2f3e4a]"></div></div>
+</nav>
+</div>
+<!-- Interactive Client-side Script for Privacy Toggle -->
+<script>
+    let isMasked = true;
+    function toggleMasking() {
+      isMasked = !isMasked;
+      const elements = document.querySelectorAll('.masked-field');
+      const icon = document.getElementById('maskIcon');
+      const label = document.getElementById('maskLabel');
+
+      if (isMasked) {
+        icon.innerText = 'visibility_off';
+        label.innerText = '脱敏';
+        elements.forEach(el => {
+          const full = el.getAttribute('data-full') || el.innerText;
+          el.setAttribute('data-full', full);
+          el.innerText = full.replace(/([a-zA-Z0-9_]{3})[a-zA-Z0-9_]+(@)/, '$1***$2');
+        });
+      } else {
+        icon.innerText = 'visibility';
+        label.innerText = '明文';
+        elements.forEach(el => {
+          if (el.getAttribute('data-full')) {
+            el.innerText = el.getAttribute('data-full');
+          }
+        });
+      }
+    }
+  </script>
+</body></html>

@@ -28,6 +28,12 @@ final class AppSession: ObservableObject {
     @Published private(set) var cloudProvider: Int = 1
     /// Remembered on disk; login UI can switch smoothly without re-asking each launch.
     @Published private(set) var deploymentMode: DeploymentMode = .local
+    /// 全局隐私脱敏开关（默认开启，持久化到 UserDefaults，跨租户/实例/配额/详情统一联动）
+    @Published var isPrivacyMasked: Bool = true {
+        didSet {
+            UserDefaults.standard.set(isPrivacyMasked, forKey: privacyMaskKey)
+        }
+    }
 
     private let auth = AuthService()
     private let defaultsKey = "serverURL"
@@ -38,6 +44,7 @@ final class AppSession: ObservableObject {
     private let userKey = "lastUsername"
     private let cloudKey = "cloudProvider"
     private let rememberMePrefKey = "rememberMeEnabled"
+    private let privacyMaskKey = "privacyMaskedEnabled"
     private static let rememberMeDurationSeconds: TimeInterval = 30 * 24 * 60 * 60
 
     var rememberMePreference: Bool {
@@ -87,6 +94,18 @@ final class AppSession: ObservableObject {
 
     var isRemoteDeployment: Bool { deploymentMode.isRemote }
 
+    func togglePrivacyMask() {
+        isPrivacyMasked.toggle()
+        ToastCenter.shared.show(isPrivacyMasked ? "已开启全局隐私脱敏" : "已显示完整敏感信息", style: .info)
+    }
+
+    static func maskText(_ text: String) -> String {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "—" }
+        if s.count <= 2 { return "***" }
+        return "\(s.prefix(1))***\(s.suffix(1))"
+    }
+
     var cloudProviderName: String {
         switch cloudProvider {
         case 2: return "Google Cloud"
@@ -100,6 +119,11 @@ final class AppSession: ObservableObject {
         username = UserDefaults.standard.string(forKey: userKey) ?? ""
         let stored = UserDefaults.standard.integer(forKey: cloudKey)
         cloudProvider = stored == 0 ? 1 : stored
+        if UserDefaults.standard.object(forKey: privacyMaskKey) != nil {
+            isPrivacyMasked = UserDefaults.standard.bool(forKey: privacyMaskKey)
+        } else {
+            isPrivacyMasked = true
+        }
         deploymentMode = Self.loadDeploymentMode()
         // Keep active URL consistent with remembered mode.
         if deploymentMode == .local, !Self.isLocalServerURL(serverURL) {

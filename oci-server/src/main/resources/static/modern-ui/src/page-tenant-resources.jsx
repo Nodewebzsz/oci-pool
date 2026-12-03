@@ -188,7 +188,7 @@ function TenantResourcesPage({ density, ctx, navigate, updateDetailCtx }) {
             onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
             onMouseLeave={e => e.currentTarget.style.color = 'var(--fg-2)'}
           >
-            {tr('td.detail')} · <span className="mono">{getTenantName(tenant) || ''}</span>
+            {tr('td.detail')} · <span className="mono">{(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : (getTenantName(tenant) || '')}</span>
           </a>
           <Icon name="chevron-right" size={12} style={{ color: 'var(--fg-3)' }} />
           <span style={{ color: 'var(--fg-1)', fontWeight: 500 }}>{tr('tr.title')}</span>
@@ -220,7 +220,7 @@ function TenantResourcesPage({ density, ctx, navigate, updateDetailCtx }) {
             fontSize: 14, fontWeight: 600, margin: 0, color: 'var(--fg-0)',
           }}>{tr('instances.title')}</h2>
           <span style={{ fontSize: 12, color: 'var(--fg-3)', marginLeft: 4 }}>
-            {getTenantName(tenant)} · {tr('tr.instanceCountPrefix')}<span className="num" style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{filtered.length}</span>{tr('tr.instanceCountSuffix')}
+            {(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : getTenantName(tenant)} · {tr('tr.instanceCountPrefix')}<span className="num" style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{filtered.length}</span>{tr('tr.instanceCountSuffix')}
           </span>
         </div>
 
@@ -228,10 +228,10 @@ function TenantResourcesPage({ density, ctx, navigate, updateDetailCtx }) {
 
         <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{tr('common.selectPlaceholder')}:</span>
         <CustomDropdown
-          value={getTenantName(tenant) || ''}
+          value={(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : (getTenantName(tenant) || '')}
           disabled width={140} height={32}
         >
-          <option>{getTenantName(tenant) || ''}</option>
+          <option>{(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : (getTenantName(tenant) || '')}</option>
         </CustomDropdown>
         <CustomDropdown
           value={regionSel}

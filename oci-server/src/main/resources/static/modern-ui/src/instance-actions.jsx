@@ -1,5 +1,149 @@
 // Instance action hooks — for the "..." menu and top toolbar on the Instances page.
 
+/**
+ * 按 OCI 官方 Block Volume 性能规范估算引导卷理论持续 IOPS 与吞吐量（与 Mac / iOS 三端完全一致）
+ * - 0 VPU (Lower Cost): 2 IOPS/GB (上限 3,000), 0.24 MB/s/GB (上限 24 MB/s)
+ * - 1~10 VPU (Balanced): 60 IOPS/GB (上限 25,000), 0.48 MB/s/GB (上限 480 MB/s)
+ * - 11~20 VPU (Higher): 75 IOPS/GB (上限 35,000), 0.68 MB/s/GB (上限 480 MB/s)
+ * - 21~120 VPU (UHP): iopsPerGB = 75 + (vpu - 20) * 1.5 (上限 300,000), mbPerGB = iopsPerGB * 0.008 (上限 2,680 MB/s)
+ */
+function estimateBootVolumePerf(diskGB, vpuVal) {
+  const gb = Number(diskGB);
+  if (!Number.isFinite(gb) || gb <= 0) return null;
+  const rawVpu = (vpuVal === '' || vpuVal === null || vpuVal === undefined) ? 10 : Number(vpuVal);
+  const vpu = Number.isFinite(rawVpu) ? Math.max(0, Math.min(120, Math.round(rawVpu))) : 10;
+  let iopsPerGb, maxIops, mbPerGb, maxMb;
+  if (vpu === 0) {
+    iopsPerGb = 2; maxIops = 3000; mbPerGb = 0.24; maxMb = 24;
+  } else if (vpu <= 10) {
+    iopsPerGb = 60; maxIops = 25000; mbPerGb = 0.48; maxMb = 480;
+  } else if (vpu <= 20) {
+    iopsPerGb = 75; maxIops = 35000; mbPerGb = 0.68; maxMb = 480;
+  } else {
+    iopsPerGb = 75 + (vpu - 20) * 1.5;
+    mbPerGb = iopsPerGb * 0.008;
+    maxIops = 300000;
+    maxMb = 2680;
+  }
+  return {
+    vpu,
+    iops: Math.min(maxIops, Math.round(gb * iopsPerGb)),
+    throughput: Math.min(maxMb, Math.round(gb * mbPerGb)),
+  };
+}
+
+function InstanceIpReputationCard({ ip }) {
+  const shell = useShell();
+  const cleanIp = String(ip || '').split(/[\s,]+/)[0]?.trim() || '';
+  const hasValidIp = !!cleanIp && cleanIp !== '—' && cleanIp !== '-';
+  const [state, setState] = React.useState({ loading: false, error: '', data: null });
+
+  const load = React.useCallback(async (refresh) => {
+    if (!hasValidIp) return;
+    setState(s => ({ ...s, loading: true, error: '' }));
+    try {
+      const res = await window.ociServices.instance.ipReputation({ ip: cleanIp, refresh: !!refresh });
+      if (res && res.success === false) {
+        throw new Error(res.message || 'IP 纯净度检测失败');
+      }
+      const d = (res && res.data) ? res.data : res;
+      setState({ loading: false, error: '', data: d || null });
+      if (refresh && d) {
+        const msg = d.riskEvaluated && d.score != null
+          ? `IP 纯净度已刷新：${d.score}/100（${d.scoreLevel || ''}）`
+          : `IP 归属已刷新：${d.scoreLevel || '风险受限'}（${d.riskLevel || '风险未知'}）`;
+        shell.showToast(msg, { kind: 'success' });
+      }
+    } catch (e) {
+      const errMsg = e?.message || '查询 IP 纯净度失败';
+      setState(s => ({ ...s, loading: false, error: errMsg }));
+      if (refresh) shell.showToast(errMsg, { kind: 'error' });
+    }
+  }, [cleanIp, hasValidIp, shell]);
+
+  React.useEffect(() => {
+    load(false);
+  }, [load]);
+
+  const d = state.data;
+  const riskEvaluated = !!(d && d.riskEvaluated && d.score != null);
+  const scoreColor = !d
+    ? 'var(--fg-3)'
+    : (!riskEvaluated
+      ? 'var(--orange)'
+      : (d.score >= 85 ? 'var(--accent)' : (d.score >= 65 ? 'var(--cyan)' : (d.score >= 45 ? 'var(--orange)' : 'var(--danger)'))));
+
+  const abuseColor = !d || !riskEvaluated || d.abuseScore == null
+    ? 'var(--orange)'
+    : (d.abuseScore <= 15 ? 'var(--accent)' : (d.abuseScore <= 40 ? 'var(--orange)' : 'var(--danger)'));
+
+  const typeAndNative = d
+    ? `${d.ipType || '未知属性'}${d.nativeLabel ? ` · ${d.nativeLabel}` : ''}${d.asn ? ` (${d.asn})` : ''}`
+    : '';
+
+  return (
+    <div style={{
+      marginTop: 12, padding: 12, borderRadius: 8,
+      background: 'var(--bg-2)', border: '1px solid var(--border)',
+      display: 'flex', flexDirection: 'column', gap: 8,
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+          <Icon name={d && !riskEvaluated ? 'alert-triangle' : 'shield-check'} size={14} style={{ color: scoreColor, flexShrink: 0 }} />
+          <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--fg-0)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {!hasValidIp
+              ? '无公网 IP · 暂不可检测'
+              : (d
+                ? (riskEvaluated
+                  ? `IP 纯净度评分 ${d.score}/100 · ${d.scoreLevel || ''}`
+                  : `IP 归属画像 · ${d.scoreLevel || '风险受限'}`)
+                : (state.loading ? '正在检测公网 IP 纯净度与滥用分…' : (state.error ? 'IP 纯净度检测暂不可用' : 'IP 纯净度待检测')))}
+          </span>
+        </div>
+        <Button size="sm" variant="ghost" icon="refresh-cw" loading={state.loading} disabled={!hasValidIp}
+          onClick={() => load(true)}>
+          {state.error && !d ? '重试' : '重新检测'}
+        </Button>
+      </div>
+
+      {state.error && !d && (
+        <div style={{ fontSize: 11, color: 'var(--fg-3)' }}>原因：{state.error}</div>
+      )}
+
+      {d && (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              padding: '4px 9px', borderRadius: 6, fontSize: 11.5, fontWeight: 500,
+              background: 'var(--bg-1)', border: '1px solid var(--border)', color: 'var(--fg-0)',
+            }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: d.isNative === true ? 'var(--accent)' : 'var(--orange)' }} />
+              {typeAndNative}
+            </span>
+            <span className="mono" style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              padding: '4px 9px', borderRadius: 6, fontSize: 11.5, fontWeight: 600,
+              background: 'var(--bg-1)', border: '1px solid var(--border)', color: abuseColor,
+            }}>
+              <Icon name={riskEvaluated && d.abuseScore <= 15 ? 'shield-check' : 'alert-triangle'} size={11.5} />
+              {riskEvaluated && d.abuseScore != null
+                ? `滥用分 ${d.abuseScore} (${d.riskLevel || ''})`
+                : `风险指标缺失 (${d.riskLevel || '风险未知'})`}
+            </span>
+          </div>
+          <div className="mono" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--fg-3)', gap: 8 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {d.org ? `${d.org} · 数据源: ${d.provider || '—'}` : `数据源: ${d.provider || '—'}`}
+            </span>
+            <span style={{ flexShrink: 0 }}>{d.cached ? '缓存命中' : '实时检测'}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function useInstanceDetailDrawer() {
   const shell = useShell();
   const { lang } = useT();
@@ -9,9 +153,19 @@ function useInstanceDetailDrawer() {
       try { await navigator.clipboard.writeText(String(text)); shell.showToast(tr('inst.f5a3a8').replace('{0}',label), { kind: 'success' }); }
       catch { shell.showToast(tr('inst.41da1c'), { kind: 'warn' }); }
     };
+    const perf = estimateBootVolumePerf(inst.disk, inst.vpu);
+    const openSecurity = () => {
+      if (typeof showSecurityModal === 'function' && inst.tenantId) {
+        const tenantObj = { id: inst.tenantId, tenantId: inst.tenantId, name: inst.tenantName, region: inst.region };
+        shell.closeDrawer();
+        showSecurityModal(shell, tenantObj, tenantObj);
+      } else {
+        shell.showToast('当前实例缺少所属租户信息，无法打开安全规则', { kind: 'warn' });
+      }
+    };
     shell.openDrawer({
       title: inst.name,
-      subtitle: <span><span className="mono">{inst.tenantName}</span> · <RegionBadge code={inst.region} lang={lang} style={{ display: 'inline-flex' }} /></span>,
+      subtitle: <span><span className="mono">{shell.privacyMasked && window.maskName ? window.maskName(inst.tenantName || '') : (inst.tenantName || '')}</span> · <RegionBadge code={inst.region} lang={lang} style={{ display: 'inline-flex' }} /></span>,
       icon: 'server',
       iconColor: 'var(--cyan)',
       statusDot: inst.status,
@@ -24,8 +178,8 @@ function useInstanceDetailDrawer() {
             { label: tr('inst.0eaa6a'), value: <span className="mono">{getInstanceArch(inst)}</span> },
             { label: 'OCPU', value: <span className="mono">{getInstanceCpu(inst)}</span> },
             { label: tr('inst.993255'), value: <span className="mono">{getInstanceMem(inst)} GB</span> },
-            { label: tr('inst.4f5537'), value: <span className="mono">{inst.disk} GB</span> },
-            { label: 'VPU', value: <span className="mono">{inst.vpu}</span> },
+            { label: tr('inst.4f5537'), value: <span className="mono">{Number(inst.disk) > 0 ? `${inst.disk} GB` : '—'}</span> },
+            { label: 'VPU / 理论性能估算', value: <span className="mono">{perf ? `${perf.vpu} VPU · 理论估算 ${perf.iops.toLocaleString('en-US')} IOPS · ${perf.throughput.toLocaleString('en-US')} MB/s` : `${inst.vpu ?? 10} VPU · —`}</span> },
           ]} />
 
           <SectionLabel style={{ marginTop: 18 }}>{tr('inst.7ddbe1')}</SectionLabel>
@@ -35,6 +189,8 @@ function useInstanceDetailDrawer() {
             { label: 'VCN', value: <span className="mono">{inst.vcnId || '—'}</span> },
             { label: tr('inst.7d45d5'), value: <span className="mono">{inst.subnetId || '—'}</span> },
           ]} />
+
+          <InstanceIpReputationCard ip={getInstanceIp(inst)} />
 
           <SectionLabel style={{ marginTop: 18 }}>OCID</SectionLabel>
           <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
@@ -47,29 +203,16 @@ function useInstanceDetailDrawer() {
             }}>{inst.instanceId ?? '—'}</div>
             <Button size="sm" variant="outline" icon="copy" disabled={!inst.instanceId} onClick={() => copyText(inst.instanceId, tr('inst.a99501'))}>{tr('inst.79d3ab')}</Button>
           </div>
-
-          <SectionLabel style={{ marginTop: 18 }}>{tr('inst.af67e7')}</SectionLabel>
-          <div style={{ padding: 16, background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--fg-3)', fontSize: 12 }}>
-            {tr('inst.243f22')}
-          </div>
         </div>
       ),
       actions: (
         <>
           {inst.status === 'running' ? (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                icon="rotate-cw"
-                disabled
-                title={tr('inst.870ef0')}
-              >{tr('inst.78d9be')}</Button>
-              <Button size="sm" variant="outline" icon="square" onClick={() => runAction('stop')}>{tr('inst.095e93')}</Button>
-            </>
+            <Button size="sm" variant="outline" icon="square" onClick={() => runAction('stop')}>{tr('inst.095e93')}</Button>
           ) : (
             <Button size="sm" variant="primary" icon="play" onClick={() => runAction('start')}>{tr('inst.8e54dd')}</Button>
           )}
+          <Button size="sm" variant="outline" icon="shield" onClick={openSecurity}>安全规则</Button>
           <Button size="sm" variant="outline" icon="terminal" onClick={() => { shell.closeDrawer(); openSshConfigModal(shell, inst); }}>SSH</Button>
           <Button size="sm" variant="outline" icon="monitor" onClick={() => { shell.closeDrawer(); window.dispatchEvent(new CustomEvent('oci:open-vnc', { detail: inst })); }}>VNC</Button>
         </>
@@ -80,11 +223,15 @@ function useInstanceDetailDrawer() {
 
 function VncConsoleModal({ inst, onClose }) {
   const { t } = useT();
+  const shell = useShell();
   const [lines, setLines] = React.useState([]);
   const [state, setState] = React.useState('connecting');
   const [error, setError] = React.useState('');
+  const [errorCode, setErrorCode] = React.useState('');
   const [vncUrl, setVncUrl] = React.useState('');
   const [attempt, setAttempt] = React.useState(0);
+  const [installingWs, setInstallingWs] = React.useState(false);
+  const [restarting, setRestarting] = React.useState(false);
   const [rfbReady, setRfbReady] = React.useState(() => !!window.OCiVnc?.RFB);
   const boxRef = React.useRef(null);
   const vncHostRef = React.useRef(null);
@@ -95,9 +242,10 @@ function VncConsoleModal({ inst, onClose }) {
   const displayName = inst.name || 'vnc-console';
 
   const push = React.useCallback(line => setLines(prev => [...prev.slice(-299), line]), []);
-  const fail = React.useCallback((key, message = '') => {
+  const fail = React.useCallback((key, message = '', code = '') => {
     setVncUrl('');
     setError(message || tr(key));
+    setErrorCode(code || '');
     setState('error');
   }, []);
 
@@ -160,9 +308,9 @@ function VncConsoleModal({ inst, onClose }) {
           break;
         case 'error':
           targetReady.current = false;
-          if (message.code === 'vnc_unavailable') fail('inst.vnc.unavailable');
-          else if (message.code === 'websockify_unavailable') fail('inst.3ea4de');
-          else fail('inst.73d320', message.message);
+          if (message.code === 'vnc_unavailable') fail('inst.vnc.unavailable', '', 'vnc_unavailable');
+          else if (message.code === 'websockify_unavailable') fail('inst.3ea4de', '', 'websockify_unavailable');
+          else fail('inst.73d320', message.message, message.code || '');
           break;
       }
     };
@@ -238,6 +386,7 @@ function VncConsoleModal({ inst, onClose }) {
 
   const retry = () => {
     setError('');
+    setErrorCode('');
     setState('connecting');
     const ws = sockRef.current;
     if (targetReady.current && ws?.readyState === WebSocket.OPEN) {
@@ -247,12 +396,79 @@ function VncConsoleModal({ inst, onClose }) {
     }
   };
 
+  const installWebsockify = async () => {
+    if (installingWs) return;
+    setInstallingWs(true);
+    push('▶ 正在服务端一键安装 websockify（约 1–2 分钟）…');
+    try {
+      const res = await window.ociApi.request('/oci/console/websockify/install', { method: 'POST' });
+      if (res?.log) push(String(res.log));
+      if (res?.success) {
+        push('✅ ' + (res.message || 'websockify 安装成功，正在重新连接…'));
+        shell.showToast(res.message || 'websockify 安装成功', { kind: 'success' });
+        retry();
+      } else {
+        const msg = res?.message || 'websockify 安装失败';
+        push('❌ ' + msg);
+        shell.showToast(msg, { kind: 'error' });
+      }
+    } catch (e) {
+      push('❌ ' + (e?.message || e));
+      shell.showToast('安装 websockify 失败：' + (e?.message || e), { kind: 'error' });
+    } finally {
+      setInstallingWs(false);
+    }
+  };
+
+  const heavyRestart = () => {
+    shell.openConfirm({
+      title: '强制重启实例（重新引导）',
+      body: (
+        <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+          确定对 <b className="mono">{displayName}</b> 执行强制硬重启（<code>heavyNewRestart</code>）？
+          <div style={{ marginTop: 6, color: 'var(--danger)' }}>将立即断电重置并重新引导实例，用于救援卡死或进入 VNC 引导菜单。</div>
+        </div>
+      ),
+      danger: true,
+      confirmLabel: '确认强制重启',
+      onConfirm: async () => {
+        setRestarting(true);
+        push('▶ 正在发送强制重启指令 (heavyNewRestart)…');
+        try {
+          const res = await window.ociApi.request('/oci/console/heavyNewRestart', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ instanceId: String(instanceId), tenantId: String(tenantId) }),
+          });
+          if (res?.success) {
+            push('✅ ' + (res.message || '强制重启指令已下发'));
+            shell.showToast(res.message || '强制重启指令已下发', { kind: 'warn' });
+          } else {
+            throw new Error(res?.message || '强制重启失败');
+          }
+        } catch (e) {
+          push('❌ ' + (e?.message || e));
+          shell.showToast('强制重启失败：' + (e?.message || e), { kind: 'error' });
+        } finally {
+          setRestarting(false);
+        }
+      },
+    });
+  };
+
+  const needsWebsockify = errorCode === 'websockify_unavailable' || /websockify/i.test(error || '');
+
   return (
     <div style={{ padding: 22 }}>
       {(state === 'error' || state === 'expired') && (
         <div role="alert" style={{ padding: '10px 12px', marginBottom: 12, background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: 6, fontSize: 12, color: 'var(--danger)', display: 'flex', gap: 8, alignItems: 'center' }}>
           <Icon name="alert-circle" size={14} style={{ flexShrink: 0 }} />
-          <span>{state === 'expired' ? t('inst.vnc.expired') : error}</span>
+          <span style={{ flex: 1 }}>{state === 'expired' ? t('inst.vnc.expired') : error}</span>
+          {needsWebsockify && (
+            <Button size="xs" variant="primary" icon="download" loading={installingWs} disabled={installingWs} onClick={installWebsockify}>
+              {installingWs ? '安装中…' : '安装 websockify'}
+            </Button>
+          )}
         </div>
       )}
       {(state === 'connecting' || state === 'running') && (
@@ -274,10 +490,15 @@ function VncConsoleModal({ inst, onClose }) {
         {lines.length === 0 && <div style={{ color: 'var(--on-dark-mute)' }}>{t('inst.4eb3c3')}</div>}
         {lines.map((line, index) => <div key={index} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line}</div>)}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-        {state === 'error' && <Button onClick={retry}>{t('common.retry')}</Button>}
-        {state === 'expired' && <Button onClick={() => window.dispatchEvent(new Event('ocip:unauthorized'))}>{t('inst.vnc.login')}</Button>}
-        <Button variant="outline" onClick={onClose}>{t('inst.3fe7b5')}</Button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, justifyContent: 'space-between', alignItems: 'center' }}>
+        <Button size="sm" variant="danger" icon="rotate-ccw" loading={restarting} disabled={restarting} onClick={heavyRestart}>
+          强制重启 (重新引导)
+        </Button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {state === 'error' && <Button onClick={retry}>{t('common.retry')}</Button>}
+          {state === 'expired' && <Button onClick={() => window.dispatchEvent(new Event('ocip:unauthorized'))}>{t('inst.vnc.login')}</Button>}
+          <Button variant="outline" onClick={onClose}>{t('inst.3fe7b5')}</Button>
+        </div>
       </div>
     </div>
   );
@@ -668,6 +889,7 @@ function InstanceRowActionMenu({ inst, anchorEl, onClose, onAction }) {
   items.push({ id: 'run-command', label: tr('rc.actionBtn'), icon: 'play-circle', color: 'var(--cyan)' });
   items.push({ id: 'vnc',     label: tr('inst.7d20ca'), icon: 'monitor' });
   items.push({ id: 'network', label: tr('inst.2f6dbb'), icon: 'share-2' });
+  items.push({ id: 'security', label: '安全规则', icon: 'shield', color: 'var(--info)' });
   items.push({ id: 'reinstall',  label: tr('inst.d797c4'), icon: 'rotate-ccw', color: 'var(--orange)' });
   items.push({ id: 'delete-rec', label: tr('inst.a79020'), icon: 'trash-2',    color: 'var(--danger)' });
 
@@ -793,6 +1015,20 @@ function makeInstanceActionRunner(shell, inst, tenant) {
       case 'network':
         openNetworkManageModal(shell, inst);
         return;
+      case 'security': {
+        const tenantId = inst.tenantId || tenant?.id || tenant?.tenantId;
+        if (!tenantId) {
+          shell.showToast('缺少租户 ID，无法打开安全规则', { kind: 'warn' });
+          return;
+        }
+        const tenantObj = tenant || { id: tenantId, tenantId, name: inst.tenantName || inst.tenancyName || '', region: inst.region || '' };
+        if (typeof showSecurityModal === 'function') {
+          showSecurityModal(shell, tenantObj, tenantObj);
+        } else {
+          shell.showToast('安全规则模块未就绪', { kind: 'warn' });
+        }
+        return;
+      }
       case 'reinstall':
         openQuickDDModal(shell, inst);
         return;
@@ -1479,7 +1715,7 @@ function openNetworkManageModal(shell, inst) {
 
   // ─── 子 modal:添加 IPv6 ─────────────────────────
   const openAddIpv6Modal = (vnic) => {
-    const s2 = { count: 1, mode: 'auto', manualIp: '' };
+    const s2 = { count: 1, mode: 'auto', manualIp: '', confirmedReset: false };
     const paint = () => shell.openModal({
       title: tr('inst.d00c2f'),
       subtitle: <span><span className="mono">{vnic.name}</span> {tr('inst.7e1961')} {vnic.ipv6Addresses.length} {tr('inst.03561f')}</span>,
@@ -1488,6 +1724,16 @@ function openNetworkManageModal(shell, inst) {
       size: 'md',
       body: (
         <div style={{ padding: 20 }}>
+          {/* NOTE: 后端 VnicManagementController.createIpv6 在分配后会自动调用 resetInstance 强制重启实例，必须显式告知风险 */}
+          <div style={{
+            padding: '10px 12px', marginBottom: 14,
+            background: 'var(--danger-soft)', border: '1px solid var(--danger)',
+            borderRadius: 6, fontSize: 12, color: 'var(--fg-0)', lineHeight: 1.6,
+          }}>
+            <Icon name="alert-triangle" size={13} style={{ verticalAlign: 'middle', marginRight: 6, color: 'var(--danger)' }} />
+            <b>高危操作提醒：</b>为 VNIC 分配新 IPv6 后，后端会自动对当前实例执行<b>强制重启（RESET）</b>以使网卡配置生效，期间 SSH 与业务连接会短暂中断。
+          </div>
+
           <FormRow label="VNIC ID" hint={tr('inst.85541b')}>
             <div style={{
               padding: '6px 10px', background: 'var(--bg-2)',
@@ -1529,13 +1775,31 @@ function openNetworkManageModal(shell, inst) {
                 placeholder="2603:c020:6:e400::1" />
             </FormRow>
           )}
+
+          <label style={{
+            display: 'flex', alignItems: 'center', gap: 8, marginTop: 12,
+            padding: '8px 10px', borderRadius: 6, cursor: 'pointer',
+            background: 'var(--bg-2)', border: '1px solid ' + (s2.confirmedReset ? 'var(--danger)' : 'var(--border)'),
+            fontSize: 12, color: 'var(--fg-1)',
+          }}>
+            <input
+              type="checkbox"
+              checked={s2.confirmedReset}
+              onChange={e => { s2.confirmedReset = e.target.checked; paint(); }}
+            />
+            <span>我已知晓新增 IPv6 将触发实例强制重启（RESET），确认继续执行</span>
+          </label>
         </div>
       ),
       footer: (
         <>
           <Button variant="ghost" size="md" onClick={() => { shell.closeModal(); render(); }}>{tr('inst.625fb2')}</Button>
-          <Button variant="primary" size="md" icon="check"
+          <Button variant="danger" size="md" icon="alert-triangle" disabled={!s2.confirmedReset}
             onClick={() => {
+              if (!s2.confirmedReset) {
+                shell.showToast('请先勾选确认实例强制重启风险提示', { kind: 'warn' });
+                return;
+              }
               if (s2.mode === 'manual') {
                 if (!s2.manualIp.trim() || !/^[0-9a-f:]+$/i.test(s2.manualIp)) {
                   shell.showToast(tr('inst.ca37ed'), { kind: 'warn' }); return;
@@ -1549,7 +1813,7 @@ function openNetworkManageModal(shell, inst) {
                 return;
               }
             }}
-          >{tr('inst.e39de3')}</Button>
+          >确认分配并重启</Button>
         </>
       ),
     });
@@ -2186,9 +2450,80 @@ function openQuickDDModal(shell, inst) {
               confirmLabel: tr('inst.8ed858'),
               onConfirm: async () => {
                 const [osType, osVersion] = String(os).split('|');
+                const localId = String(inst.dbId ?? inst.id);
+                if (window.ociApi?.stream && typeof AbortController !== 'undefined') {
+                  const DDStreamBody = () => {
+                    const [logLines, setLogLines] = React.useState([
+                      '开始系统重装（SSE 实时日志）…',
+                      `实例：${inst.name}`,
+                      `目标系统：${osType} ${osVersion || ''}`.trim(),
+                    ]);
+                    const [running, setRunning] = React.useState(true);
+                    const boxRef = React.useRef(null);
+
+                    React.useEffect(() => {
+                      const controller = new AbortController();
+                      const append = (line) => { if (line) setLogLines(prev => [...prev.slice(-400), line]); };
+                      window.ociApi.stream('/oci/instance/quickDD', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ instanceId: localId, osType: osType || '', osVersion: osVersion || '', ddPassword: pass || '' }),
+                        signal: controller.signal,
+                      }, (event, data) => {
+                        if (event === 'log' || event === 'message') append(data);
+                        if (event === 'success') {
+                          append('✅ ' + (data || '执行成功'));
+                          setRunning(false);
+                          window.dispatchEvent(new CustomEvent('oci:instances-changed'));
+                        }
+                        if (event === 'complete') {
+                          append('—— ' + (data || '流程结束') + ' ——');
+                          setRunning(false);
+                          window.dispatchEvent(new CustomEvent('oci:instances-changed'));
+                        }
+                        if (event === 'error') { append('❌ ' + data); setRunning(false); }
+                      }).catch(error => {
+                        if (error.name !== 'AbortError') append('❌ 日志连接失败，请检查实例状态后再操作');
+                      }).finally(() => setRunning(false));
+                      return () => controller.abort();
+                    }, []);
+
+                    React.useEffect(() => {
+                      if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+                    }, [logLines]);
+
+                    return (
+                      <div style={{ padding: 18 }}>
+                        <div ref={boxRef} style={{
+                          background: 'var(--surface-code)', border: '1px solid var(--border-strong)',
+                          borderRadius: 6, padding: 14, fontFamily: 'var(--font-mono)', fontSize: 11.5,
+                          color: 'var(--success)', minHeight: 260, maxHeight: 400, overflow: 'auto', lineHeight: 1.65,
+                        }}>
+                          {logLines.map((line, idx) => (
+                            <div key={idx} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line}</div>
+                          ))}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--fg-2)' }}>
+                            {running ? '重装执行中，请勿关闭窗口…' : '重装日志流已结束'}
+                          </span>
+                          <Button variant="outline" size="sm" onClick={shell.closeModal}>关闭</Button>
+                        </div>
+                      </div>
+                    );
+                  };
+                  shell.openModal({
+                    title: `系统重装日志 · ${inst.name}`,
+                    subtitle: <span className="mono">{osType} {osVersion || ''}</span>,
+                    icon: 'terminal',
+                    iconColor: 'var(--orange)',
+                    size: 'lg',
+                    body: <DDStreamBody />,
+                  });
+                  return;
+                }
                 try {
                   const j = await window.ociServices.instance.quickDD2({
-                    instanceId: String(inst.dbId ?? inst.id),
+                    instanceId: localId,
                     osType,
                     osVersion,
                     ddPassword: pass,

@@ -7,6 +7,16 @@ final class IpQualityViewModel: ObservableObject {
 
     @Published var ipCheckEnabled = false
     @Published var checkInterval = 1
+    @Published var ipReputation = IpReputationConfigDTO()
+    @Published var repPreferredProvider: IpReputationProviderMode = .auto
+    @Published var repIpapiIsKey = ""
+    @Published var repClearIpapiIsKey = false
+    @Published var repAbuseIpDbKey = ""
+    @Published var repClearAbuseIpDbKey = false
+    @Published var repIpqsKey = ""
+    @Published var repClearIpqsKey = false
+    @Published var repProxyCheckKey = ""
+    @Published var repClearProxyCheckKey = false
     @Published var telecom = VPSConfigDTO(type: "telecom")
     @Published var unicom = VPSConfigDTO(type: "unicom")
     @Published var mobile = VPSConfigDTO(type: "mobile")
@@ -38,11 +48,50 @@ final class IpQualityViewModel: ObservableObject {
             let cfg = try await service.fetchConfigs()
             ipCheckEnabled = cfg.ipCheck.enabled
             checkInterval = max(1, min(24, cfg.ipCheck.checkInterval))
+            ipReputation = cfg.ipReputation
+            repPreferredProvider = IpReputationProviderMode(rawValue: cfg.ipReputation.preferredProvider) ?? .auto
             telecom = cfg.telecom
             unicom = cfg.unicom
             mobile = cfg.mobile
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func saveIpReputation() {
+        Task { await performSaveIpReputation() }
+    }
+
+    private func performSaveIpReputation() async {
+        savingKey = "ipReputation"
+        defer { savingKey = nil }
+        do {
+            let updated = try await LoadingHUD.shared.during {
+                try await service.updateIpReputation(
+                    preferredProvider: repPreferredProvider.rawValue,
+                    ipapiIsKey: repIpapiIsKey,
+                    clearIpapiIsKey: repClearIpapiIsKey,
+                    abuseIpDbKey: repAbuseIpDbKey,
+                    clearAbuseIpDbKey: repClearAbuseIpDbKey,
+                    ipqsKey: repIpqsKey,
+                    clearIpqsKey: repClearIpqsKey,
+                    proxyCheckKey: repProxyCheckKey,
+                    clearProxyCheckKey: repClearProxyCheckKey
+                )
+            }
+            ipReputation = updated
+            repPreferredProvider = IpReputationProviderMode(rawValue: updated.preferredProvider) ?? .auto
+            repIpapiIsKey = ""
+            repClearIpapiIsKey = false
+            repAbuseIpDbKey = ""
+            repClearAbuseIpDbKey = false
+            repIpqsKey = ""
+            repClearIpqsKey = false
+            repProxyCheckKey = ""
+            repClearProxyCheckKey = false
+            ToastCenter.shared.success("IP 纯净度数据源与 API Key 已保存并刷新缓存")
+        } catch {
+            ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
         }
     }
 

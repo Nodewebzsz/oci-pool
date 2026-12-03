@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>AI 对话与 OCI AI 管理 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important; max-width: 428px !important; margin: 0 auto !important; padding: 0;
+    background: #060a0d; color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased; overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+  <span class="tracking-tight">9:41</span>
+  <div class="flex items-center gap-1.5" aria-hidden="true">
+    <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+  </div>
+</div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      <span>更多</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 64 64" role="img" aria-label="OCI-POOL 云资源池" class="shrink-0 block"><rect x="1" y="1" width="62" height="62" rx="17" fill="#151c21" stroke="#323c44" stroke-width="1.6"/><g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#f6f9fb"/><path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/><path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/></g></svg>
+      <div class="flex flex-col">
+        <span class="text-[14.5px] font-bold leading-tight" style="color:#f6f9fb;">AI 对话与模型</span>
+        <span class="text-[10px] font-mono" style="color:#8695a0;">主账号-东京01 · OCI GenAI</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div>
+    </div>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-4 flex flex-col justify-between gap-3.5">
+  <div class="space-y-3.5">
+    <!-- Dual Mode Switcher: nav.aiChat + nav.ai (AIPage) -->
+    <div class="p-1 rounded-xl grid grid-cols-2 gap-1" style="background:#151c21;border:1px solid #232a2f;">
+      <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12px] font-semibold" style="background:#0d1216;color:#35c177;border:1px solid rgba(53,193,119,0.35);">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>AI 对话</span>
+      </div>
+      <div class="py-2 rounded-lg flex items-center justify-center gap-1.5 text-[12px] font-medium" style="color:#8695a0;">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M9 13a4.5 4.5 0 0 0 3-4"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M12 13h4"/><path d="M12 18h6a2 2 0 0 1 2 2v1"/><path d="M12 8h8"/><path d="M16 8V5a2 2 0 0 1 2-2"/><circle cx="16" cy="13" r=".5"/><circle cx="18" cy="3" r=".5"/><circle cx="20" cy="21" r=".5"/><circle cx="20" cy="8" r=".5"/></svg>
+        <span>OCI AI 模型管理</span>
+      </div>
+    </div>
+
+    <!-- Active Tenant & Model Picker (from /system/ai/modelsByTenant) -->
+    <div class="flex items-center justify-between px-3 py-2 rounded-xl text-[11.5px]" style="background:#0d1216;border:1px solid #232a2f;">
+      <div class="flex items-center gap-2 min-w-0">
+        <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M9 13a4.5 4.5 0 0 0 3-4"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M12 13h4"/><path d="M12 18h6a2 2 0 0 1 2 2v1"/><path d="M12 8h8"/><path d="M16 8V5a2 2 0 0 1 2-2"/><circle cx="16" cy="13" r=".5"/><circle cx="18" cy="3" r=".5"/><circle cx="20" cy="21" r=".5"/><circle cx="20" cy="8" r=".5"/></svg></span>
+        <span class="font-mono font-semibold truncate" style="color:#f6f9fb;">meta.llama-3.3-70b-instruct</span>
+      </div>
+      <span class="flex items-center gap-1 text-[11px] shrink-0" style="color:#8695a0;">切换模型 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+    </div>
+
+    <!-- User Message -->
+    <div class="flex justify-end">
+      <div class="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tr-sm text-[13px] leading-relaxed font-medium" style="background:#35c177;color:#042111;">
+        OCI 东京区开 A1.Flex 一直报 Out of host capacity 和 429 限频，有什么稳妥的参数建议？
+      </div>
+    </div>
+
+    <!-- Real Streaming Assistant Reply (No fabricated backend tool-call buttons) -->
+    <div class="flex items-start gap-2.5">
+      <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5" style="background:rgba(53,193,119,0.14);color:#35c177;border:1px solid rgba(53,193,119,0.35);">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </div>
+      <div class="flex-1 min-w-0 space-y-2">
+        <div class="rounded-xl p-3.5 space-y-2.5 text-[12.5px] leading-relaxed" style="background:#0d1216;border:1px solid #232a2f;color:#f6f9fb;">
+          <p class="font-semibold">建议从配额、间隔与出口三方面排查：</p>
+          <div class="space-y-1.5" style="color:#c8d4dc;">
+            <div>1. <b>核对免费额度</b>：Always Free 的 ARM 总上限为 <span class="font-mono font-semibold" style="color:#f6f9fb;">4 OCPU / 24 GB</span>，先确认当前租户已有实例未占满；</div>
+            <div>2. <b>降低 429 限频</b>：将轮询间隔设为 <span class="font-mono font-semibold" style="color:#f6f9fb;">30s–60s</span>，开启阶梯退避避免触发 API 限流；</div>
+            <div>3. <b>切换可用域或绑定代理</b>：在 AD-1 / AD-2 间轮询，并为高频租户绑定独立代理池出口。</div>
+          </div>
+          <div class="flex items-center justify-between pt-2 text-[11px]" style="border-top:1px solid #232a2f;color:#8695a0;">
+            <span class="font-mono">流式输出完成 · 1.6s</span>
+            <div class="flex items-center gap-3">
+              <span class="inline-flex items-center gap-1" style="color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg> 复制</span>
+              <span class="inline-flex items-center gap-1" style="color:#c8d4dc;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> 重试</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OCI AI Model Management Summary Card (nav.ai / AIPage · /system/ai/modelsByTenant) -->
+    <section class="space-y-1.5">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-[11.5px] font-semibold" style="color:#8695a0;">当前租户已启用模型（OCI AI 管理）</span>
+        <span class="text-[11px] font-semibold" style="color:#35c177;">全部模型 ›</span>
+      </div>
+      <div class="rounded-xl divide-y overflow-hidden" style="background:#0d1216;border:1px solid #232a2f;">
+
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2" style="border-color:#232a2f;">
+          <div class="min-w-0">
+            <div class="text-[12px] font-mono font-semibold truncate" style="color:#f6f9fb;">meta.llama-3.3-70b-instruct</div>
+            <div class="text-[10.5px]" style="color:#8695a0;">Meta · OCI GenAI · 上下文 128K</div>
+          </div>
+          <div class="w-[38px] h-[22px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[18px] h-[18px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2" style="border-color:#232a2f;">
+          <div class="min-w-0">
+            <div class="text-[12px] font-mono font-semibold truncate" style="color:#f6f9fb;">cohere.command-r-plus</div>
+            <div class="text-[10.5px]" style="color:#8695a0;">Cohere · OCI GenAI · 上下文 128K</div>
+          </div>
+          <div class="w-[38px] h-[22px] rounded-full p-[2px] flex items-center justify-end" style="background:#35c177;">
+    <div class="w-[18px] h-[18px] rounded-full bg-white shadow-sm"></div>
+  </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Composer -->
+  <div class="pt-1 space-y-1">
+    <div class="flex items-center gap-2 p-1.5 rounded-2xl" style="background:#0d1216;border:1px solid #323c44;">
+      <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:#151c21;color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></div>
+      <div class="flex-1 text-[12.5px] px-1" style="color:#8695a0;">输入消息，与 OCI GenAI 模型对话…</div>
+      <button class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:#35c177;color:#042111;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0 " aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+    </div>
+    <div class="w-full flex justify-center pt-2 pb-2.5"><div class="w-[134px] h-[5px] rounded-full" style="background:#323c44;"></div></div>
+  </div>
+</main>
+
+</body>
+</html>

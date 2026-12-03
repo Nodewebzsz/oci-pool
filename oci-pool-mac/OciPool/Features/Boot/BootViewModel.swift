@@ -19,7 +19,14 @@ final class BootViewModel: ObservableObject {
     @Published var selectedParentId: String = ""
     @Published var selectedRegionId: String = ""
     @Published var filterTenantId: String? = nil
-    @Published var namesHidden = true
+    @Published var namesHidden = true {
+        didSet {
+            if session.isPrivacyMasked != namesHidden {
+                session.isPrivacyMasked = namesHidden
+            }
+        }
+    }
+    private var privacyCancellable: AnyCancellable?
 
     @Published var activeSheet: BootSheet?
 
@@ -85,6 +92,13 @@ final class BootViewModel: ObservableObject {
 
     init(session: AppSession = .shared) {
         self.session = session
+        self.namesHidden = session.isPrivacyMasked
+        self.privacyCancellable = session.$isPrivacyMasked
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] masked in
+                guard let self else { return }
+                if self.namesHidden != masked { self.namesHidden = masked }
+            }
     }
 
     // MARK: - Lifecycle
@@ -648,7 +662,7 @@ final class BootViewModel: ObservableObject {
     }
 
     func tenantLabel(_ t: TenantRegionOption) -> String {
-        t.label
+        namesHidden ? t.maskedLabel : t.label
     }
 
     func regionLabel(_ r: TenantRegionOption) -> String {
@@ -661,7 +675,8 @@ final class BootViewModel: ObservableObject {
     func openBootLog(for detail: BootDetailItem) {
         let title: String
         if let p = detailParent {
-            title = "\(p.displayTenant) · \(detail.osText)"
+            let name = namesHidden ? p.maskedTenant : p.displayTenant
+            title = "\(name) · \(detail.osText)"
         } else {
             title = detail.osText
         }

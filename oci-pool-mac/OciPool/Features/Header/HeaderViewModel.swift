@@ -15,6 +15,13 @@ final class HeaderViewModel: ObservableObject {
     @Published private(set) var levelBadgeLevel: Int = 1
     @Published var locale: AppLocale = .zhCN
     @Published var showMessages = false
+    /// 独立站内消息中心弹窗（分页历史 + 单条详情，避免与顶栏下拉关闭逻辑互斥）
+    @Published var showMessageCenterSheet = false
+    @Published var showEngineStatus = false
+    @Published private(set) var engineStatus = EngineStatusInfo()
+    @Published private(set) var engineLoading = false
+    @Published private(set) var engineMutating = false
+    @Published private(set) var engineError: String?
     @Published var showAsset = false
     @Published var showAbout = false
     @Published var showUpdateProgress = false
@@ -45,6 +52,7 @@ final class HeaderViewModel: ObservableObject {
         Task {
             await refreshUserInfo()
             await refreshUnread()
+            await refreshEngineStatus()
             await checkVersion()
         }
         stopPoll()
@@ -52,6 +60,7 @@ final class HeaderViewModel: ObservableObject {
             guard let self = self else { return }
             Task { @MainActor in
                 await self.refreshUnread()
+                await self.refreshEngineStatus()
                 await self.checkVersion()
             }
         }
@@ -127,10 +136,104 @@ final class HeaderViewModel: ObservableObject {
         }
     }
 
-    func closeMessages() {
-        showMessages = false
+    func openMessageCenterHistory() {
         messageDetail = nil
         selectedMessage = nil
+        showMessageCenterSheet = true
+        Task {
+            await loadMessages(page: 1)
+            await refreshUnread()
+        }
+    }
+
+    func openMessageCenterDetail(_ item: SysMessageItem) {
+        selectedMessage = item
+        messageDetail = item
+        showMessageCenterSheet = true
+        Task {
+            await openMessageDetail(item)
+        }
+    }
+
+    func openEngineControl() {
+        showEngineStatus = true
+        Task {
+            await refreshEngineStatus()
+        }
+    }
+
+    func refreshEngineStatus() async {
+        engineLoading = true
+        engineError = nil
+        defer { engineLoading = false }
+        do {
+            let url = try APIClient.shared.makeURL(session.serverURL, path: "/boot/engine/status")
+            let raw = try await APIClient.shared.getJSON(url)
+            guard let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+                throw APIError.serverMessage("解析抢机引擎状态失败")
+            }
+            if let success = root["success"] as? Bool, !success {
+                throw APIError.serverMessage((root["message"] as? String) ?? "获取抢机引擎状态失败")
+            }
+            let d = (root["data"] as? [String: Any]) ?? root
+            var info = EngineStatusInfo(loaded: true)
+            if let running = d["running"] as? Bool {
+                info.running = running
+            } else if let n = d["running"] as? NSNumber {
+                info.running = n.boolValue
+            }
+            info.totalTasks = intValue(d["totalTasks"])
+            info.runningTasks = intValue(d["runningTasks"])
+            info.activeKeyCount = intValue(d["activeKeyCount"])
+            info.batchSize = intValue(d["batchSize"])
+            if let p = d["parentPool"] as? [String: Any] {
+                info.parentPool = EnginePoolSnapshot(
+                    activeThreads: intValue(p["activeThreads"]),
+                    queueSize: intValue(p["queueSize"]),
+                    poolSize: intValue(p["poolSize"])
+                )
+            }
+            if let o = d["ociApiPool"] as? [String: Any] {
+                info.ociApiPool = EnginePoolSnapshot(
+                    activeThreads: intValue(o["activeThreads"]),
+                    queueSize: intValue(o["queueSize"]),
+                    poolSize: intValue(o["poolSize"])
+                )
+            }
+            engineStatus = info
+        } catch {
+            engineError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func toggleEngineRunning(pause: Bool) async {
+        guard !engineMutating else { return }
+        engineMutating = true
+        defer { engineMutating = false }
+        do {
+            let path = pause ? "/boot/engine/pause" : "/boot/engine/resume"
+            let url = try APIClient.shared.makeURL(session.serverURL, path: path)
+            let raw = try await APIClient.shared.postJSON(url, body: [:])
+            if let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+               let success = root["success"] as? Bool, !success {
+                throw APIError.serverMessage((root["message"] as? String) ?? (pause ? "暂停抢机引擎失败" : "恢复抢机引擎失败"))
+            }
+            ToastCenter.shared.success(pause ? "抢机引擎已暂停" : "抢机引擎已恢复运行")
+            await refreshEngineStatus()
+        } catch {
+            ToastCenter.shared.error((error as? APIError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+
+    private func intValue(_ any: Any?) -> Int {
+        if let i = any as? Int { return i }
+        if let n = any as? NSNumber { return n.intValue }
+        if let s = any as? String, let i = Int(s) { return i }
+        return 0
+    }
+
+    func closeMessages() {
+        showMessages = false
         selectedMessageIds.removeAll()
     }
 

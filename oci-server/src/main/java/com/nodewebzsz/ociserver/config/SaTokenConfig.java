@@ -88,7 +88,10 @@ public class SaTokenConfig implements WebMvcConfigurer {
                 } catch (NotLoginException e) {
                     String xRequestedWith = request.getHeader("X-Requested-With");
                     String accept = request.getHeader("Accept");
-                    boolean isAjax = "XMLHttpRequest".equals(xRequestedWith)
+                    String uri = request.getRequestURI();
+                    boolean isApiPath = uri != null && uri.startsWith("/api/");
+                    boolean isAjax = isApiPath
+                            || "XMLHttpRequest".equals(xRequestedWith)
                             || (accept != null && accept.contains("application/json"));
                     if (isAjax) {
                         response.setStatus(401);

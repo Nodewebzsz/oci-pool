@@ -1,0 +1,302 @@
+import XCTest
+import SwiftUI
+@testable import OciPoolIOS
+
+/// 自定义 URLProtocol 桩，用于离线验证真实 HTTP 报文格式、请求头与错误映射
+nonisolated final class MockURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+final class OciPoolIOSTests: XCTestCase {
+
+    // MARK: - 1. 主题与偏好持久化测试
+
+    @MainActor
+    func testAppearanceStoreDualStyleAndPersistence() {
+        let suiteName = "com.nodewebzsz.ocipool.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(store.design, .claude)
+        XCTAssertEqual(store.accent, .coral)
+        XCTAssertEqual(store.mode, .light)
+
+        // 切换至经典深色并修改强调色，再切回 Claude 时各自强调色独立记忆
+        store.selectDesign(.classic, adoptDefaultMode: true)
+        XCTAssertEqual(store.design, .classic)
+        XCTAssertEqual(store.accent, .green)
+        XCTAssertEqual(store.mode, .dark)
+
+        store.accent = .cyan
+        store.density = .compact
+
+        store.selectDesign(.claude, adoptDefaultMode: true)
+        XCTAssertEqual(store.accent, .coral)
+        XCTAssertEqual(store.mode, .light)
+
+        // 持久化回读校验
+        let reloaded = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(reloaded.design, .claude)
+        XCTAssertEqual(reloaded.density, .compact)
+        reloaded.selectDesign(.classic)
+        XCTAssertEqual(reloaded.accent, .cyan)
+    }
+
+    @MainActor
+    func testPaletteResolutionForBothThemes() {
+        let light = AppPalette.resolve(style: .claude, isDark: false, accentPreset: .coral)
+        let dark = AppPalette.resolve(style: .classic, isDark: true, accentPreset: .green)
+        XCTAssertFalse(light.isDark)
+        XCTAssertTrue(dark.isDark)
+        XCTAssertEqual(light.accentHex, "#CC785C")
+        XCTAssertEqual(dark.accentHex, "#35C177")
+    }
+
+    // MARK: - 2. 真实后端 JSON 解码测试
+
+    @MainActor
+    func testDashboardStatsAndSystemMetricsDecoding() throws {
+        let statsJSON = """
+        {
+          "totalApiCalls": 14,
+          "totalBootInstances": "18",
+          "totalAttempts": 4820.0,
+          "successfulAttempts": 16,
+          "successRate": 98,
+          "failCounts": 312
+        }
+        """.data(using: .utf8)!
+        let stats = try JSONDecoder().decode(DashboardStats.self, from: statsJSON)
+        XCTAssertEqual(stats.totalApiCalls, 14)
+        XCTAssertEqual(stats.totalBootInstances, 18)
+        XCTAssertEqual(stats.totalAttempts, 4820)
+        XCTAssertEqual(stats.failCounts, 312)
+
+        // 验证 Jackson LocalDateTime 数组格式解析
+        let metricsJSON = """
+        {
+          "cpuUsage": 24.5,
+          "cpuPhysicalCount": 4,
+          "cpuModel": "Ampere A1",
+          "memoryUsage": 42.8,
+          "totalMemory": 8192,
+          "usedMemory": 3502,
+          "diskUsage": 35.5,
+          "diskTotal": 85899345920,
+          "diskUsed": 30494267801,
+          "systemUptime": 1231200,
+          "timestamp": [2026, 12, 1, 10, 42, 15]
+        }
+        """.data(using: .utf8)!
+        let metrics = try JSONDecoder().decode(SystemMetrics.self, from: metricsJSON)
+        XCTAssertEqual(metrics.timestamp, "2026-12-01 10:42:15")
+        XCTAssertEqual(metrics.uptimeText, "运行 14d 6h")
+        XCTAssertEqual(metrics.cpuModel, "Ampere A1")
+    }
+
+    @MainActor
+    func testInstancesListDecoding() throws {
+        let json = """
+        {
+          "content": [
+            {
+              "id": 101,
+              "instanceId": "ocid1.instance.oc1.ap-tokyo-1.abc",
+              "displayName": "tokyo-arm-prod-01",
+              "regionCode": "ap-tokyo-1",
+              "availabilityDomain": "AD-1",
+              "tenancyName": "主账号-东京01",
+              "shape": "VM.Standard.A1.Flex",
+              "state": "RUNNING",
+              "ocpus": 4,
+              "memoryInGBs": 24,
+              "bootVolumeSizeInGBs": 100,
+              "vpusPerGB": "10",
+              "publicIps": "138.2.45.142",
+              "ipv6Addresses": "2603:c020:4:8100::a18f",
+              "createTime": "2024-03-12 14:20"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let list = try InstanceItem.decodeList(from: json)
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list[0].displayName, "tokyo-arm-prod-01")
+        XCTAssertEqual(list[0].vpusPerGB, 10)
+        XCTAssertEqual(list[0].regionFlag, "🇯🇵")
+        XCTAssertTrue(list[0].isRunning)
+        XCTAssertTrue(list[0].hasIpv6)
+    }
+
+    // MARK: - 3. 业务校验器、RFC 6238 TOTP 与脱敏测试
+
+    @MainActor
+    func testBootCreateAlwaysFreeAndCostValidator() {
+        let freeArm = BootCreateValidator.evaluate(shape: .a1Flex, ocpu: 4, memoryGB: 24, bootVolumeGB: 100)
+        XCTAssertTrue(freeArm.isAlwaysFree)
+        XCTAssertTrue(freeArm.isGoldenRatioAligned)
+        XCTAssertEqual(freeArm.formattedMonthlyUSD, "$0.00")
+        XCTAssertNil(freeArm.warningMessage)
+
+        let paidArm = BootCreateValidator.evaluate(shape: .a1Flex, ocpu: 6, memoryGB: 36, bootVolumeGB: 250)
+        XCTAssertFalse(paidArm.isAlwaysFree)
+        XCTAssertGreaterThan(paidArm.monthlyUSD, 0)
+        XCTAssertNotNil(paidArm.warningMessage)
+
+        let freeMicro = BootCreateValidator.evaluate(shape: .e2Micro, ocpu: 1, memoryGB: 1, bootVolumeGB: 50)
+        XCTAssertTrue(freeMicro.isAlwaysFree)
+        XCTAssertEqual(freeMicro.formattedMonthlyUSD, "$0.00")
+
+        let paidE4 = BootCreateValidator.evaluate(shape: .e4Flex, ocpu: 2, memoryGB: 16, bootVolumeGB: 100)
+        XCTAssertFalse(paidE4.isAlwaysFree)
+        XCTAssertGreaterThan(paidE4.monthlyUSD, 50)
+    }
+
+    @MainActor
+    func testDayGapRangeParsing() {
+        let allDay = DayGapRange.parse("")
+        XCTAssertTrue(allDay.valid && allDay.allDay)
+
+        let morning = DayGapRange.parse("1-8")
+        XCTAssertTrue(morning.valid && !morning.allDay)
+        XCTAssertEqual(morning.startHour, 1)
+        XCTAssertEqual(morning.endHour, 8)
+
+        let invalidCrossDay = DayGapRange.parse("22-6")
+        XCTAssertFalse(invalidCrossDay.valid)
+
+        let invalidText = DayGapRange.parse("cron * * *")
+        XCTAssertFalse(invalidText.valid)
+    }
+
+    @MainActor
+    func testTotpRFC6238TestVector() {
+        // RFC 6238 Appendix B 官方 SHA-1 测试向量: key = "12345678901234567890" (Base32: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ), t = 59 -> 287082 (6 位截断)
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        let code = TotpGenerator.code(secretBase32: secret, date: Date(timeIntervalSince1970: 59), period: 30, digits: 6)
+        XCTAssertEqual(code, "287082")
+        XCTAssertEqual(TotpGenerator.formattedSixDigits(code), "287 082")
+    }
+
+    @MainActor
+    func testPrivacyMaskerAndRSAPublicKeyExtraction() {
+        XCTAssertEqual(PrivacyMasker.maskIP("138.2.45.142"), "138.2.***.***")
+        XCTAssertEqual(PrivacyMasker.maskEmail("oracle_prod_jp@example.com"), "orac***@example.com")
+        XCTAssertEqual(PrivacyMasker.maskName("主账号-东京01"), "主***1")
+
+        let sampleHTML = """
+        <script>window.RSA_PUBLIC_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A";</script>
+        """
+        XCTAssertEqual(RSAHelper.extractPublicKey(from: sampleHTML), "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A")
+    }
+
+    // MARK: - 4. 网络层契约测试（MockURLProtocol）
+
+    @MainActor
+    func testAPIClientLoginAndErrorContracts() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let mockSession = URLSession(configuration: config)
+        let client = APIClient(session: mockSession)
+
+        // 1) 验证登录表单序列化与成功响应
+        MockURLProtocol.handler = { req in
+            XCTAssertEqual(req.url?.path, "/perform_login")
+            XCTAssertEqual(req.value(forHTTPHeaderField: "X-Requested-With"), "XMLHttpRequest")
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(#"{"success":true,"redirectUrl":"/app"}"#.utf8))
+        }
+        let loginRes = try await client.performLogin(baseURL: "https://oci.example.com", username: "admin", password: "enc", mfaCode: "123456")
+        XCTAssertEqual(loginRes.success, true)
+
+        // 2) 验证 401 自动映射为 APIError.unauthorized
+        MockURLProtocol.handler = { req in
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!
+            return (resp, Data())
+        }
+        do {
+            _ = try await client.getJSON("https://oci.example.com", path: "/oci/list/json")
+            XCTFail("Expected unauthorized error")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+
+        // 3) 验证二步验证配置并行拉取
+        MockURLProtocol.handler = { req in
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            let body = req.url?.path == "/api/config/mfa-enabled" ? "true" : "false"
+            return (resp, Data(body.utf8))
+        }
+        let factors = await client.fetchLoginFactorConfig(baseURL: "https://oci.example.com")
+        XCTAssertTrue(factors.mfaEnabled)
+        XCTAssertFalse(factors.messageEnabled)
+        XCTAssertTrue(factors.requiresSecondFactor)
+    }
+
+    // MARK: - 5. 全量 20 屏路由与演示交互测试
+
+    @MainActor
+    func testAllTwentyScreenLaunchRoutes() async {
+        let suiteName = "com.nodewebzsz.ocipool.route.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appearance = AppearanceStore(defaults: defaults)
+        let session = AppSession(defaults: defaults)
+
+        for idx in 1...20 {
+            let code = String(format: "%02d", idx)
+            session.applyLaunchArguments(["--demo", "--style=classic", "--mode=dark", "--screen=\(code)"], appearance: appearance)
+            XCTAssertTrue(session.isDemoMode)
+            XCTAssertEqual(appearance.design, .classic)
+            if idx == 1 {
+                XCTAssertEqual(session.authStage, .login)
+            } else if idx == 2 {
+                if case .twoFactor = session.authStage { } else { XCTFail("Screen 02 should route to twoFactor") }
+            } else {
+                XCTAssertEqual(session.authStage, .authenticated)
+            }
+        }
+
+        // 验证演示模式下实例启停与新增抢机任务状态更新
+        let firstInst = session.instances[0]
+        let initialRunning = firstInst.isRunning
+        await session.toggleInstancePower(firstInst)
+        XCTAssertEqual(session.instances[0].isRunning, !initialRunning)
+
+        let beforeCount = session.bootTasks.count
+        await session.submitNewBootTask(
+            tenant: session.tenants[0],
+            region: "ap-tokyo-1",
+            ad: "AD-1",
+            shape: .a1Flex,
+            ocpu: 4,
+            memoryGB: 24,
+            bootVolumeGB: 100,
+            loopSeconds: 45,
+            dayGap: "1-8"
+        )
+        XCTAssertEqual(session.bootTasks.count, beforeCount + 1)
+    }
+}

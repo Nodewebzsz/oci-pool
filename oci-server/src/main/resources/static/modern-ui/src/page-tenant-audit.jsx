@@ -188,13 +188,16 @@ function TenantAuditPage({ density, ctx, navigate }) {
     return m ? m[1] : getRegionSimpleName(r);
   };
 
+  const masked = shell?.privacyMasked ?? true;
+
   const tenantSubtitle = useMemoAL(() => {
     if (!tenant) return '';
-    const name = getTenantName(tenant) || '';
+    const rawName = getTenantName(tenant) || '';
+    const name = masked ? window.maskName(rawName) : rawName;
     const regCode = getTenantRegion(tenant) || '';
     const regCn = regionShortName(regCode) || regCode || '—';
     return `${name} · ${regCn}`;
-  }, [tenant]);
+  }, [tenant, masked]);
 
   const reachedLimit = logs.length >= ROW_LIMIT;
   const hasMore = !!nextToken && !reachedLimit;

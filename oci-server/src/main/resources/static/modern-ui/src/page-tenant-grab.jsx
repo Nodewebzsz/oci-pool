@@ -259,7 +259,7 @@ function TenantGrabPage({ density, ctx, navigate, updateDetailCtx }) {
             onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
             onMouseLeave={e => e.currentTarget.style.color = 'var(--fg-2)'}
           >
-            {tr('td.detail')} · <span className="mono">{getTenantName(tenant) || ''}</span>
+            {tr('td.detail')} · <span className="mono">{(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : (getTenantName(tenant) || '')}</span>
           </a>
           <Icon name="chevron-right" size={12} style={{ color: 'var(--fg-3)' }} />
           <span style={{ color: 'var(--fg-1)', fontWeight: 500 }}>{tr('tg.viewBoot')}</span>
@@ -294,10 +294,10 @@ function TenantGrabPage({ density, ctx, navigate, updateDetailCtx }) {
 
         <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{tr('common.selectPlaceholder')}:</span>
         <CustomDropdown
-          value={(getTenantName(tenant) || '').replace(/\*/g, '')}
+          value={(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : ((getTenantName(tenant) || '').replace(/\*/g, ''))}
           disabled width={140} height={32}
         >
-          <option>{(getTenantName(tenant) || '').replace(/\*/g, '')}</option>
+          <option>{(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(tenant) || '') : ((getTenantName(tenant) || '').replace(/\*/g, ''))}</option>
         </CustomDropdown>
         <CustomDropdown
           value={regionSel}
@@ -390,10 +390,10 @@ function TenantGrabPage({ density, ctx, navigate, updateDetailCtx }) {
                     <span className="mono" style={{
                       padding: '2px 6px', background: 'var(--bg-3)',
                       borderRadius: 3, fontSize: 11, color: 'var(--fg-1)',
-                    }}>{r.tenantName}</span>
+                    }}>{(shell?.privacyMasked ?? true) ? window.maskName(r.tenantName || '') : r.tenantName}</span>
                   </td>
                   <td style={{ padding: '11px 12px', textAlign: 'center', color: 'var(--fg-0)', borderBottom: '1px solid var(--border)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {getTenantName(r)}
+                    {(shell?.privacyMasked ?? true) ? window.maskName(getTenantName(r) || '') : getTenantName(r)}
                   </td>
                   <td style={{ padding: '11px 12px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
                     <RegionBadge code={r.region} lang={lang} />

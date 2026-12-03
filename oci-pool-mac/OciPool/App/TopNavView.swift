@@ -75,7 +75,14 @@ struct TopNavView: View {
         .onReceive(clockTimer) { _ in
             nowText = Self.clockFormatter.string(from: Date())
         }
-        // 消息中心改为右侧滑出抽屉（见 TopNavDropdownOverlay），不再用居中 sheet
+        .sheet(isPresented: $header.showMessageCenterSheet) {
+            MessageCenterSheet(header: header, dark: dark)
+                .environmentObject(appearance)
+        }
+        .sheet(isPresented: $header.showEngineStatus) {
+            EngineStatusSheet(header: header, dark: dark)
+                .environmentObject(appearance)
+        }
         .sheet(isPresented: $header.showAsset) {
             AssetAnalysisSheet(header: header, dark: dark)
                 .environmentObject(appearance)
@@ -108,28 +115,41 @@ struct TopNavView: View {
         .help(L(navigation.sidebarCollapsed ? "展开侧栏（⌘⌥S）" : "收起侧栏（⌘⌥S）"))
     }
 
-    // Web topbar 引擎状态 pill:运行点(pulse) + 引擎 + 运行中
+    // Web topbar 引擎状态 pill：点击弹出抢机引擎控制面板（/boot/engine/status|pause|resume）
     private var engineStatus: some View {
-        HStack(spacing: 8) {
-            PulseDotView(color: AppTheme.success)
-            Text(L("抢机引擎"))
-                .font(.system(size: 11))
-                .foregroundColor(AppTheme.navIcon(dark))
-            Text(L("运行中"))
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundColor(AppTheme.success)
+        let running = header.engineStatus.running
+        let tint = running ? AppTheme.success : AppTheme.danger
+        return Button(action: {
+            chrome.close()
+            header.openEngineControl()
+        }) {
+            HStack(spacing: 8) {
+                if running {
+                    PulseDotView(color: tint)
+                } else {
+                    Circle().fill(tint).frame(width: 7, height: 7)
+                }
+                Text(L("抢机引擎"))
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.navIcon(dark))
+                Text(L(running ? "运行中" : "已暂停"))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(tint)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(running ? AppTheme.sidebarBg(dark).opacity(0.6) : AppTheme.dangerSoft(dark))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .stroke(running ? AppTheme.border(dark) : AppTheme.danger.opacity(0.6), lineWidth: 1)
+            )
+            .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(AppTheme.sidebarBg(dark).opacity(0.6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(AppTheme.border(dark), lineWidth: 1)
-        )
-        .fixedSize()
+        .buttonStyle(PlainButtonStyle())
+        .help(L("查看抢机引擎运行状态、线程池与暂停/恢复控制"))
     }
 
     // MARK: - Right
@@ -141,10 +161,36 @@ struct TopNavView: View {
             themeMenuButton
             accentSwitcher
             densityToggle
+            privacyMaskButton
             messageButton
             userButton
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// 全局隐私脱敏一键开关（联动租户/实例/配额/详情）
+    private var privacyMaskButton: some View {
+        let masked = session.isPrivacyMasked
+        return Button(action: {
+            header.closeMessages()
+            session.togglePrivacyMask()
+        }) {
+            Image(systemName: masked ? "eye.slash" : "eye")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(masked ? AppTheme.sidebarActive : AppTheme.navIcon(dark))
+                .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(masked ? AppTheme.sidebarActive.opacity(0.14) : AppTheme.sidebarBg(dark).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(masked ? AppTheme.sidebarActive : AppTheme.border(dark), lineWidth: 1)
+                )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .fixedSize()
+        .help(L(masked ? "隐私脱敏已开启（点击显示完整名称）" : "隐私脱敏已关闭（点击开启全局脱敏）"))
     }
 
     // Web topbar: 时钟 · 实时时间(每秒刷新) — 无背景,仅图标+mono 文本
@@ -1171,6 +1217,343 @@ private struct VersionUpdateProgressSheet: View {
         .padding(28)
         .frame(width: 400, height: 300)
         .background(dark ? Color(hex: "1e2430") : Color.white)
+    }
+}
+
+// MARK: - 站内系统消息中心弹窗（分页历史 + 单条详情 + 筛选/删除）
+
+private struct MessageCenterSheet: View {
+    @ObservedObject var header: HeaderViewModel
+    let dark: Bool
+    @EnvironmentObject private var appearance: AppearanceController
+    @State private var unreadOnly = false
+
+    private var filteredItems: [SysMessageItem] {
+        unreadOnly ? header.messagePage.content.filter(\.isUnread) : header.messagePage.content
+    }
+
+    var body: some View {
+        AppSheetChrome(
+            title: header.messageDetail != nil ? "消息详情" : "站内消息中心",
+            subtitle: header.messageDetail != nil
+                ? (header.messageDetail?.createTime ?? "")
+                : "共 \(max(header.messagePage.totalElements, header.messagePage.content.count)) 条 · 未读 \(header.unreadCount) 条",
+            systemImage: "bell.badge",
+            width: 680,
+            height: 520,
+            fixedSize: true,
+            onClose: {
+                header.showMessageCenterSheet = false
+                header.backToMessageList()
+            },
+            footer: {
+                HStack(spacing: 8) {
+                    if let detail = header.messageDetail {
+                        AppButton(title: "返回列表", systemImage: "chevron.left", kind: .secondary) {
+                            header.backToMessageList()
+                        }
+                        AppButton(title: "复制正文", systemImage: "doc.on.doc", kind: .secondary) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("\(detail.subject)\n\n\(detail.content)", forType: .string)
+                            ToastCenter.shared.success("消息正文已复制")
+                        }
+                        Spacer()
+                        AppButton(title: "删除此消息", systemImage: "trash", kind: .danger) {
+                            let confirmed = AppAlert.confirm(
+                                title: "确认删除该条消息？",
+                                message: detail.subject,
+                                confirmTitle: "确认删除",
+                                style: .critical
+                            )
+                            if confirmed {
+                                Task {
+                                    await header.deleteMessage(detail.businessId)
+                                    header.backToMessageList()
+                                }
+                            }
+                        }
+                    } else {
+                        if header.messagePage.totalPages > 1 {
+                            HStack(spacing: 6) {
+                                AppButton(title: "上一页", kind: .secondary) {
+                                    let prev = max(1, header.messagePage.pageNum - 1)
+                                    Task { await header.loadMessages(page: prev) }
+                                }
+                                .disabled(header.messagePage.pageNum <= 1 || header.messagesLoading)
+                                Text("第 \(header.messagePage.pageNum) / \(max(1, header.messagePage.totalPages)) 页")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundColor(AppTheme.textSecondary(dark))
+                                AppButton(title: "下一页", kind: .secondary) {
+                                    let next = min(header.messagePage.totalPages, header.messagePage.pageNum + 1)
+                                    Task { await header.loadMessages(page: next) }
+                                }
+                                .disabled(header.messagePage.pageNum >= header.messagePage.totalPages || header.messagesLoading)
+                            }
+                        }
+                        Spacer()
+                        AppButton(title: "全部已读", kind: .secondary) {
+                            Task { await header.markAllRead() }
+                        }
+                        .disabled(header.unreadCount == 0 || header.messagesMutating)
+                        AppButton(title: "清空全部", kind: .danger) {
+                            Task { await header.clearAllMessages() }
+                        }
+                        .disabled((header.messagePage.totalElements == 0 && header.messagePage.content.isEmpty) || header.messagesMutating)
+                        AppButton(title: "关闭", kind: .primary) {
+                            header.showMessageCenterSheet = false
+                        }
+                    }
+                }
+            },
+            content: {
+                if let detail = header.messageDetail {
+                    detailBody(detail)
+                } else {
+                    listBody
+                }
+            }
+        )
+        .environmentObject(appearance)
+    }
+
+    private var listBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                filterPill(title: "全部消息", active: !unreadOnly) { unreadOnly = false }
+                filterPill(title: "仅看未读 (\(header.unreadCount))", active: unreadOnly) { unreadOnly = true }
+                Spacer()
+                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: header.messagesLoading) {
+                    Task {
+                        await header.loadMessages(page: header.messagePage.pageNum)
+                        await header.refreshUnread()
+                    }
+                }
+            }
+
+            if header.messagesLoading && header.messagePage.content.isEmpty {
+                VStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在加载站内消息…")
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredItems.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "tray")
+                        .font(.system(size: 24))
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                    Text(unreadOnly ? "当前页暂无未读消息（可翻页查看更多历史记录）" : "暂无站内系统消息")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(filteredItems) { item in
+                            messageRow(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func filterPill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundColor(active ? appearance.accent.accentFg(dark) : AppTheme.textSecondary(dark))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? AppTheme.sidebarActive : AppTheme.sidebarHover(dark)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? AppTheme.sidebarActive : AppTheme.border(dark), lineWidth: 1))
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private func messageRow(_ item: SysMessageItem) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(item.isUnread ? AppTheme.danger : AppTheme.border(dark))
+                .frame(width: 7, height: 7)
+                .padding(.top, 6)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.subject.isEmpty ? "系统通知" : item.subject)
+                        .font(.system(size: 12.5, weight: item.isUnread ? .semibold : .medium))
+                        .foregroundColor(dark ? Color.white.opacity(0.94) : Color.primary)
+                        .lineLimit(1)
+                    if !item.messageType.isEmpty {
+                        Text(item.messageType)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(AppTheme.textSecondary(dark))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(AppTheme.bg3(dark)))
+                    }
+                    Spacer()
+                    Text(item.createTime)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(AppTheme.textTertiary(dark))
+                }
+                Text(item.content)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(AppTheme.textSecondary(dark))
+                    .lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 8).fill(item.isUnread ? AppTheme.sidebarActive.opacity(dark ? 0.14 : 0.08) : AppTheme.sidebarHover(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(item.isUnread ? AppTheme.sidebarActive.opacity(0.45) : AppTheme.border(dark).opacity(0.75), lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Task { await header.openMessageDetail(item) }
+        }
+    }
+
+    private func detailBody(_ item: SysMessageItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(item.subject.isEmpty ? "系统通知" : item.subject)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(dark ? Color.white.opacity(0.95) : Color.primary)
+                    Spacer()
+                    if !item.messageType.isEmpty {
+                        Text(item.messageType)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(AppTheme.sidebarActive)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(AppTheme.sidebarActive.opacity(0.14)))
+                    }
+                }
+                Text("业务标识：\(item.businessId) · 时间：\(item.createTime)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+
+                Divider().background(AppTheme.border(dark))
+
+                Text(item.content.isEmpty ? "（无正文内容）" : item.content)
+                    .font(.system(size: 13))
+                    .foregroundColor(dark ? Color.white.opacity(0.9) : Color.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.sidebarHover(dark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.border(dark).opacity(0.7), lineWidth: 1))
+            }
+        }
+    }
+}
+
+// MARK: - 抢机引擎实时状态与暂停/恢复控制弹窗（对齐 Web EngineStatusBody）
+
+private struct EngineStatusSheet: View {
+    @ObservedObject var header: HeaderViewModel
+    let dark: Bool
+    @EnvironmentObject private var appearance: AppearanceController
+
+    var body: some View {
+        let st = header.engineStatus
+        let running = st.running
+        let tint = running ? AppTheme.sidebarActive : AppTheme.danger
+
+        return AppSheetChrome(
+            title: "抢机引擎控制",
+            subtitle: "实时查看任务调度状态、线程池负载，并支持全局暂停/恢复",
+            systemImage: "bolt.circle.fill",
+            width: 460,
+            height: 410,
+            fixedSize: true,
+            onClose: { header.showEngineStatus = false },
+            footer: {
+                HStack(spacing: 8) {
+                    if running {
+                        AppButton(title: "暂停引擎", systemImage: "pause.fill", kind: .danger, isLoading: header.engineMutating) {
+                            Task { await header.toggleEngineRunning(pause: true) }
+                        }
+                    } else {
+                        AppButton(title: "恢复运行", systemImage: "play.fill", kind: .primary, isLoading: header.engineMutating) {
+                            Task { await header.toggleEngineRunning(pause: false) }
+                        }
+                    }
+                    AppButton(title: "刷新状态", systemImage: "arrow.clockwise", kind: .secondary, isLoading: header.engineLoading) {
+                        Task { await header.refreshEngineStatus() }
+                    }
+                    Spacer()
+                    AppButton(title: "关闭", kind: .secondary) {
+                        header.showEngineStatus = false
+                    }
+                }
+            },
+            content: {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let err = header.engineError, !err.isEmpty {
+                        Text(err)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(AppTheme.danger)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(AppTheme.dangerSoft(dark)))
+                    }
+
+                    HStack(spacing: 10) {
+                        if running {
+                            PulseDotView(color: tint, size: 9)
+                        } else {
+                            Circle().fill(tint).frame(width: 9, height: 9)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(running ? "抢机引擎运行中" : "抢机引擎已暂停")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundColor(tint)
+                            Text(running ? "后台调度线程池正在按配置轮询各租户预开任务" : "已暂停新轮次调度，已提交单次请求不受影响，可随时恢复")
+                                .font(.system(size: 11))
+                                .foregroundColor(AppTheme.textSecondary(dark))
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(running ? tint.opacity(dark ? 0.16 : 0.10) : AppTheme.dangerSoft(dark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(tint.opacity(0.6), lineWidth: 1))
+
+                    VStack(spacing: 0) {
+                        kvRow("总调度任务数", "\(st.totalTasks)")
+                        Divider().background(AppTheme.border(dark).opacity(0.6))
+                        kvRow("运行中任务数", "\(st.runningTasks)")
+                        Divider().background(AppTheme.border(dark).opacity(0.6))
+                        kvRow("活跃 API 密钥数", "\(st.activeKeyCount)")
+                        Divider().background(AppTheme.border(dark).opacity(0.6))
+                        kvRow("单批并发规模", "\(st.batchSize)")
+                        Divider().background(AppTheme.border(dark).opacity(0.6))
+                        kvRow("主调度线程池 (活跃/队列/池)", "\(st.parentPool.activeThreads) / \(st.parentPool.queueSize) / \(st.parentPool.poolSize)")
+                        Divider().background(AppTheme.border(dark).opacity(0.6))
+                        kvRow("OCI API 线程池 (活跃/队列/池)", "\(st.ociApiPool.activeThreads) / \(st.ociApiPool.queueSize) / \(st.ociApiPool.poolSize)")
+                    }
+                    .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.sidebarHover(dark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.border(dark).opacity(0.8), lineWidth: 1))
+                }
+            }
+        )
+        .environmentObject(appearance)
+    }
+
+    private func kvRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(AppTheme.textSecondary(dark))
+            Spacer()
+            Text(value)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundColor(dark ? Color.white.opacity(0.92) : Color.primary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }
 

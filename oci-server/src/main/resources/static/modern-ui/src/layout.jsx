@@ -2228,6 +2228,7 @@ function ThemeMenuButton({ theme, onChangeTheme, design = 'claude', onChangeDesi
 // Topbar — minimal, with time / theme / lang
 function Topbar({ theme, onChangeTheme, design, onChangeDesign, lang, onToggleLang, collapsed, onToggleCollapse, currentTime, accent, onChangeAccent, density, onToggleDensity }) {
   const { t: tr } = useT();
+  const shell = useShell();
   const showEngineStatus = useEngineStatusPopover();
   return (
     <header style={{
@@ -2287,6 +2288,30 @@ function Topbar({ theme, onChangeTheme, design, onChangeDesign, lang, onToggleLa
 
       {/* Density toggle — 紧凑/舒适一键切换 */}
       <DensityToggle value={density} onToggle={onToggleDensity} />
+
+      {/* Global Privacy Mask toggle — 全局隐私脱敏一键切换 */}
+      <button
+        type="button"
+        onClick={() => {
+          const next = !shell.privacyMasked;
+          shell.setPrivacyMasked(next);
+          shell.showToast(next ? '已开启全局隐私脱敏' : '已显示完整敏感信息', { kind: 'info', duration: 1800 });
+        }}
+        title={shell.privacyMasked ? '隐私脱敏已开启（点击显示完整名称）' : '隐私脱敏已关闭（点击开启全局脱敏）'}
+        aria-pressed={shell.privacyMasked}
+        style={{
+          width: 30, height: 30, padding: 0,
+          background: shell.privacyMasked ? 'var(--accent-soft)' : 'var(--bg-2)',
+          border: '1px solid ' + (shell.privacyMasked ? 'var(--accent)' : 'var(--border)'),
+          borderRadius: 'var(--radius-sm)',
+          color: shell.privacyMasked ? 'var(--accent)' : 'var(--fg-1)',
+          cursor: 'pointer',
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          transition: 'all 120ms',
+        }}
+      >
+        <Icon name={shell.privacyMasked ? 'eye-off' : 'eye'} size={14} />
+      </button>
 
       {/* Notifications — 锚定 popover(取代原 modal 版) */}
       <NotificationsButton />

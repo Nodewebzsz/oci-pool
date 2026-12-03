@@ -61,6 +61,38 @@ struct InstanceItem: Identifiable, Equatable {
         return "—/\(vpu)"
     }
 
+    /// 引导卷理论性能估算（严格遵循 OCI 官方 Block Volume 性能规范，与 Web / iOS 三端一致）
+    /// - 0 VPU: 2 IOPS/GB (上限 3,000), 0.24 MB/s/GB (上限 24 MB/s)
+    /// - 1~10 VPU: 60 IOPS/GB (上限 25,000), 0.48 MB/s/GB (上限 480 MB/s)
+    /// - 11~20 VPU: 75 IOPS/GB (上限 35,000), 0.68 MB/s/GB (上限 480 MB/s)
+    /// - 21~120 VPU (UHP): iopsPerGB = 75 + (vpu - 20) * 1.5 (上限 300,000), mbPerGB = iopsPerGB * 0.008 (上限 2,680 MB/s)
+    var estimatedBootVolumePerf: (vpu: Int, iops: Int, throughput: Int)? {
+        let gb = Double(bootVolumeSizeInGBs)
+        guard gb > 0 else { return nil }
+        let trimmedVpu = vpusPerGB.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedVpu = trimmedVpu.isEmpty ? 10 : (Int(trimmedVpu) ?? 10)
+        let vpu = max(0, min(120, parsedVpu))
+        let iopsPerGB: Double
+        let maxIops: Int
+        let mbPerGB: Double
+        let maxMB: Int
+        if vpu == 0 {
+            iopsPerGB = 2; maxIops = 3_000; mbPerGB = 0.24; maxMB = 24
+        } else if vpu <= 10 {
+            iopsPerGB = 60; maxIops = 25_000; mbPerGB = 0.48; maxMB = 480
+        } else if vpu <= 20 {
+            iopsPerGB = 75; maxIops = 35_000; mbPerGB = 0.68; maxMB = 480
+        } else {
+            iopsPerGB = 75.0 + Double(vpu - 20) * 1.5
+            mbPerGB = iopsPerGB * 0.008
+            maxIops = 300_000
+            maxMB = 2_680
+        }
+        let iops = min(maxIops, Int((gb * iopsPerGB).rounded()))
+        let throughput = min(maxMB, Int((gb * mbPerGB).rounded()))
+        return (vpu, iops, throughput)
+    }
+
     var createDateText: String {
         if !createTime.isEmpty { return String(createTime.prefix(10)) }
         if !timeCreated.isEmpty { return String(timeCreated.prefix(10)) }
@@ -247,11 +279,76 @@ enum InstanceJSON {
         // 无明确字段时视为成功（部分接口只返回 data）
         return (true, string(obj["message"]).isEmpty ? fallback : string(obj["message"]))
     }
+
+    static func parseIpReputation(_ data: Data) throws -> InstanceIpReputation {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw APIError.serverMessage("IP 纯净度响应无效")
+        }
+        if let ok = root["success"] as? Bool, !ok {
+            let msg = string(root["message"])
+            throw APIError.serverMessage(msg.isEmpty ? "IP 纯净度检测失败" : msg)
+        }
+        let m = (root["data"] as? [String: Any]) ?? root
+        var r = InstanceIpReputation()
+        r.ip = string(m["ip"])
+        if let v = m["score"] as? NSNumber {
+            r.score = v.intValue
+        } else if let s = m["score"] as? String, let v = Int(s) {
+            r.score = v
+        }
+        r.level = string(m["level"])
+        r.type = string(m["type"])
+        if let b = m["isNative"] as? Bool { r.isNative = b }
+        else if let b = m["native"] as? Bool { r.isNative = b }
+        r.asn = string(m["asn"])
+        r.org = string(m["org"])
+        r.country = string(m["country"])
+        if let v = m["abuseScore"] as? NSNumber {
+            r.abuseScore = v.intValue
+        } else if let s = m["abuseScore"] as? String, let v = Int(s) {
+            r.abuseScore = v
+        }
+        r.riskLevel = string(m["riskLevel"])
+        if let b = m["riskEvaluated"] as? Bool {
+            r.riskEvaluated = b
+        } else {
+            r.riskEvaluated = r.score != nil
+        }
+        r.provider = string(m["provider"])
+        r.cached = (m["cached"] as? Bool) ?? false
+        r.checkedAt = string(m["checkedAt"])
+        r.riskMessage = string(m["riskMessage"])
+        r.error = string(m["error"])
+        return r
+    }
+}
+
+// MARK: - IP Reputation DTO (`GET /api/oci/ip-reputation`)
+
+struct InstanceIpReputation: Equatable {
+    var ip: String = ""
+    var score: Int? = nil
+    var level: String = ""
+    var type: String = ""
+    var isNative: Bool? = nil
+    var asn: String = ""
+    var org: String = ""
+    var country: String = ""
+    var abuseScore: Int? = nil
+    var riskLevel: String = ""
+    var riskEvaluated: Bool = false
+    var provider: String = ""
+    var cached: Bool = false
+    var checkedAt: String = ""
+    var riskMessage: String = ""
+    var error: String = ""
 }
 
 // MARK: - Sheets
 
 enum InstanceSheet: Identifiable, Equatable {
+    case detail(InstanceItem)
+    case securityRules(InstanceItem)
     case updateName(InstanceItem)
     case updateRemark(InstanceItem)
     case updateConfig(InstanceItem)
@@ -267,6 +364,8 @@ enum InstanceSheet: Identifiable, Equatable {
 
     var id: String {
         switch self {
+        case .detail(let i): return "detail-\(i.id)"
+        case .securityRules(let i): return "sec-\(i.id)"
         case .updateName(let i): return "name-\(i.id)"
         case .updateRemark(let i): return "remark-\(i.id)"
         case .updateConfig(let i): return "cfg-\(i.id)"

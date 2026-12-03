@@ -25,7 +25,8 @@ struct NotifyService {
     }
 
     func startTgRobot() async throws {
-        let url = try client.makeURL(baseURL, path: "/startTgRobot")
+        // NOTE: 后端路由定义在 SystemSettingsController (/system/startTgRobot)
+        let url = try client.makeURL(baseURL, path: "/system/startTgRobot")
         let raw = try await client.postJSON(url, body: [:])
         try NotifyJSON.ensureOK(raw, fallback: "重新注册机器人失败")
     }

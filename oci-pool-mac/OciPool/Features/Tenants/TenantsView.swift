@@ -434,7 +434,7 @@ struct TenantsView: View {
                     .truncationMode(.tail)
             }
             .buttonStyle(PlainButtonStyle())
-            .help(L(item.displayName))
+            .help(L(shown ? item.displayName : item.maskedName))
 
             if item.isManaged {
                 Button(action: { model.openEditManagedPermissions(item) }) {
@@ -581,7 +581,7 @@ struct TenantsView: View {
     @ViewBuilder
     private func bootCell(_ item: TenantItem, width: CGFloat) -> some View {
         if item.cloudType == 1 {
-            Button(action: { model.openBoot(item) }) {
+            Button(action: { model.openQuickBoot(item) }) {
                 HStack(spacing: 4) {
                     Image(systemName: "zap.fill").font(.system(size: 10, weight: .semibold))
                     Text(L("创建实例"))
@@ -764,7 +764,7 @@ final class TenantActionMenuPresenter {
     ) {
         present(
             from: button,
-            title: item.displayName,
+            title: model.namesHidden ? item.maskedName : item.displayName,
             isActive: item.isActive,
             dark: dark,
             appearance: appearance,
@@ -782,7 +782,7 @@ final class TenantActionMenuPresenter {
     ) {
         present(
             from: button,
-            title: item.displayName,
+            title: model.namesHidden ? item.maskedName : item.displayName,
             isActive: item.isActive,
             dark: dark,
             appearance: appearance,
@@ -976,6 +976,8 @@ struct TenantActionItem: Identifiable {
     let systemImage: String
     let isDanger: Bool
     var tone: Tone = .default
+    var isDisabled: Bool = false
+    var disabledReason: String? = nil
     let action: () -> Void
 
     enum Tone {
@@ -1000,7 +1002,8 @@ enum TenantActionPanel {
                 })
             }
             list.append(contentsOf: [
-                TenantActionItem(id: "boot", title: "添加开机", systemImage: "plus.circle", isDanger: false) { model.openBoot(item) },
+                TenantActionItem(id: "quickboot", title: "极速开机", systemImage: "bolt.fill", isDanger: false, tone: .orange) { model.openQuickBoot(item) },
+                TenantActionItem(id: "boot", title: "开机工作台", systemImage: "plus.circle", isDanger: false) { model.openBoot(item) },
                 TenantActionItem(id: "upd", title: "账号更新", systemImage: "arrow.clockwise", isDanger: false) { model.updateTenantSSE(item) },
                 TenantActionItem(id: "region", title: "租户详情", systemImage: "info.circle", isDanger: false) { model.openRegionList(item) },
                 TenantActionItem(id: "sub", title: "区域订阅", systemImage: "globe", isDanger: false) { model.openRegionSub(item) },
@@ -1146,6 +1149,7 @@ struct TenantActionMenuContent: View {
         return Button(action: {
             let run = act.action
             onDismiss()
+            if act.isDisabled { return }
             DispatchQueue.main.async { run() }
         }) {
             HStack(spacing: 6) {
@@ -1156,30 +1160,41 @@ struct TenantActionMenuContent: View {
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if act.isDisabled {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(AppTheme.sidebarText(dark).opacity(0.65))
+                }
             }
-            .foregroundColor(toneColor(effTone))
+            .foregroundColor(act.isDisabled ? AppTheme.sidebarText(dark).opacity(0.55) : toneColor(effTone))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(buttonFill(act: act, hovered: hovered))
+                    .fill(act.isDisabled ? (dark ? Color.white.opacity(0.025) : Color.black.opacity(0.025)) : buttonFill(act: act, hovered: hovered))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(
-                        hovered
-                            ? (act.isDanger
-                               ? AppTheme.danger.opacity(0.45)
-                               : AppTheme.sidebarActive.opacity(0.45))
-                            : AppTheme.border(dark).opacity(0.4),
+                        act.isDisabled
+                            ? AppTheme.border(dark).opacity(0.3)
+                            : (hovered
+                               ? (act.isDanger
+                                  ? AppTheme.danger.opacity(0.45)
+                                  : AppTheme.sidebarActive.opacity(0.45))
+                               : AppTheme.border(dark).opacity(0.4)),
                         lineWidth: 1
                     )
             )
+            .opacity(act.isDisabled ? 0.65 : 1.0)
             .animation(.easeInOut(duration: 0.12), value: hovered)
         }
+        .disabled(act.isDisabled)
         .buttonStyle(PlainButtonStyle())
+        .help(L(act.disabledReason ?? act.title))
         .onHover { inside in
+            guard !act.isDisabled else { return }
             withAnimation(.easeInOut(duration: 0.12)) {
                 hoveredId = inside ? act.id : (hoveredId == act.id ? nil : hoveredId)
             }

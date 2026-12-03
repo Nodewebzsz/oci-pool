@@ -1,0 +1,361 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000012D00000100000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000002D00000100000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000102D00000100000001;
+			remoteInfo = OciPoolIOS;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A10000112D00000100000001 /* OciPoolIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OciPoolIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000212D00000100000001 /* OciPoolIOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OciPoolIOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A10000122D00000100000001 /* OciPoolIOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OciPoolIOS;
+			sourceTree = "<group>";
+		};
+		A10000222D00000100000001 /* OciPoolIOSTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OciPoolIOSTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000132D00000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000232D00000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000022D00000100000001 = {
+			isa = PBXGroup;
+			children = (
+				A10000122D00000100000001 /* OciPoolIOS */,
+				A10000222D00000100000001 /* OciPoolIOSTests */,
+				A10000032D00000100000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000032D00000100000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000112D00000100000001 /* OciPoolIOS.app */,
+				A10000212D00000100000001 /* OciPoolIOSTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000102D00000100000001 /* OciPoolIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000162D00000100000001 /* Build configuration list for PBXNativeTarget "OciPoolIOS" */;
+			buildPhases = (
+				A10000142D00000100000001 /* Sources */,
+				A10000132D00000100000001 /* Frameworks */,
+				A10000152D00000100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000122D00000100000001 /* OciPoolIOS */,
+			);
+			name = OciPoolIOS;
+			packageProductDependencies = (
+			);
+			productName = OciPoolIOS;
+			productReference = A10000112D00000100000001 /* OciPoolIOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000202D00000100000001 /* OciPoolIOSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000262D00000100000001 /* Build configuration list for PBXNativeTarget "OciPoolIOSTests" */;
+			buildPhases = (
+				A10000242D00000100000001 /* Sources */,
+				A10000232D00000100000001 /* Frameworks */,
+				A10000252D00000100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000272D00000100000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A10000222D00000100000001 /* OciPoolIOSTests */,
+			);
+			name = OciPoolIOSTests;
+			packageProductDependencies = (
+			);
+			productName = OciPoolIOSTests;
+			productReference = A10000212D00000100000001 /* OciPoolIOSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000002D00000100000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					A10000102D00000100000001 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					A10000202D00000100000001 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = A10000102D00000100000001;
+					};
+				};
+			};
+			buildConfigurationList = A10000062D00000100000001 /* Build configuration list for PBXProject "OciPoolIOS" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = A10000022D00000100000001;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A10000032D00000100000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000102D00000100000001 /* OciPoolIOS */,
+				A10000202D00000100000001 /* OciPoolIOSTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A10000152D00000100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000252D00000100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000142D00000100000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000242D00000100000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A10000272D00000100000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000102D00000100000001 /* OciPoolIOS */;
+			targetProxy = A10000012D00000100000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A10000072D00000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A10000082D00000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A10000172D00000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 65;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/OciPoolIOS-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "OCI-POOL";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.65;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000182D00000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 65;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/OciPoolIOS-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "OCI-POOL";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.65;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A10000282D00000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 65;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.1.65;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OciPoolIOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OciPoolIOS";
+			};
+			name = Debug;
+		};
+		A10000292D00000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 65;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.1.65;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OciPoolIOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OciPoolIOS";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000062D00000100000001 /* Build configuration list for PBXProject "OciPoolIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000072D00000100000001 /* Debug */,
+				A10000082D00000100000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000162D00000100000001 /* Build configuration list for PBXNativeTarget "OciPoolIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000172D00000100000001 /* Debug */,
+				A10000182D00000100000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000262D00000100000001 /* Build configuration list for PBXNativeTarget "OciPoolIOSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000282D00000100000001 /* Debug */,
+				A10000292D00000100000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = A10000002D00000100000001 /* Project object */;
+}

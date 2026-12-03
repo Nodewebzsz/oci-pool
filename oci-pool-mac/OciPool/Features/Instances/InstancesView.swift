@@ -306,9 +306,9 @@ struct InstancesView: View {
         .cornerRadius(3)
     }
 
-    /// Web `parentLabel` 的短名（方案 B 优先真实租户名）
+    /// Web `parentLabel` 的短名（方案 B 优先真实租户名；随全局隐私模式脱敏）
     private func parentAlias(_ t: TenantRegionOption) -> String {
-        t.tenantPrimaryName
+        model.namesHidden ? t.maskedTenantPrimaryName : t.tenantPrimaryName
     }
 
     /// Web KPI：4 卡 gap 12（总实例数 cyan / 运行中 accent / ARM 架构 info / 覆盖区域 violet）
@@ -356,9 +356,9 @@ struct InstancesView: View {
         .cornerRadius(8)
     }
 
-    /// 对齐 Web `getTenantLabel`：自定义名(defName)优先 · 中文区域
+    /// 对齐 Web `getTenantLabel`：自定义名(defName)优先 · 中文区域（随全局隐私模式脱敏）
     private func parentLabel(_ t: TenantRegionOption) -> String {
-        t.label
+        model.namesHidden ? t.maskedLabel : t.label
     }
 
     private func regionLabel(_ r: TenantRegionOption) -> String {
@@ -723,7 +723,7 @@ struct InstancesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .help(L(item.tenancyName.isEmpty ? "—" : item.tenancyName))
+        .help(L(model.namesHidden ? item.maskedTenancyName : (item.tenancyName.isEmpty ? "—" : item.tenancyName)))
     }
 
     private func nameCell(_ item: InstanceItem, width: CGFloat) -> some View {
@@ -848,7 +848,9 @@ enum InstanceActionPanel {
             )
         }
 
-        var items: [InstanceActionItem] = []
+        var items: [InstanceActionItem] = [
+            make("detail", "实例详情", "info.circle", tone: .info) { model.openDetail(row) }
+        ]
         if row.isStopped {
             items.append(make("start", "启动实例", "play.fill", tone: .accent) { model.confirmStart(row) })
         } else if row.isRunning {
@@ -889,6 +891,7 @@ enum InstanceActionPanel {
             make("runcmd", "远程命令", "play.circle", tone: .info) { model.openRunCommand(row) },
             make("console", "控制终端", "tv") { model.openConsole(row) },
             make("vnic", "网络管理", "network") { model.openVnic(row) },
+            make("security", "安全规则", "shield", tone: .info) { model.openSecurityRules(row) },
             make("dd", "系统重置", "arrow.counterclockwise", tone: .orange) { model.openOsReset(row) },
             make("term", "终止实例", "xmark.octagon", danger: true) {
                 model.openTerminate(row)

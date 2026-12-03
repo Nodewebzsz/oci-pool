@@ -67,6 +67,21 @@
     }));
   }, 'POST', '/api/system/updateIpCheckConfig', 'application/json');
 
+  S.updateIpReputationConfig = mark(function updateIpReputationConfig(input) {
+    const o = input || {};
+    return api.request('/api/system/updateIpReputationConfig', jsonBody({
+      preferredProvider: o.preferredProvider || 'auto',
+      ipapiIsKey: o.ipapiIsKey || '',
+      clearIpapiIsKey: !!o.clearIpapiIsKey,
+      abuseIpDbKey: o.abuseIpDbKey || '',
+      clearAbuseIpDbKey: !!o.clearAbuseIpDbKey,
+      ipqsKey: o.ipqsKey || '',
+      clearIpqsKey: !!o.clearIpqsKey,
+      proxyCheckKey: o.proxyCheckKey || '',
+      clearProxyCheckKey: !!o.clearProxyCheckKey,
+    }));
+  }, 'POST', '/api/system/updateIpReputationConfig', 'application/json');
+
   S.saveVpsConfig = mark(function saveVpsConfig(input) {
     const o = input || {};
     return api.request('/system/vps/saveConfig', jsonBody({

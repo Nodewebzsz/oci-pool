@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>24 · 实例 VNIC 附属网卡管理 - OCI-Pool (classic-dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body {
+    width: 428px !important;
+    max-width: 428px !important;
+    margin: 0 auto !important;
+    padding: 0;
+    background: #060a0d;
+    color: #f6f9fb;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden !important;
+  }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="min-h-[926px] flex flex-col" style="background:#060a0d;color:#f6f9fb;">
+
+<header class="sticky top-0 z-40 backdrop-blur-xl" style="background:#060a0deb;border-bottom:1px solid #232a2f;">
+  <div class="h-[47px] px-7 pt-2 flex items-center justify-between text-[14px] font-semibold select-none" style="color:#f6f9fb;">
+    <span class="tracking-tight">9:41</span>
+    <div class="flex items-center gap-1.5" aria-hidden="true">
+      <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+      <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+      <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="17" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+    </div>
+  </div>
+  <div class="h-[50px] px-4 flex items-center justify-between">
+    <div class="flex items-center gap-1 text-[15px] font-medium" style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="m15 18-6-6 6-6"/></svg><span>实例详情</span></div>
+    <div class="flex flex-col items-center">
+      <span class="text-[14.5px] font-bold" style="color:#f6f9fb;">VNIC 网卡管理</span>
+      <span class="text-[10.5px] font-mono" style="color:#8695a0;">tokyo-arm-prod-01 · ap-tokyo-1</span>
+    </div>
+    <span class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:#151c21;color:#f6f9fb;border:1px solid #232a2f;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>
+  </div>
+</header>
+
+<main class="flex-1 px-4 pt-3 pb-4 space-y-3.5">
+  <!-- Overview & Actions -->
+  <section class="rounded-xl p-3.5 space-y-3" style="background:#0d1216;border:1px solid #232a2f;">
+    <div class="grid grid-cols-3 gap-2">
+      <div class="p-2.5 rounded-xl" style="background:#151c21;">
+        <div class="text-[10.5px]" style="color:#8695a0;">VNIC 总数</div>
+        <div class="text-[17px] font-mono font-bold mt-0.5" style="color:#00b6be;">2 / 4</div>
+      </div>
+      <div class="p-2.5 rounded-xl" style="background:#151c21;">
+        <div class="text-[10.5px]" style="color:#8695a0;">公网 IPv4</div>
+        <div class="text-[17px] font-mono font-bold mt-0.5" style="color:#f6f9fb;">2 个</div>
+      </div>
+      <div class="p-2.5 rounded-xl" style="background:#151c21;">
+        <div class="text-[10.5px]" style="color:#8695a0;">IPv6 地址</div>
+        <div class="text-[17px] font-mono font-bold mt-0.5" style="color:#35c177;">3 个</div>
+      </div>
+    </div>
+    <div class="grid grid-cols-5 gap-2">
+      <div class="col-span-3 h-9 rounded-xl flex items-center justify-center gap-1 text-[12.5px] font-bold" style="background:#35c177;color:#042111;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>新增附属 VNIC</span></div>
+      <div class="col-span-2 h-9 rounded-xl flex items-center justify-center gap-1 text-[12px] font-semibold" style="background:rgba(240,86,83,0.15);color:#f05653;border:1px solid rgba(240,86,83,0.38);"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>清理附属</span></div>
+    </div>
+  </section>
+
+  <!-- Primary VNIC Card -->
+  <section class="rounded-xl p-3.5 space-y-3" style="background:#0d1216;border:1px solid #232a2f;">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span style="color:#00b6be;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg></span>
+        <span class="text-[14px] font-mono font-bold truncate" style="color:#f6f9fb;">primary-vnic-0</span>
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0" style="background:rgba(53,193,119,0.14);color:#35c177;">主网卡</span>
+      </div>
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0" style="background:rgba(53,193,119,0.14);color:#35c177;">● AVAILABLE</span>
+    </div>
+
+    <div class="p-3 rounded-xl space-y-2" style="background:#151c21;">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[10.5px]" style="color:#8695a0;">公网 IPv4</div>
+          <div class="text-[14px] font-mono font-bold flex items-center gap-1.5 mt-0.5" style="color:#f6f9fb;">138.2.45.142 <span style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span></div>
+        </div>
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold" style="background:#35c177;color:#042111;">一键换 IP</span>
+      </div>
+      <div class="pt-2 flex items-center justify-between text-[11px] font-mono" style="border-top:1px solid #232a2f;color:#8695a0;">
+        <span>私网 10.0.0.18</span>
+        <span>Public-Subnet-tokyo</span>
+      </div>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="text-[11px] font-semibold px-0.5" style="color:#8695a0;">已绑定 IPv6 (2)</div>
+      <div class="px-3 py-2 rounded-xl flex items-center justify-between text-[11.5px] font-mono" style="background:#151c21;">
+        <span class="truncate" style="color:#f6f9fb;">2603:c020:4:8100::a18f</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+          <span style="color:#f05653;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+        </div>
+      </div>
+      <div class="px-3 py-2 rounded-xl flex items-center justify-between text-[11.5px] font-mono" style="background:#151c21;">
+        <span class="truncate" style="color:#f6f9fb;">2603:c020:4:8100::b24c</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+          <span style="color:#f05653;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="h-8 rounded-lg flex items-center justify-center gap-1 text-[12px] font-semibold" style="background:rgba(0,182,190,0.14);color:#00b6be;border:1px solid rgba(0,182,190,0.34);"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>为此主网卡新增 IPv6</span></div>
+  </section>
+
+  <!-- Secondary VNIC Card -->
+  <section class="rounded-xl p-3.5 space-y-3" style="background:#0d1216;border:1px solid #232a2f;">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span style="color:#35c177;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg></span>
+        <span class="text-[14px] font-mono font-bold truncate" style="color:#f6f9fb;">secondary-vnic-01</span>
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0" style="background:#151c21;color:#8695a0;">附属 #1</span>
+      </div>
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0" style="background:rgba(53,193,119,0.14);color:#35c177;">● AVAILABLE</span>
+    </div>
+
+    <div class="p-3 rounded-xl space-y-2" style="background:#151c21;">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[10.5px]" style="color:#8695a0;">公网 IPv4</div>
+          <div class="text-[14px] font-mono font-bold flex items-center gap-1.5 mt-0.5" style="color:#f6f9fb;">140.238.19.84 <span style="color:#8695a0;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span></div>
+        </div>
+        <span class="px-2 py-0.5 rounded text-[10.5px] font-mono" style="background:#0d1216;color:#8695a0;border:1px solid #232a2f;">私网 10.0.0.42</span>
+      </div>
+      <div class="pt-2 flex items-center justify-between text-[11.5px] font-mono" style="border-top:1px solid #232a2f;">
+        <span class="truncate" style="color:#f6f9fb;">IPv6: 2603:c020:4:8100::c901</span>
+        <span style="color:#f05653;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      <div class="h-8 rounded-lg flex items-center justify-center gap-1 text-[12px] font-semibold" style="background:rgba(0,182,190,0.14);color:#00b6be;border:1px solid rgba(0,182,190,0.34);"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>新增 IPv6</span></div>
+      <div class="h-8 rounded-lg flex items-center justify-center gap-1 text-[12px] font-semibold" style="background:rgba(240,86,83,0.15);color:#f05653;border:1px solid rgba(240,86,83,0.38);"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>卸载此 VNIC</span></div>
+    </div>
+  </section>
+
+  <!-- Create Secondary VNIC Sheet Preview -->
+  <section class="rounded-xl p-4 space-y-3" style="background:#0d1216;border:1px solid rgba(53,193,119,0.35);box-shadow:0 -6px 24px rgba(0,0,0,0.45);">
+    <div class="w-9 h-1 rounded-full mx-auto" style="background:#323c44;"></div>
+    <div class="flex items-center justify-between">
+      <span class="text-[14px] font-bold" style="color:#f6f9fb;">创建附属 VNIC</span>
+      <span style="color:#5d646a;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+    </div>
+    <div class="space-y-2">
+      <div>
+        <div class="text-[11px] font-medium mb-1" style="color:#8695a0;">目标子网 (Subnet)</div>
+        <div class="h-9 px-3 rounded-xl flex items-center justify-between text-[12px] font-mono" style="background:#151c21;color:#f6f9fb;border:1px solid #232a2f;">
+          <span>Public-Subnet-tokyo (10.0.0.0/24)</span>
+          <span style="color:#5d646a;"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="inline-block shrink-0"><path d="m9 18 6-6-6-6"/></svg></span>
+        </div>
+      </div>
+      <div class="flex items-center justify-between p-2.5 rounded-xl" style="background:#151c21;">
+        <span class="text-[12px] font-medium" style="color:#f6f9fb;">新增网卡数量</span>
+        <div class="flex items-center gap-3 font-mono font-bold">
+          <span class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#0d1216;border:1px solid #232a2f;">−</span>
+          <span class="text-[14px]" style="color:#35c177;">1</span>
+          <span class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#0d1216;border:1px solid #232a2f;">+</span>
+        </div>
+      </div>
+    </div>
+    <div class="h-10 rounded-xl flex items-center justify-center text-[13px] font-bold" style="background:#35c177;color:#042111;">确认创建并挂载附属 VNIC</div>
+  </section>
+  <div class="w-full flex justify-center pt-3 pb-2"><div class="w-[134px] h-[5px] rounded-full" style="background:#2c3740;"></div></div>
+</main>
+
+</body>
+</html>

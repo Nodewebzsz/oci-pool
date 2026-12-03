@@ -20,6 +20,13 @@
     return api.getPage('/oci/list/json', { size: o.size, page: o.page, tenantId: o.tenantId });
   }, 'GET', '/oci/list/json', 'query-string');
 
+  S.ipReputation = mark(function ipReputation(input) {
+    const o = input || {};
+    const ip = contracts.id(o.ip, 'ip');
+    const usp = new URLSearchParams({ ip: String(ip), refresh: o.refresh ? 'true' : 'false' });
+    return api.request('/api/oci/ip-reputation?' + usp.toString());
+  }, 'GET', '/api/oci/ip-reputation', 'query-string');
+
   S.quickDD2 = mark(function quickDD2(input) {
     const o = input || {};
     return api.request('/oci/instance/quickDD2', jsonBody({

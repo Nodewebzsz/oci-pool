@@ -125,7 +125,7 @@ window.getTenantRegion    = t => t?._ui?.regionCode ?? t?.region ?? t?.regionNam
 // 租户下拉统一显示（方案 B）：优先真实租户名(tenancyName/name) + 区域。
 // lang: 'en' → 区域用英文名(r.en)，否则中文城市名(simpleName/cn)。
 // 先 normalize（缺 _ui 时自动根据后端原始字段补齐），避免对象存储等页拿到原始分页对象时回落成 OCID。
-window.getTenantLabel    = (t, lang) => {
+window.getTenantLabel    = (t, lang, maskedOverride) => {
   const src = (t && t._ui) ? t : (window.ociTenantRow ? window.ociTenantRow.normalize(t, REGIONS) : (t || {}));
   const name  = window.getTenantName(src);
   const alias = window.getTenantAlias(src);
@@ -136,8 +136,12 @@ window.getTenantLabel    = (t, lang) => {
     if (r) region = lang === 'en' ? r.en : (r.simpleName || r.cn || r.name);
     else region = regionCode;
   }
-  // 方案 B：100% 优先展示真实租户名
-  const base = name || alias || '';
+  // 方案 B：100% 优先展示真实租户名；开启全局隐私脱敏时自动遮罩租户名部分并保留区域名
+  const rawBase = name || alias || '';
+  const shouldMask = maskedOverride !== undefined
+    ? Boolean(maskedOverride)
+    : Boolean(window.__ocipShell && window.__ocipShell.privacyMasked);
+  const base = shouldMask && rawBase && window.maskName ? window.maskName(rawBase) : rawBase;
   return region ? `${base} · ${region}` : base;
 };
 

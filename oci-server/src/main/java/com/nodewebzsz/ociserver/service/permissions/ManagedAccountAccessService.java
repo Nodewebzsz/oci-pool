@@ -137,17 +137,31 @@ public final class ManagedAccountAccessService {
 
     /** Button metadata is fail-closed; cloud errors must not grant local actions. */
     public static void enrichUsers(Tenant tenant, List<UserRes> users) {
+        if (tenant != null) {
+            for (UserRes user : users) {
+                if (Objects.equals(tenant.getTenantId(), user.getId())) {
+                    user.setCurrentPanelUser(true);
+                }
+            }
+        }
         if (!OciPermissions.isManaged(tenant)) {
             for (UserRes user : users) {
-                user.setCanResetPassword(true);
-                user.setCanDelete(true);
+                if (user.isCurrentPanelUser()) {
+                    // 重置控制台密码不会吊销当前 API Key，允许重置；禁用与删除保留防自锁保护
+                    user.setCanManage(false);
+                    user.setCanResetPassword(true);
+                    user.setCanDelete(false);
+                } else {
+                    user.setCanResetPassword(true);
+                    user.setCanDelete(true);
+                }
             }
             try (IdentityDomainsClient client = openDomainClient(tenant)) {
                 for (UserRes user : users) {
                     try {
                         User domainUser = resolveDomainUser(client, tenant, user.getId());
                         user.setActive(domainUser.getActive());
-                        user.setCanManage(domainUser.getActive() != null);
+                        user.setCanManage(!user.isCurrentPanelUser() && domainUser.getActive() != null);
                     } catch (RuntimeException e) {
                         log.debug("无法读取该用户的身份域状态");
                     }
