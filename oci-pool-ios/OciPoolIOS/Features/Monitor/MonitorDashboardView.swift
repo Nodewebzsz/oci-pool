@@ -204,10 +204,24 @@ struct MonitorDashboardView: View {
                 }
 
                 HStack(spacing: 9) {
-                    let rateText = session.dashboardStats.successRate > 0 ? "成功率 \(session.dashboardStats.successRate)%" : "实时统计"
-                    kpiSmallCard(title: "总抢机次数", value: formatNumber(session.dashboardStats.totalAttempts), footText: "全周期调度", tone: .neutral)
-                    kpiSmallCard(title: "抢机成功次数", value: "\(session.dashboardStats.successfulAttempts)", footText: rateText, tone: .success)
-                    kpiSmallCard(title: "抢机失败次数", value: "\(session.dashboardStats.failCounts)", footText: "容量避让/限频", tone: .neutral)
+                    let stats = session.dashboardStats
+                    let attemptsFoot = stats.totalAttempts > 0 ? "全局累计尝试" : "暂无尝试"
+                    let attemptsTone: PillTone = stats.totalAttempts > 0 ? .teal : .neutral
+
+                    let exactRate: Double = stats.totalAttempts > 0
+                        ? (Double(stats.successfulAttempts) / Double(stats.totalAttempts)) * 100.0
+                        : Double(stats.successRate)
+                    let rateFoot: String = (stats.totalAttempts > 0 || stats.successRate > 0)
+                        ? String(format: "成功率 %.1f%%", min(100.0, max(0.0, exactRate)))
+                        : "暂无尝试"
+                    let rateTone: PillTone = stats.successfulAttempts > 0 ? .success : .neutral
+
+                    let failFoot = stats.failCounts <= 0 ? "当前计数为零" : "当前失败计数"
+                    let failTone: PillTone = stats.failCounts <= 0 ? .teal : .warning
+
+                    kpiSmallCard(title: "总抢机次数", value: formatNumber(stats.totalAttempts), footText: attemptsFoot, tone: attemptsTone)
+                    kpiSmallCard(title: "抢机成功次数", value: formatNumber(stats.successfulAttempts), footText: rateFoot, tone: rateTone)
+                    kpiSmallCard(title: "抢机失败次数", value: formatNumber(stats.failCounts), footText: failFoot, tone: failTone)
                 }
 
                 // 号池主账号画像（/boot/tenant-portrait）
@@ -422,7 +436,28 @@ struct MonitorDashboardView: View {
     }
 
     private func kpiSmallCard(title: String, value: String, footText: String, tone: PillTone) -> some View {
-        OciCard(palette: palette, padding: 11) {
+        let dotColor: Color = {
+            switch tone {
+            case .success: return palette.success
+            case .teal:    return palette.teal
+            case .warning: return palette.warning
+            case .danger:  return palette.danger
+            case .accent:  return palette.accent
+            case .info:    return palette.info
+            case .neutral: return palette.textTertiary.opacity(0.75)
+            }
+        }()
+        let footColor: Color = {
+            switch tone {
+            case .success: return palette.onSuccessSoft
+            case .warning: return palette.onWarningSoft
+            case .danger:  return palette.danger
+            case .teal, .accent, .info: return palette.textSecondary
+            case .neutral: return palette.textTertiary
+            }
+        }()
+
+        return OciCard(palette: palette, padding: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L(title))
                     .font(.system(size: 11, weight: .medium))
@@ -430,20 +465,20 @@ struct MonitorDashboardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Text(L(value))
-                    .font(.system(size: 19, weight: .bold, design: .monospaced))
+                    .font(.system(size: 20, weight: .bold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Text(L(footText))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tone == .success ? palette.onSuccessSoft : palette.textSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(tone == .success ? palette.successSoft : palette.tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 5.5, height: 5.5)
+                    Text(L(footText))
+                        .font(.system(size: 10.5, weight: tone == .neutral ? .regular : .medium))
+                        .foregroundStyle(footColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
         }
     }

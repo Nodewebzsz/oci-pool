@@ -141,6 +141,15 @@ final class OciPoolIOSTests: XCTestCase {
         XCTAssertEqual(L("日均 1.25 GB"), "Avg 1.25 GB/d")
         XCTAssertEqual(L("出站 3.40 GB"), "Out 3.40 GB")
         XCTAssertEqual(L("入站 0.85 GB · 合计 4.25 GB"), "In 0.85 GB · Total 4.25 GB")
+        XCTAssertEqual(L("今日 228 次"), "Today 228")
+        XCTAssertEqual(L("共 6 组任务"), "6 task groups")
+        XCTAssertEqual(L("成功率 6.3%"), "Success 6.3%")
+        XCTAssertEqual(L("全局累计尝试"), "All-time attempts")
+        XCTAssertEqual(L("当前计数为零"), "Counter is zero")
+        XCTAssertEqual(L("当前失败计数"), "Current failure count")
+        XCTAssertEqual(L("无报错记录"), "No errors")
+        XCTAssertEqual(L("退避中 1 项"), "1 in backoff")
+        XCTAssertEqual(L("失败率 6.5%"), "Fail 6.5%")
 
         // 遍历 DemoDataCatalog 全量策略、告警、说明、消息、日志与规则，断言英文模式下零中文残留
         for task in DemoDataCatalog.bootTasks {

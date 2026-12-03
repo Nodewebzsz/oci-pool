@@ -487,6 +487,10 @@ final class AppI18n {
                 "6m+ \(g(m, ns, 1)) · 1y+ \(g(m, ns, 2))"
             },
             rule("^成功率\\s*([0-9.]+)%$") { m, ns, _ in "Success \(g(m, ns, 1))%" },
+            rule("^失败率\\s*([0-9.]+)%$") { m, ns, _ in "Fail \(g(m, ns, 1))%" },
+            rule("^今日\\s*([0-9,]+)\\s*次$") { m, ns, _ in "Today \(g(m, ns, 1))" },
+            rule("^共\\s*([0-9,]+)\\s*组任务$") { m, ns, _ in "\(g(m, ns, 1)) task groups" },
+            rule("^退避中\\s*([0-9,]+)\\s*项$") { m, ns, _ in "\(g(m, ns, 1)) in backoff" },
             rule("^([0-9,]+)核$") { m, ns, _ in "\(g(m, ns, 1))C" },
             rule("^([0-9,]+)\\s*核$") { m, ns, _ in "\(g(m, ns, 1)) OCPU" },
             rule("^([0-9,]+)\\s*/\\s*([0-9,]+)\\s*核$") { m, ns, _ in "\(g(m, ns, 1)) / \(g(m, ns, 2)) OCPU" },
