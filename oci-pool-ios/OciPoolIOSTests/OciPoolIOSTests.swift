@@ -117,12 +117,58 @@ final class OciPoolIOSTests: XCTestCase {
             "账龄 365天",
             "有效 7 · 失效 2",
             "多租户网关正常 · 接口延迟 34ms · 共 6 组预开配置",
-            "账号 admin 已启用双因素保护，请输入验证器中的 6 位动态口令"
+            "账号 admin 已启用双因素保护，请输入验证器中的 6 位动态口令",
+            "轮询间隔 45s · 策略: 全天执行 00:00–24:00 · 智能指数退避",
+            "轮询间隔 120s (动态) · 策略: 凌晨时段 01:00–08:00",
+            "计划: 白天时段 09:00–18:00",
+            "🇯🇵 ap-tokyo-1 (自动轮询)",
+            "机房 IP · 原生日本 (AS31898)",
+            "正在拉取 Cloudflare 站点与 DNS 解析记录…",
+            "演示模式：Telegram Bot 配置已保存",
+            "发行方：mfa-oci-pool · 登录校验 6 位动态口令"
         ]
         for zh in dynamicSamples {
             let en = L(zh)
             XCTAssertNotEqual(en, zh, "Expected dynamic translation for: \(zh)")
             XCTAssertFalse(AppI18n.containsCJK(en), "Unexpected CJK remaining in '\(en)' for '\(zh)'")
+        }
+
+        // 实例规格配置弹窗、详情 VPU 档位、探针抖动与流量格式化回归校验
+        XCTAssertEqual(L("CPU 核心数：4 OCPU"), "CPU Cores: 4 OCPU")
+        XCTAssertEqual(L("物理内存：24 GB"), "Memory: 24 GB")
+        XCTAssertEqual(L("100 GB · VPU 10 (平衡)"), "100 GB · VPU 10 (Balanced)")
+        XCTAssertEqual(L("波动 ±1.8ms"), "Jitter ±1.8ms")
+        XCTAssertEqual(L("日均 1.25 GB"), "Avg 1.25 GB/d")
+        XCTAssertEqual(L("出站 3.40 GB"), "Out 3.40 GB")
+        XCTAssertEqual(L("入站 0.85 GB · 合计 4.25 GB"), "In 0.85 GB · Total 4.25 GB")
+
+        // 遍历 DemoDataCatalog 全量策略、告警、说明、消息、日志与规则，断言英文模式下零中文残留
+        for task in DemoDataCatalog.bootTasks {
+            XCTAssertFalse(AppI18n.containsCJK(L(task.schedulePolicy)), "Policy CJK leak: \(L(task.schedulePolicy))")
+            if let warn = task.warningNote {
+                XCTAssertFalse(AppI18n.containsCJK(L(warn)), "Warning CJK leak: \(L(warn))")
+            }
+        }
+        for tenant in DemoDataCatalog.tenants {
+            XCTAssertFalse(AppI18n.containsCJK(L(tenant.accountTypeLabel)), "Tenant label CJK leak: \(L(tenant.accountTypeLabel))")
+            XCTAssertFalse(AppI18n.containsCJK(L(tenant.instanceSummary)), "Tenant summary CJK leak: \(L(tenant.instanceSummary))")
+            XCTAssertFalse(AppI18n.containsCJK(L(tenant.publicIpSummary)), "Tenant IP summary CJK leak: \(L(tenant.publicIpSummary))")
+        }
+        for rule in DemoDataCatalog.securityRules {
+            XCTAssertFalse(AppI18n.containsCJK(L(rule.description)), "Security rule CJK leak: \(L(rule.description))")
+        }
+        for ch in DemoDataCatalog.notifyChannels {
+            XCTAssertFalse(AppI18n.containsCJK(L(ch.name)), "Channel name CJK leak: \(L(ch.name))")
+            XCTAssertFalse(AppI18n.containsCJK(L(ch.subtitle)), "Channel subtitle CJK leak: \(L(ch.subtitle))")
+            XCTAssertFalse(AppI18n.containsCJK(L(ch.eventsLabel)), "Channel events CJK leak: \(L(ch.eventsLabel))")
+        }
+        for msg in DemoDataCatalog.systemMessages {
+            XCTAssertFalse(AppI18n.containsCJK(L(msg.subject)), "Message subject CJK leak: \(L(msg.subject))")
+            XCTAssertFalse(AppI18n.containsCJK(L(msg.content)), "Message content CJK leak: \(L(msg.content))")
+            XCTAssertFalse(AppI18n.containsCJK(L(msg.timeText)), "Message time CJK leak: \(L(msg.timeText))")
+        }
+        for log in DemoDataCatalog.openLogs {
+            XCTAssertFalse(AppI18n.containsCJK(L(log.message)), "OpenLog CJK leak: \(L(log.message))")
         }
 
         // 启动参数 --lang=zh / --lang=en 解析校验

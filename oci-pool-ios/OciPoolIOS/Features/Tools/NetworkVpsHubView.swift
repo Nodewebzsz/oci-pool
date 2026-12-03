@@ -267,7 +267,7 @@ struct NetworkVpsHubView: View {
                     .foregroundStyle(palette.textPrimary)
                     .tint(palette.accent)
 
-                Stepper("巡检周期：每 \(ipConfig.checkIntervalHours) 小时", value: $ipConfig.checkIntervalHours, in: 1...24)
+                Stepper(L("巡检周期：每 \(ipConfig.checkIntervalHours) 小时"), value: $ipConfig.checkIntervalHours, in: 1...24)
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
 

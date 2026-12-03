@@ -77,7 +77,7 @@ struct LoginView: View {
                             .font(.system(size: 25, weight: .bold))
                             .tracking(-0.5)
                             .foregroundStyle(palette.textPrimary)
-                        Text(AppVersion.current)
+                        Text(L(AppVersion.current))
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 7)

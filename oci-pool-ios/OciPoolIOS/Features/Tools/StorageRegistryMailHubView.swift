@@ -615,7 +615,7 @@ private struct StorageBucketDetailSheet: View {
             ScrollView {
                 VStack(spacing: 12) {
                     if isLoading {
-                        ProgressView("正在加载对象列表与 PAR…")
+                        ProgressView(L("正在加载对象列表与 PAR…"))
                             .padding(.vertical, 24)
                     } else if let err = errorMsg {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {
@@ -759,7 +759,7 @@ private struct RegistryRepoImagesSheet: View {
             ScrollView {
                 VStack(spacing: 12) {
                     if isLoading {
-                        ProgressView("正在拉取仓库镜像版本…")
+                        ProgressView(L("正在拉取仓库镜像版本…"))
                             .padding(.vertical, 24)
                     } else if let err = errorMsg {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {

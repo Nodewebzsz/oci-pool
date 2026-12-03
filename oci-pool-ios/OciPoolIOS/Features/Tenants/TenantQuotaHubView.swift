@@ -467,7 +467,7 @@ struct TenantQuotaHubView: View {
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(palette.textSecondary)
                                     Spacer()
-                                    Text(String(format: "日均 %.2f GB", trend.averageDailyEgressGB))
+                                    Text(L(String(format: "日均 %.2f GB", trend.averageDailyEgressGB)))
                                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(palette.teal)
                                 }
@@ -499,14 +499,14 @@ struct TenantQuotaHubView: View {
                                                 .foregroundStyle(palette.textPrimary)
                                                 .lineLimit(1)
                                             Spacer()
-                                            Text(String(format: "出站 %.2f GB", item.egressGB))
+                                            Text(L(String(format: "出站 %.2f GB", item.egressGB)))
                                                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                                                 .foregroundStyle(palette.teal)
                                         }
                                         HStack {
                                             Text(L("\(item.region) · \(item.publicIp)"))
                                             Spacer()
-                                            Text(String(format: "入站 %.2f GB · 合计 %.2f GB", item.ingressGB, item.totalGB))
+                                            Text(L(String(format: "入站 %.2f GB · 合计 %.2f GB", item.ingressGB, item.totalGB)))
                                         }
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(palette.textSecondary)

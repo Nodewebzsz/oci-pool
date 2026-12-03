@@ -76,6 +76,6 @@ struct BrandMarkView: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("OCI-POOL 云资源池")
+        .accessibilityLabel(L("OCI-POOL 云资源池"))
     }
 }

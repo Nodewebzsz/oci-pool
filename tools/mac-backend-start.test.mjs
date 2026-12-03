@@ -15,6 +15,10 @@ test('Mac local startup requires a responding service or an available embedded r
     const script = join(directory, 'main.swift');
     writeFileSync(script, `import Foundation
 enum BackendState: Equatable { case idle, starting, ready, failed(String) }
+struct AppI18n {
+ static let shared = AppI18n()
+ let isEnglish = false
+}
 final class Harness {
  var state: BackendState = .idle
  var responds = false
