@@ -405,7 +405,7 @@ private struct OpenApiDocSheet: View {
                             }
                         }
                     } else if isLoading {
-                        ProgressView("正在拉取 OpenAPI 3.0.3 规范…")
+                        ProgressView(L("正在拉取 OpenAPI 3.0.3 规范…"))
                             .padding(.vertical, 20)
                     }
                 }

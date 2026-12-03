@@ -697,7 +697,7 @@ private struct IamUserApiKeysSheet: View {
                     }
 
                     if isLoading && keys.isEmpty {
-                        ProgressView("正在拉取 API 密钥…")
+                        ProgressView(L("正在拉取 API 密钥…"))
                             .padding(.vertical, 24)
                     } else if let err = loadError, keys.isEmpty {
                         OciCard(palette: palette, borderColor: palette.dangerBorder) {

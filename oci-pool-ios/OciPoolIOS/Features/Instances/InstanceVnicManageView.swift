@@ -441,7 +441,7 @@ struct InstanceVnicManageView: View {
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 Spacer()
-                                Stepper("\(createVnicCount) 块", value: $createVnicCount, in: 1...4)
+                                Stepper(L("\(createVnicCount) 块"), value: $createVnicCount, in: 1...4)
                                     .labelsHidden()
                                 Text(L("\(createVnicCount) 块"))
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
@@ -459,7 +459,7 @@ struct InstanceVnicManageView: View {
                                         .foregroundStyle(palette.textSecondary)
                                 }
                                 Spacer()
-                                Stepper("\(createIpv6PerVnic) 个", value: $createIpv6PerVnic, in: 0...5)
+                                Stepper(L("\(createIpv6PerVnic) 个"), value: $createIpv6PerVnic, in: 0...5)
                                     .labelsHidden()
                                 Text(L("\(createIpv6PerVnic) 个"))
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))

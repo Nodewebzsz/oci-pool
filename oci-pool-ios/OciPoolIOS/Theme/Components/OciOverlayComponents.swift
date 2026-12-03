@@ -210,7 +210,7 @@ struct OciConfirmDialogView: View {
             }
 
             if let mono = detailMono, !mono.isEmpty {
-                Text(mono)
+                Text(L(mono))
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(2)

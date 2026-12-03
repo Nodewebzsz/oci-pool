@@ -413,7 +413,7 @@ struct InstanceDetailView: View {
                                     .lineLimit(1)
                                 Spacer()
                                 if let jitter = metric.jitterMs {
-                                    Text(String(format: "波动 ±%.1fms", jitter))
+                                    Text(L(String(format: "波动 ±%.1fms", jitter)))
                                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(palette.warning)
                                 }

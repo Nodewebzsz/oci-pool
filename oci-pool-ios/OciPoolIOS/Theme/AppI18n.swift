@@ -138,7 +138,12 @@ final class AppI18n {
             return exact
         }
 
-        // 常见图标/状态前缀剥离
+        // 优先进行整句动态正则匹配，避免被前后缀剥离或局部拆分截胡
+        if let patterned = translatePatterns(text, dict: dict) {
+            return patterned
+        }
+
+        // 常见图标/状态前缀剥离（仅在去前缀主体完整译净时采纳）
         let symbolPrefixes: [(String, String)] = [
             ("● ", "● "),
             ("✓ ", "✓ "),
@@ -151,13 +156,13 @@ final class AppI18n {
             if text.hasPrefix(zhPre), text.count > zhPre.count {
                 let rest = String(text.dropFirst(zhPre.count))
                 let translatedRest = translateCore(rest, dict: dict)
-                if translatedRest != rest {
+                if translatedRest != rest && !Self.containsCJK(translatedRest) {
                     return enPre + translatedRest
                 }
             }
         }
 
-        // 常见标点/修饰后缀剥离
+        // 常见标点/修饰后缀剥离（仅在去后缀主体完整译净或原本无中文时采纳）
         let suffixPairs: [(String, String)] = [
             ("：", ":"),
             (":", ":"),
@@ -178,15 +183,10 @@ final class AppI18n {
             if text.hasSuffix(zhSuffix), text.count > zhSuffix.count {
                 let base = String(text.dropLast(zhSuffix.count))
                 let translatedBase = translateCore(base, dict: dict)
-                if translatedBase != base || !Self.containsCJK(base) {
+                if (translatedBase != base && !Self.containsCJK(translatedBase)) || !Self.containsCJK(base) {
                     return translatedBase + enSuffix
                 }
             }
-        }
-
-        // 动态正则句式匹配
-        if let patterned = translatePatterns(text, dict: dict) {
-            return patterned
         }
 
         // 常见冒号/操作前缀递归翻译
@@ -283,6 +283,11 @@ final class AppI18n {
             ("命名空间：", "Namespace: "),
             ("最近 RunCommand: ", "Latest RunCommand: "),
             ("策略: ", "Policy: "),
+            ("策略：", "Policy: "),
+            ("计划: ", "Schedule: "),
+            ("计划：", "Schedule: "),
+            ("已订阅: ", "Subscribed: "),
+            ("已订阅：", "Subscribed: "),
             ("目标区域: ", "Target Region: "),
             ("出口 ", "Exit "),
             ("主区 ", "Home "),
@@ -395,7 +400,36 @@ final class AppI18n {
             }
         }
 
+        // 通用括号修饰语递归兜底（严格拆分主体与括号内子串，防止死循环）
+        if let parenTranslated = translateBracketedSuffix(text, dict: dict) {
+            return parenTranslated
+        }
+
         return text
+    }
+
+    private func translateBracketedSuffix(_ text: String, dict: [String: String]) -> String? {
+        let pairs: [(Character, Character)] = [("(", ")"), ("（", "）")]
+        for (openCh, closeCh) in pairs {
+            guard text.last == closeCh,
+                  let openIdx = text.lastIndex(of: openCh),
+                  openIdx > text.startIndex else {
+                continue
+            }
+            let base = String(text[..<openIdx]).trimmingCharacters(in: .whitespaces)
+            let innerStart = text.index(after: openIdx)
+            let innerEnd = text.index(before: text.endIndex)
+            guard !base.isEmpty, innerStart < innerEnd else { continue }
+            let inner = String(text[innerStart..<innerEnd])
+            // 仅处理单层尾部括号，避免拆错嵌套结构
+            guard !inner.contains(openCh), !inner.contains(closeCh) else { continue }
+            let tBase = translateCore(base, dict: dict)
+            let tInner = translateCore(inner, dict: dict)
+            if tBase != base || tInner != inner {
+                return "\(tBase) (\(tInner))"
+            }
+        }
+        return nil
     }
 
     private func translatePatterns(_ text: String, dict: [String: String]) -> String? {
@@ -539,11 +573,11 @@ final class AppI18n {
             rule("^演示模式：客户端\\s*(.+?)\\s*已是最新$") { m, ns, _ in
                 "Demo Mode: Client \(g(m, ns, 1)) is up to date"
             },
-            rule("^发现服务端新版本：(.+?)\\s*→\\s*(.+?)（(.+?)）$") { m, ns, _ in
-                "Server update available: \(g(m, ns, 1)) → \(g(m, ns, 2)) (\(g(m, ns, 3)))"
+            rule("^发现服务端新版本：(.+?)\\s*→\\s*(.+?)（(.+?)）$") { m, ns, t in
+                "Server update available: \(g(m, ns, 1)) → \(g(m, ns, 2)) (\(t(g(m, ns, 3))))"
             },
-            rule("^服务端已是最新版本\\s*(.+?)（(.+?)）$") { m, ns, _ in
-                "Server is up to date: \(g(m, ns, 1)) (\(g(m, ns, 2)))"
+            rule("^服务端已是最新版本\\s*(.+?)（(.+?)）$") { m, ns, t in
+                "Server is up to date: \(g(m, ns, 1)) (\(t(g(m, ns, 2))))"
             },
             rule("^已进入演示预览模式（(.+?)）$") { m, ns, _ in
                 "Entered Demo Mode (\(g(m, ns, 1)))"
@@ -640,9 +674,47 @@ final class AppI18n {
             rule("^仅在每日\\s*(.+?)\\s*~\\s*(.+?)\\s*期间尝试抢机，其余时间静默挂起$") { m, ns, _ in
                 "Only attempts booting daily between \(g(m, ns, 1)) and \(g(m, ns, 2)); paused otherwise"
             },
+            rule("^轮询间隔\\s*([0-9]+)s\\s*\\((.+?)\\)\\s*·\\s*策略:\\s*(.+)$") { m, ns, t in
+                "Interval \(g(m, ns, 1))s (\(t(g(m, ns, 2)))) · Policy: \(t(g(m, ns, 3)))"
+            },
+            rule("^轮询间隔\\s*([0-9]+)s\\s*\\((.+?)\\)$") { m, ns, t in
+                "Interval \(g(m, ns, 1))s (\(t(g(m, ns, 2))))"
+            },
             rule("^轮询间隔\\s*([0-9]+)s\\s*·\\s*策略:\\s*(.+)$") { m, ns, t in
                 "Interval \(g(m, ns, 1))s · Policy: \(t(g(m, ns, 2)))"
             },
+            rule("^全天执行\\s*([0-9:–\\-~]+)$") { m, ns, _ in
+                "All Day \(g(m, ns, 1))"
+            },
+            rule("^凌晨时段\\s*([0-9:–\\-~]+)$") { m, ns, _ in
+                "Early Morning \(g(m, ns, 1))"
+            },
+            rule("^白天时段\\s*([0-9:–\\-~]+)$") { m, ns, _ in
+                "Daytime \(g(m, ns, 1))"
+            },
+            rule("^夜间(?:/自定义|时段)?\\s*([0-9:–\\-~]+)$") { m, ns, _ in
+                "Night \(g(m, ns, 1))"
+            },
+            rule("^Out of host capacity[:：]\\s*触发甲骨文官方库存熔断，阶梯智能退避至\\s*([0-9]+)s\\s*周期\\s*\\(第\\s*([0-9,]+)\\s*次探测\\)$") { m, ns, _ in
+                "Out of host capacity: Oracle capacity circuit breaker triggered, smart backoff to \(g(m, ns, 1))s (attempt #\(g(m, ns, 2)))"
+            },
+            rule("^Out of host capacity \\(500 InternalError\\)\\s*·\\s*命中智能避让，退避间隔自动阶梯升至\\s*([0-9]+)s\\s*\\(第\\s*([0-9,]+)\\s*次探测\\)$") { m, ns, _ in
+                "Out of host capacity (500 InternalError) · Smart backoff stepped up to \(g(m, ns, 1))s (attempt #\(g(m, ns, 2)))"
+            },
+            rule("^丢包\\s*([0-9.]+%)$") { m, ns, _ in "Loss \(g(m, ns, 1))" },
+            rule("^抖动\\s*([0-9.]+ms)$") { m, ns, _ in "Jitter \(g(m, ns, 1))" },
+            rule("^弹性公网 IP:\\s*([0-9,/]+)\\s*已分配$") { m, ns, _ in "Public IP: \(g(m, ns, 1)) assigned" },
+            rule("^([0-9,]+)\\s*台运行$") { m, ns, _ in "\(g(m, ns, 1)) running" },
+            rule("^原生\\s*(.+)$") { m, ns, t in "Native \(t(g(m, ns, 1)))" },
+            rule("^广播\\s*(.+)$") { m, ns, t in "Broadcast \(t(g(m, ns, 1)))" },
+            rule("^(.+?)\\s*\\((AS[0-9]+)\\)$") { m, ns, t in "\(t(g(m, ns, 1))) (\(g(m, ns, 2)))" },
+            rule("^(.+?)\\s*\\(([0-9,]+)\\s*ms\\)$") { m, ns, t in "\(t(g(m, ns, 1))) (\(g(m, ns, 2)) ms)" },
+            rule("^今天\\s+([0-9:]+)$") { m, ns, _ in "Today \(g(m, ns, 1))" },
+            rule("^昨天\\s+([0-9:]+)$") { m, ns, _ in "Yesterday \(g(m, ns, 1))" },
+            rule("^([0-9,]+)\\s*天前$") { m, ns, _ in "\(g(m, ns, 1))d ago" },
+            rule("^([0-9,]+)\\s*小时前$") { m, ns, _ in "\(g(m, ns, 1))h ago" },
+            rule("^([0-9,]+)\\s*分钟前$") { m, ns, _ in "\(g(m, ns, 1))m ago" },
+            rule("^OCI GenAI\\s*·\\s*上下文\\s*([0-9A-Za-z]+)$") { m, ns, _ in "OCI GenAI · \(g(m, ns, 1)) Context" },
             rule("^近期失败\\s*([0-9,]+)\\s*次，已自动启用退避轮询保护$") { m, ns, _ in
                 "\(g(m, ns, 1)) recent failures; backoff polling enabled automatically"
             },
@@ -726,8 +798,35 @@ final class AppI18n {
             },
             rule("^正在测活代理节点\\s*(.+?)\\.\\.\\.$") { m, ns, _ in "Testing proxy node \(g(m, ns, 1))..." },
             rule("^启用\\s*(.+?)\\s*探测节点$") { m, ns, _ in "Enable \(g(m, ns, 1)) probe node" },
-            rule("^(.+?)\\s*SSH 连接成功$") { m, ns, _ in "\(g(m, ns, 1)) SSH connected" },
-            rule("^(.+?)\\s*配置已保存$") { m, ns, _ in "\(g(m, ns, 1)) config saved" },
+            // MARK: - 演示模式动态 Toast（需置于泛化状态规则之前，避免被截胡）
+            rule("^演示模式：(.+?)\\s*配置已保存$") { m, ns, t in "Demo: \(t(g(m, ns, 1))) config saved" },
+            rule("^演示模式：(.+?)\\s*SSH 连通正常$") { m, ns, t in "Demo: \(t(g(m, ns, 1))) SSH OK" },
+            rule("^演示模式：(.+?)\\s*已保存$") { m, ns, t in "Demo: \(t(g(m, ns, 1))) saved" },
+            rule("^演示模式：卷配置已更新为\\s*([0-9]+)\\s*GB\\s*·\\s*VPU\\s*([0-9]+)$") { m, ns, _ in
+                "Demo: Volume updated to \(g(m, ns, 1)) GB · VPU \(g(m, ns, 2))"
+            },
+            rule("^演示模式：已为\\s*(.+?)\\s*新增 IPv6 地址$") { m, ns, _ in "Demo: Added IPv6 for \(g(m, ns, 1))" },
+            rule("^演示模式：已创建 IAM 用户\\s*(.+)$") { m, ns, _ in "Demo: Created IAM user \(g(m, ns, 1))" },
+            rule("^演示模式：已同步租户\\s*(.+?)\\s*的云端实例列表$") { m, ns, _ in "Demo: Synced instances for \(g(m, ns, 1))" },
+            rule("^演示模式：已向\\s*(.+?)\\s*发送测试消息$") { m, ns, t in "Demo: Sent test message to \(t(g(m, ns, 1)))" },
+            rule("^演示模式：已导入租户\\s*(.+)$") { m, ns, _ in "Demo: Imported tenant \(g(m, ns, 1))" },
+            rule("^演示模式：已提交\\s*(\\S+)\\s+(.+?)\\s*备份$") { m, ns, t in
+                "Demo: Submitted \(t(g(m, ns, 2))) backup for \(g(m, ns, 1))"
+            },
+            rule("^演示模式：已新增\\s*([0-9]+)\\s*块附属 VNIC$") { m, ns, _ in "Demo: Added \(g(m, ns, 1)) secondary VNICs" },
+            rule("^演示模式：已新增\\s*(.+?)\\s*安全规则$") { m, ns, _ in "Demo: Added \(g(m, ns, 1)) security rule" },
+            rule("^演示模式：已更新为\\s*([0-9]+)C\\s*/\\s*([0-9]+)G$") { m, ns, _ in
+                "Demo: Updated to \(g(m, ns, 1))C / \(g(m, ns, 2))G"
+            },
+            rule("^演示模式：已更新任务 #([0-9]+) 配置$") { m, ns, _ in "Demo: Updated task #\(g(m, ns, 1))" },
+            rule("^演示模式：已解封\\s*(.+)$") { m, ns, _ in "Demo: Unbanned \(g(m, ns, 1))" },
+            rule("^演示模式：已订阅\\s*([0-9]+)\\s*个新区域$") { m, ns, _ in "Demo: Subscribed \(g(m, ns, 1)) new regions" },
+            rule("^演示模式：租户\\s*(.+?)\\s*探活正常（API 200）$") { m, ns, _ in
+                "Demo: Tenant \(g(m, ns, 1)) healthy (API 200)"
+            },
+
+            rule("^(.+?)\\s*SSH 连接成功$") { m, ns, t in "\(t(g(m, ns, 1))) SSH connected" },
+            rule("^(.+?)\\s*配置已保存$") { m, ns, t in "\(t(g(m, ns, 1))) config saved" },
             rule("^(.+?)\\s*(已启用|已关闭|已停用)$") { m, ns, t in "\(g(m, ns, 1)) \(t(g(m, ns, 2)))" },
             rule("^(.+?)\\s*·\\s*(已签发恢复码|未签发恢复码)$") { m, ns, t in
                 "\(g(m, ns, 1)) · \(t(g(m, ns, 2)))"
@@ -772,33 +871,6 @@ final class AppI18n {
             rule("^(.+?)（([0-9,]+)\\s*字节）$") { m, ns, _ in "\(g(m, ns, 1)) (\(g(m, ns, 2)) bytes)" },
             rule("^SSE 连接失败 \\(HTTP ([0-9]+)\\)$") { m, ns, _ in "SSE connection failed (HTTP \(g(m, ns, 1)))" },
             rule("^请求失败 \\(HTTP ([0-9]+)\\)$") { m, ns, _ in "Request failed (HTTP \(g(m, ns, 1)))" },
-
-            // MARK: - 演示模式动态 Toast
-            rule("^演示模式：(.+?)\\s*配置已保存$") { m, ns, _ in "Demo: \(g(m, ns, 1)) config saved" },
-            rule("^演示模式：(.+?)\\s*SSH 连通正常$") { m, ns, _ in "Demo: \(g(m, ns, 1)) SSH OK" },
-            rule("^演示模式：(.+?)\\s*已保存$") { m, ns, _ in "Demo: \(g(m, ns, 1)) saved" },
-            rule("^演示模式：卷配置已更新为\\s*([0-9]+)\\s*GB\\s*·\\s*VPU\\s*([0-9]+)$") { m, ns, _ in
-                "Demo: Volume updated to \(g(m, ns, 1)) GB · VPU \(g(m, ns, 2))"
-            },
-            rule("^演示模式：已为\\s*(.+?)\\s*新增 IPv6 地址$") { m, ns, _ in "Demo: Added IPv6 for \(g(m, ns, 1))" },
-            rule("^演示模式：已创建 IAM 用户\\s*(.+)$") { m, ns, _ in "Demo: Created IAM user \(g(m, ns, 1))" },
-            rule("^演示模式：已同步租户\\s*(.+?)\\s*的云端实例列表$") { m, ns, _ in "Demo: Synced instances for \(g(m, ns, 1))" },
-            rule("^演示模式：已向\\s*(.+?)\\s*发送测试消息$") { m, ns, _ in "Demo: Sent test message to \(g(m, ns, 1))" },
-            rule("^演示模式：已导入租户\\s*(.+)$") { m, ns, _ in "Demo: Imported tenant \(g(m, ns, 1))" },
-            rule("^演示模式：已提交\\s*(.+?)\\s*(.+?)\\s*备份$") { m, ns, t in
-                "Demo: Submitted \(t(g(m, ns, 2))) backup for \(g(m, ns, 1))"
-            },
-            rule("^演示模式：已新增\\s*([0-9]+)\\s*块附属 VNIC$") { m, ns, _ in "Demo: Added \(g(m, ns, 1)) secondary VNICs" },
-            rule("^演示模式：已新增\\s*(.+?)\\s*安全规则$") { m, ns, _ in "Demo: Added \(g(m, ns, 1)) security rule" },
-            rule("^演示模式：已更新为\\s*([0-9]+)C\\s*/\\s*([0-9]+)G$") { m, ns, _ in
-                "Demo: Updated to \(g(m, ns, 1))C / \(g(m, ns, 2))G"
-            },
-            rule("^演示模式：已更新任务 #([0-9]+) 配置$") { m, ns, _ in "Demo: Updated task #\(g(m, ns, 1))" },
-            rule("^演示模式：已解封\\s*(.+)$") { m, ns, _ in "Demo: Unbanned \(g(m, ns, 1))" },
-            rule("^演示模式：已订阅\\s*([0-9]+)\\s*个新区域$") { m, ns, _ in "Demo: Subscribed \(g(m, ns, 1)) new regions" },
-            rule("^演示模式：租户\\s*(.+?)\\s*探活正常（API 200）$") { m, ns, _ in
-                "Demo: Tenant \(g(m, ns, 1)) healthy (API 200)"
-            },
 
             // MARK: - 序号标识与计数括号（置底兜底）
             rule("^实例 #([0-9]+)$") { m, ns, _ in "Instance #\(g(m, ns, 1))" },

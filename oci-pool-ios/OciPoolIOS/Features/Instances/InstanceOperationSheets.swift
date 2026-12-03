@@ -311,10 +311,10 @@ struct InstanceResizeConfigSheet: View {
             VStack(spacing: 16) {
                 OciCard(palette: palette) {
                     VStack(spacing: 14) {
-                        Stepper("CPU 核心数：\(cpu) OCPU", value: $cpu, in: 1...24)
+                        Stepper(L("CPU 核心数：\(cpu) OCPU"), value: $cpu, in: 1...24)
                             .font(.system(size: 14, weight: .semibold, design: .monospaced))
                         Divider().overlay(palette.border)
-                        Stepper("物理内存：\(memory) GB", value: $memory, in: 1...256)
+                        Stepper(L("物理内存：\(memory) GB"), value: $memory, in: 1...256)
                             .font(.system(size: 14, weight: .semibold, design: .monospaced))
                     }
                 }
