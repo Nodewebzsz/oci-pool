@@ -79,10 +79,31 @@ function buildMonitorState(m, d) {
 
 function MonitorPage({ density }) {
   const { t: tr, lang } = useT();
-  const [s, setS] = useStateM(() => buildMonitorState({}, {}));
-  const [portrait, setPortrait] = useStateM(null);
+  const initialPrewarm = React.useMemo(() => {
+    const cache = window.__ocipMonitorPrewarm;
+    if (cache && typeof cache.ts === 'number' && (Date.now() - cache.ts) < 15000) {
+      window.__ocipMonitorPrewarm = null;
+      return cache;
+    }
+    return null;
+  }, []);
+  const [s, setS] = useStateM(() => {
+    if (initialPrewarm?.dashboardResponse?.success && initialPrewarm?.metricsResponse?.success) {
+      return buildMonitorState(initialPrewarm.metricsResponse.data || {}, initialPrewarm.dashboardResponse.data || {});
+    }
+    return buildMonitorState({}, {});
+  });
+  const [portrait, setPortrait] = useStateM(() => {
+    const p = initialPrewarm?.portraitResponse;
+    if (p?.success && p.data) return p.data;
+    if (p && typeof p.totalMainTenants === 'number') return p;
+    return null;
+  });
   const [portraitError, setPortraitError] = useStateM('');
-  const [activityLogs, setActivityLogs] = useStateM([]);
+  const [activityLogs, setActivityLogs] = useStateM(() => {
+    const lines = initialPrewarm?.logResponse?.lines;
+    return Array.isArray(lines) ? lines.slice(0, 10).map(parseLogLine) : [];
+  });
   const [loadError, setLoadError] = useStateM('');
 
   // 真实后端 · 加载仪表盘统计(GET /boot/dashboard-stats) + 系统指标(GET /boot/stats)

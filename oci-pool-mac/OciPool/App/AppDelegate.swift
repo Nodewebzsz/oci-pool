@@ -39,11 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindowController = wc
         presentMainWindow(reason: "launch")
 
-        // Login first — do NOT auto-start embedded Java.
-        // Backend starts only after user explicitly picks「本机使用」on the login page.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        // 立即触发会话恢复检查（存在有效 30 天免登记录时首帧已直出欢迎过渡页，无延迟闪烁）
+        DispatchQueue.main.async {
             Task {
-                Self.log("await user deployment choice (no auto backend start); lastMode=\(session.deploymentMode.rawValue)")
+                Self.log("bootstrap begin; lastMode=\(session.deploymentMode.rawValue) restoring=\(session.isRestoringSession)")
                 await session.bootstrap()
                 Self.log("bootstrap isLoggedIn=\(session.isLoggedIn)")
             }

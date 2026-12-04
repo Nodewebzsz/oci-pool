@@ -43,15 +43,41 @@ function useTabletLayout() {
   return matches;
 }
 
-// 品牌加载页 · authState === 'checking'(刷新后等待 /api/userInfo 返回)时出现,
-// 复用品牌云标 + 强调色渐变,替代原先的纯文本占位,让每次刷新都能看到完整品牌首屏。
-function BrandLoading() {
+// 品牌欢迎过渡页 · authState === 'checking' 时渲染，严格对齐 Stitch 01c 桌面端垂直中轴终稿。
+// 若用户已勾选 30 天记住登录（存在有效 ocip_remember_meta），呈现完整欢迎语、实时延迟端点胶囊与逃生切换入口。
+function BrandLoading({ rememberMeta, phase = 'checking', latencyMs = null, appVersion = '', design = 'claude', onEscape }) {
   const { t: tr } = useT();
+  const isClassic = design === 'classic';
+  const isRemembered = Boolean(rememberMeta);
+  const maskedUser = window.ociRememberMeta
+    ? window.ociRememberMeta.maskUsername(rememberMeta?.username)
+    : 'a***n';
+  const cleanVersion = String(appVersion || '').replace(/^[vV]-?/, '').trim();
+  const originLabel = (typeof window !== 'undefined' && window.location && window.location.origin)
+    ? window.location.origin
+    : '';
+  const latencyLabel = latencyMs != null
+    ? `${latencyMs}ms`
+    : (typeof window !== 'undefined' && window.location?.protocol === 'https:' ? 'HTTPS' : 'HTTP');
+  const statusText = isRemembered
+    ? (phase === 'prewarming' ? tr('restore.prewarmingStatus') : tr('restore.checkingStatus'))
+    : tr('restore.standardChecking');
+
+  // 对齐官方 PoolBrandMark 与 Stitch 01c 终稿色板
+  const markBg = isClassic ? '#0d1216' : '#26231f';
+  const markBorder = isClassic
+    ? 'color-mix(in srgb, var(--accent) 32%, transparent)'
+    : 'rgba(250, 249, 245, 0.16)';
+  const markCloud = isClassic ? '#e6edf3' : '#faf9f5';
+  const markShadow = isClassic
+    ? '0 20px 44px rgba(0, 0, 0, 0.56), 0 0 28px color-mix(in srgb, var(--accent) 14%, transparent)'
+    : '0 18px 40px rgba(38, 35, 31, 0.14), 0 6px 14px rgba(38, 35, 31, 0.08)';
+
   return (
     <div
       role="status"
       aria-live="polite"
-      aria-label={tr('app.authChecking')}
+      aria-label={statusText}
       style={{
         position: 'relative',
         minHeight: '100vh',
@@ -60,99 +86,177 @@ function BrandLoading() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        padding: '24px',
       }}
     >
       <style>{`
-        @keyframes ocip-load-drift { 0%,100%{ transform: translateY(0) scale(1); } 50%{ transform: translateY(-10px) scale(1.04); } }
-        @keyframes ocip-load-fade { from{ opacity:0; transform: translateY(12px); } to{ opacity:1; transform: translateY(0); } }
-        @keyframes ocip-load-bar { 0%{ left:-30%; width:34%; } 50%{ width:58%; } 100%{ left:112%; width:34%; } }
-        @keyframes ocip-load-ring { 0%{ transform: scale(0.9); opacity:0.7; } 60%{ transform: scale(1.25); opacity:0; } 100%{ transform: scale(1.25); opacity:0; } }
+        @keyframes ocip-load-fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(-8px); } }
+        @keyframes ocip-ring-inner { 0%, 100% { transform: scale(1); opacity: 0.32; } 50% { transform: scale(1.025); opacity: 0.45; } }
+        @keyframes ocip-ring-outer { 0%, 100% { transform: scale(1); opacity: 0.13; } 50% { transform: scale(1.035); opacity: 0.22; } }
+        @keyframes ocip-load-bar { 0% { left: -34%; width: 38%; } 50% { width: 58%; } 100% { left: 112%; width: 38%; } }
+        .ocip-restore-escape:hover { color: var(--fg-0) !important; }
+        .ocip-restore-escape:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+        @media (prefers-reduced-motion: reduce) {
+          .ocip-restore-ring-inner, .ocip-restore-ring-outer, .ocip-restore-bar, .ocip-restore-axis { animation: none !important; }
+        }
       `}</style>
 
-      {/* 环境光晕 */}
+      {/* 柔和环境光晕 */}
       <div aria-hidden="true" style={{
         position: 'absolute', inset: 0, pointerEvents: 'none',
-        backgroundImage: `radial-gradient(circle at 18% 22%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 42%),
-          radial-gradient(circle at 82% 78%, color-mix(in oklab, var(--accent) 8%, transparent), transparent 42%),
-          radial-gradient(circle at 50% 50%, color-mix(in oklab, var(--accent) 6%, transparent), transparent 58%)`,
+        backgroundImage: `radial-gradient(circle at 20% 22%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 42%),
+          radial-gradient(circle at 80% 78%, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 42%),
+          radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 56%)`,
       }} />
 
-      {/* 极淡网格 */}
+      {/* 极淡中心径向消散微网格（边缘纯净留白） */}
       <div aria-hidden="true" style={{
-        position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.55,
-        backgroundImage: `linear-gradient(to right, color-mix(in oklab, var(--fg-3) 12%, transparent) 1px, transparent 1px),
-          linear-gradient(to bottom, color-mix(in oklab, var(--fg-3) 12%, transparent) 1px, transparent 1px)`,
+        position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.35,
+        backgroundImage: `linear-gradient(to right, color-mix(in srgb, var(--fg-3) 14%, transparent) 1px, transparent 1px),
+          linear-gradient(to bottom, color-mix(in srgb, var(--fg-3) 14%, transparent) 1px, transparent 1px)`,
         backgroundSize: '46px 46px',
-        maskImage: 'radial-gradient(circle at 50% 50%, black, transparent 74%)',
-        WebkitMaskImage: 'radial-gradient(circle at 50% 50%, black, transparent 74%)',
+        maskImage: 'radial-gradient(circle at 50% 47%, black 0%, transparent 54%)',
+        WebkitMaskImage: 'radial-gradient(circle at 50% 47%, black 0%, transparent 54%)',
       }} />
 
-      {/* 居中品牌区 */}
-      <div style={{
+      {/* 居中品牌垂直中轴区 */}
+      <div className="ocip-restore-axis" style={{
         position: 'relative', zIndex: 1,
-        display: 'flex', flexDirection: 'column', alignItems: 'center',
-        animation: 'ocip-load-fade 620ms cubic-bezier(0.4, 0, 0.2, 1) both',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center',
+        transform: 'translateY(-8px)',
+        animation: 'ocip-load-fade 380ms cubic-bezier(0.22, 1, 0.36, 1) both',
       }}>
-        {/* 标识 · 呼吸 + 波纹环 */}
-        <div style={{ position: 'relative', width: 92, height: 92 }}>
-          <div aria-hidden="true" style={{
-            position: 'absolute', inset: 0, borderRadius: 26,
-            border: '1px solid color-mix(in oklab, var(--accent) 55%, transparent)',
-            animation: 'ocip-load-ring 2.4s ease-out infinite',
+        {/* 92×92 官方 PoolBrandMark + 柔和双圈同心环 */}
+        <div style={{ position: 'relative', width: 92, height: 92, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div aria-hidden="true" className="ocip-restore-ring-outer" style={{
+            position: 'absolute', inset: -19, borderRadius: 40,
+            border: '1px solid var(--accent)', opacity: 0.13, pointerEvents: 'none',
+            animation: 'ocip-ring-outer 3.6s ease-in-out infinite',
           }} />
-          <div aria-hidden="true" style={{
-            position: 'absolute', inset: 0, borderRadius: 26,
-            border: '1px solid color-mix(in oklab, var(--accent) 40%, transparent)',
-            animation: 'ocip-load-ring 2.4s ease-out infinite',
-            animationDelay: '0.8s',
+          <div aria-hidden="true" className="ocip-restore-ring-inner" style={{
+            position: 'absolute', inset: -9, borderRadius: 32,
+            border: '1.25px solid var(--accent)', opacity: 0.32, pointerEvents: 'none',
+            animation: 'ocip-ring-inner 3.6s ease-in-out infinite',
           }} />
           <div style={{
-            width: 92, height: 92, borderRadius: 26,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: 'var(--shadow-md)',
-            animation: 'ocip-load-drift 5s ease-in-out infinite',
+            position: 'relative', width: 92, height: 92, borderRadius: 26,
+            boxShadow: markShadow, display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
-            <PoolBrandMark size={92} />
+            <svg width="92" height="92" viewBox="0 0 64 64" fill="none" role="img" aria-label={tr('brand.name')} style={{ display: 'block' }}>
+              <rect x="1" y="1" width="62" height="62" rx="17" fill={markBg} stroke={markBorder} strokeWidth="1.6" />
+              <g fill="none" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke={markCloud} />
+                <path d="m32 30 11 6-11 6-11-6Z" fill="var(--accent)" />
+                <path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="var(--accent)" />
+              </g>
+            </svg>
           </div>
         </div>
 
-        {/* 品牌名 */}
-        <div style={{ textAlign: 'center', marginTop: 22 }}>
-          <div style={{
-            fontSize: 'var(--brand-title-size)', fontWeight: 'var(--brand-title-weight)', letterSpacing: 'var(--brand-title-spacing)',
-            color: 'var(--fg-0)', fontFamily: 'var(--font-serif)',
-          }}>
-            {tr('brand.name')}
-          </div>
-          <div style={{
-            marginTop: 7, fontSize: 12, letterSpacing: 2.2,
-            color: 'var(--fg-2)', fontFamily: 'var(--font-sans)',
-          }}>
-            {tr('brand.tagline')}
-          </div>
-        </div>
-
-        {/* 加载条 */}
+        {/* 绝对居中品牌主标题 */}
         <div style={{
-          width: 190, height: 3, borderRadius: 999, marginTop: 22,
-          background: 'var(--bg-2)', overflow: 'hidden',
+          marginTop: 24, fontSize: 28, fontWeight: 700, letterSpacing: 2, lineHeight: 1.2,
+          color: 'var(--fg-0)', fontFamily: 'var(--font-serif)', whiteSpace: 'nowrap',
         }}>
-          <div style={{ position: 'relative', height: '100%' }}>
-            <div style={{
-              position: 'absolute', top: 0, height: '100%', borderRadius: 999,
-              background: 'var(--accent)',
-              animation: 'ocip-load-bar 1.5s ease-in-out infinite',
-            }} />
-          </div>
+          {tr('brand.name')}
         </div>
 
-        {/* 状态说明 */}
+        {/* 单行个性化欢迎副标题 */}
         <div style={{
-          marginTop: 16, fontSize: 11, letterSpacing: 0.8, color: 'var(--fg-3)',
-          fontFamily: 'var(--font-mono)',
+          marginTop: 8, fontSize: 13.5, fontWeight: 500, letterSpacing: 0.5, lineHeight: 1.45,
+          color: 'var(--fg-2)', fontFamily: 'var(--font-sans)', whiteSpace: 'nowrap',
+          maxWidth: 'calc(100vw - 48px)', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>
-          {tr('app.authChecking')}
+          {isRemembered ? (
+            <>
+              {tr('restore.welcomePrefix')}
+              <strong style={{ fontWeight: 600, color: 'var(--fg-0)' }}>{maskedUser}</strong>
+              {tr('restore.subtitleSuffix')}
+            </>
+          ) : tr('brand.tagline')}
         </div>
+
+        {/* 200×3px 纤细对称流光进度条 */}
+        <div style={{
+          width: 200, height: 3, borderRadius: 999, marginTop: 24,
+          background: 'var(--border)', overflow: 'hidden', position: 'relative',
+        }}>
+          <div className="ocip-restore-bar" style={{
+            position: 'absolute', top: 0, left: 0, width: '58%', height: '100%', borderRadius: 999,
+            background: 'var(--accent)',
+            animation: 'ocip-load-bar 1.5s ease-in-out infinite',
+          }} />
+        </div>
+
+        {/* 单行等宽实时状态说明 */}
+        <div style={{
+          marginTop: 15, fontSize: 12, fontWeight: 500, letterSpacing: 0.35, color: 'var(--fg-3)',
+          fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap',
+          maxWidth: 'calc(100vw - 48px)', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}>
+          {statusText}
+        </div>
+
+        {/* 单枚水平合一轻量端点与逃生胶囊（30 天免登态展示，强制不折行） */}
+        {isRemembered && (
+          <div style={{
+            marginTop: 28, height: 36, padding: '0 16px', borderRadius: 999,
+            background: 'var(--bg-1)', border: '1px solid var(--border)',
+            boxShadow: 'var(--shadow-sm)',
+            display: 'inline-flex', alignItems: 'center', gap: 12,
+            whiteSpace: 'nowrap', maxWidth: 'calc(100vw - 32px)',
+          }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, whiteSpace: 'nowrap' }}>
+              <span aria-hidden="true" style={{
+                width: 7, height: 7, borderRadius: '50%', flexShrink: 0,
+                background: 'var(--cyan)',
+                boxShadow: '0 0 0 3px color-mix(in srgb, var(--cyan) 16%, transparent)',
+              }} />
+              <span style={{
+                fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600,
+                color: 'var(--fg-0)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 260,
+              }}>
+                {originLabel}
+              </span>
+              <span style={{
+                padding: '2px 7px', borderRadius: 999,
+                background: 'var(--success-soft)', color: 'var(--success)',
+                fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, lineHeight: 1.35,
+                whiteSpace: 'nowrap', flexShrink: 0,
+              }}>
+                {latencyLabel}
+              </span>
+            </span>
+
+            <span aria-hidden="true" style={{ width: 1, height: 13, background: 'var(--border-strong)', flexShrink: 0 }} />
+
+            <button
+              type="button"
+              className="ocip-restore-escape"
+              onClick={onEscape}
+              style={{
+                background: 'none', border: 0, padding: 0, margin: 0, cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: 4,
+                fontSize: 12, fontWeight: 500, color: 'var(--fg-2)',
+                fontFamily: 'var(--font-sans)', whiteSpace: 'nowrap', flexShrink: 0,
+              }}
+            >
+              <span>{tr('restore.switchAction')}</span>
+              <span aria-hidden="true" style={{ color: 'var(--accent)', fontSize: 14, lineHeight: 1 }}>›</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 底部安静单行版本签名 */}
+      <div style={{
+        position: 'absolute', bottom: 24, left: 0, right: 0, zIndex: 1,
+        textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 11.5, fontWeight: 500,
+        letterSpacing: 0.3, color: 'var(--fg-3)', opacity: 0.78, whiteSpace: 'nowrap',
+      }}>
+        {isRemembered
+          ? `${tr('brand.name')}${cleanVersion ? ` v${cleanVersion}` : ''} · ${tr('restore.footnoteSuffix')}`
+          : tr('app.authChecking')}
       </div>
     </div>
   );
@@ -168,9 +272,20 @@ function AppInner() {
   const isTabletLayout = useTabletLayout();
   const [tabletSidebarOpen, setTabletSidebarOpen] = useStateA(false);
 
-  // 后端 sa-token 会话是唯一登录依据；本地存储只保留纯 UI 偏好。
+  // 后端 sa-token 会话是唯一登录依据；本地存储只保留纯 UI 偏好与非敏感免登展示元数据。
   const [authState, setAuthState] = useStateA('checking');
+  const [rememberMeta, setRememberMeta] = useStateA(() => (
+    window.ociRememberMeta ? window.ociRememberMeta.read() : null
+  ));
+  const [restorePhase, setRestorePhase] = useStateA('checking');
+  const [restoreLatencyMs, setRestoreLatencyMs] = useStateA(null);
+  const [splashVersion, setSplashVersion] = useStateA(() => {
+    try { return localStorage.getItem('oci_cached_app_version') || ''; } catch (_) { return ''; }
+  });
+  const restoreCancelledRef = React.useRef(false);
+
   const login = React.useCallback(() => {
+    setRememberMeta(window.ociRememberMeta ? window.ociRememberMeta.read() : null);
     setAuthState('authenticated');
     // 登录成功后回到登录前想访问的受保护页;没有则回到监控面板
     let target = null;
@@ -185,6 +300,10 @@ function AppInner() {
     }
   }, []);
   const logout = React.useCallback(() => {
+    restoreCancelledRef.current = true;
+    window.__ocipMonitorPrewarm = null;
+    if (window.ociRememberMeta) window.ociRememberMeta.clear();
+    setRememberMeta(null);
     setAuthState('anonymous');
     window.sessionStorage.removeItem('ocip-auth-target');
     window.ociApi.request('/perform_logout', { method: 'POST' }).catch((error) => {
@@ -194,22 +313,106 @@ function AppInner() {
   }, []);
   React.useEffect(() => {
     let active = true;
-    // 让品牌加载页至少展示一小段时间,避免本地/快速响应时只闪一瞬就消失。
-    const MIN_SPLASH_MS = 420;
+    restoreCancelledRef.current = false;
+    const hadRememberedMeta = Boolean(window.ociRememberMeta && window.ociRememberMeta.read());
+
+    // 若本地尚未缓存版本号，静默探测 /api/version/check 供过渡页底部签名展示
+    if (!splashVersion) {
+      fetch('/api/version/check').then((r) => r.json()).then((info) => {
+        if (!active || !info || !info.currentVersion) return;
+        setSplashVersion(info.currentVersion);
+        try { localStorage.setItem('oci_cached_app_version', info.currentVersion); } catch (_) {}
+      }).catch(() => {});
+    }
+
+    // 最小驻留 450ms，避免本地或高速网络下过渡页闪一下即消失
+    const MIN_SPLASH_MS = 450;
+    const PREWARM_TIMEOUT_MS = 550;
     const started = Date.now();
-    const settle = (state) => {
+    const pingStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+
+    const finishWithDwell = (nextState) => {
       const wait = Math.max(0, MIN_SPLASH_MS - (Date.now() - started));
-      setTimeout(() => { if (active) setAuthState(state); }, wait);
+      setTimeout(() => {
+        if (active && !restoreCancelledRef.current) setAuthState(nextState);
+      }, wait);
     };
+
+    const prewarmMonitor = () => {
+      const portraitPromise = (
+        window.ociServices?.boot?.tenantPortrait
+          ? window.ociServices.boot.tenantPortrait()
+          : window.ociApi.request('/boot/tenant-portrait')
+      ).catch(() => null);
+      return Promise.all([
+        window.ociApi.request('/boot/dashboard-stats').catch(() => null),
+        window.ociApi.request('/boot/stats').catch(() => null),
+        window.ociApi.request('/system/openLogs/json').catch(() => null),
+        portraitPromise,
+      ]).then(([dashboardResponse, metricsResponse, logResponse, portraitResponse]) => {
+        if (active && !restoreCancelledRef.current && dashboardResponse?.success && metricsResponse?.success) {
+          window.__ocipMonitorPrewarm = {
+            ts: Date.now(),
+            dashboardResponse,
+            metricsResponse,
+            logResponse,
+            portraitResponse,
+          };
+        }
+      }).catch(() => {});
+    };
+
     window.ociApi.request('/api/userInfo')
-      .then((response) => {
-        if (!active) return;
-        settle(response?.success && response?.code === 200 ? 'authenticated' : 'anonymous');
+      .then(async (response) => {
+        if (!active || restoreCancelledRef.current) return;
+        const nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        setRestoreLatencyMs(Math.max(1, Math.round(nowPerf - pingStart)));
+
+        if (response?.success && response?.code === 200) {
+          const remoteUsername = response?.data?.username || response?.username || '';
+          if (remoteUsername && window.ociRememberMeta) {
+            const updated = window.ociRememberMeta.updateUsername(remoteUsername);
+            if (updated) setRememberMeta(updated);
+          }
+          setRestorePhase('prewarming');
+          await Promise.race([
+            prewarmMonitor(),
+            new Promise((resolve) => setTimeout(resolve, PREWARM_TIMEOUT_MS)),
+          ]);
+          if (!active || restoreCancelledRef.current) return;
+          finishWithDwell('authenticated');
+        } else {
+          if (hadRememberedMeta) {
+            if (window.ociRememberMeta) window.ociRememberMeta.clear();
+            setRememberMeta(null);
+            try { window.sessionStorage.setItem('ocip-restore-expired-flash', '1'); } catch (_) {}
+          }
+          finishWithDwell('anonymous');
+        }
       })
-      .catch(() => {
-        if (active) settle('anonymous');
+      .catch((error) => {
+        if (!active || restoreCancelledRef.current) return;
+        if (hadRememberedMeta) {
+          if (error?.status === 401) {
+            if (window.ociRememberMeta) window.ociRememberMeta.clear();
+            setRememberMeta(null);
+            try { window.sessionStorage.setItem('ocip-restore-expired-flash', '1'); } catch (_) {}
+          } else {
+            try { window.sessionStorage.setItem('ocip-restore-unreachable-flash', '1'); } catch (_) {}
+          }
+        }
+        finishWithDwell('anonymous');
       });
-    const onUnauthorized = () => setAuthState('anonymous');
+    const onUnauthorized = () => {
+      restoreCancelledRef.current = true;
+      window.__ocipMonitorPrewarm = null;
+      if (hadRememberedMeta) {
+        try { window.sessionStorage.setItem('ocip-restore-expired-flash', '1'); } catch (_) {}
+      }
+      if (window.ociRememberMeta) window.ociRememberMeta.clear();
+      setRememberMeta(null);
+      setAuthState('anonymous');
+    };
     window.addEventListener('ocip:unauthorized', onUnauthorized);
     return () => {
       active = false;
@@ -399,7 +602,16 @@ function AppInner() {
   // The auth page still respects theme/accent/lang because those are set on
   // <html>/CSS variables above and via LangProvider around this component.
   if (authState === 'checking') {
-    return <BrandLoading />;
+    return (
+      <BrandLoading
+        rememberMeta={rememberMeta}
+        phase={restorePhase}
+        latencyMs={restoreLatencyMs}
+        appVersion={splashVersion}
+        design={currentAppearance.design}
+        onEscape={logout}
+      />
+    );
   }
   if (authState === 'anonymous') {
     return <AuthPage

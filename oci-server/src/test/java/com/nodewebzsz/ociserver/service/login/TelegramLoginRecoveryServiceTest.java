@@ -173,6 +173,28 @@ class TelegramLoginRecoveryServiceTest {
         assertTrue(service.issueForAccountLock("admin", "连续 MFA 验证码验证失败"));
     }
 
+    @Test
+    void queuedAutoIssueCannotUndoRecoveryOrRevocation() {
+        java.util.List<Runnable> queued = new java.util.ArrayList<>();
+        TelegramLoginRecoveryService.IssueResult issued = service.rotateRecoveryCode(false, "manual");
+        service.onAccountLockedAsync("admin", "locked", queued::add);
+        assertEquals(TelegramLoginRecoveryService.RecoveryResult.SUCCESS,
+                service.recover(CHAT_ID, CHAT_ID, BOT_TOKEN, "admin", issued.getRecoveryCode(), "my-oci-tenant"));
+        queued.remove(0).run();
+        assertFalse(service.getStatus().isHasActiveCode(), "old queued lock must not recreate a consumed code");
+
+        clock.advanceSeconds(61);
+        service.onAccountLockedAsync("admin", "locked", queued::add);
+        service.revokeRecoveryCode();
+        queued.remove(0).run();
+        assertFalse(service.getStatus().isHasActiveCode(), "old queued lock must not recreate a revoked code");
+
+        clock.advanceSeconds(61);
+        service.onAccountLockedAsync("admin", "new lock", queued::add);
+        queued.remove(0).run();
+        assertTrue(service.getStatus().isHasActiveCode(), "a newly triggered lock can still issue a code");
+    }
+
     private static final class MutableClock extends Clock {
         private final AtomicReference<Instant> current;
 

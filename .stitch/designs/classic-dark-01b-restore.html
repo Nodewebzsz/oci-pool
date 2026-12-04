@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=428, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>01b · 30天免登欢迎过渡（经典深色）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 428px;
+      height: 926px;
+      overflow: hidden;
+      background-color: #060a0d;
+      color: #f0f6fc;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .screen {
+      position: relative;
+      width: 428px;
+      height: 926px;
+      display: flex;
+      flex-direction: column;
+      background-color: #060a0d;
+      overflow: hidden;
+    }
+
+    /* 柔和双色深空微光晕 */
+    .ambient-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        radial-gradient(circle at 22% 24%, rgba(53, 193, 119, 0.14) 0%, transparent 48%),
+        radial-gradient(circle at 78% 76%, rgba(45, 212, 191, 0.09) 0%, transparent 48%),
+        radial-gradient(circle at 50% 44%, rgba(53, 193, 119, 0.08) 0%, transparent 52%);
+    }
+
+    /* iOS 原生状态栏 */
+    .status-bar {
+      position: relative;
+      z-index: 10;
+      height: 48px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #f0f6fc;
+      flex-shrink: 0;
+    }
+
+    .status-time {
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 主体垂直居中区 */
+    .hero {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0 28px 24px;
+      text-align: center;
+    }
+
+    @keyframes breatheRingOuter {
+      0%, 100% { transform: scale(1); opacity: 0.14; }
+      50% { transform: scale(1.03); opacity: 0.24; }
+    }
+
+    @keyframes breatheRingInner {
+      0%, 100% { transform: scale(1); opacity: 0.32; }
+      50% { transform: scale(1.02); opacity: 0.46; }
+    }
+
+    .brand-stage {
+      position: relative;
+      width: 76px;
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .brand-ring-outer {
+      position: absolute;
+      inset: -16px;
+      border-radius: 31px;
+      border: 1px solid #35c177;
+      opacity: 0.14;
+      pointer-events: none;
+      animation: breatheRingOuter 3.6s ease-in-out infinite;
+    }
+
+    .brand-ring-inner {
+      position: absolute;
+      inset: -8px;
+      border-radius: 25px;
+      border: 1.25px solid #35c177;
+      opacity: 0.32;
+      pointer-events: none;
+      animation: breatheRingInner 3.6s ease-in-out infinite;
+    }
+
+    .brand-mark {
+      position: relative;
+      width: 76px;
+      height: 76px;
+      border-radius: 20px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.52), 0 0 24px rgba(53, 193, 119, 0.14);
+      display: block;
+    }
+
+    .brand-title {
+      margin-top: 26px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      line-height: 1.2;
+      color: #f0f6fc;
+      white-space: nowrap;
+    }
+
+    .welcome-user {
+      margin-top: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: #f0f6fc;
+      white-space: nowrap;
+    }
+
+    .welcome-sub {
+      margin-top: 4px;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.45;
+      color: #8b949e;
+      white-space: nowrap;
+    }
+
+    /* 184x3px 流光进度条 */
+    .progress-track {
+      margin-top: 24px;
+      width: 184px;
+      height: 3px;
+      border-radius: 999px;
+      background-color: #161e24;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 58%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #238636 0%, #35c177 65%, #56e398 100%);
+      box-shadow: 0 0 10px rgba(53, 193, 119, 0.45);
+    }
+
+    .status-text {
+      margin-top: 14px;
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.2px;
+      color: #6e7681;
+      white-space: nowrap;
+    }
+
+    /* 单枚精致圆角端点胶囊 */
+    .endpoint-pill {
+      margin-top: 22px;
+      height: 36px;
+      padding: 0 10px 0 14px;
+      border-radius: 999px;
+      background-color: #11171c;
+      border: 1px solid #1e2a34;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: #2dd4bf;
+      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16);
+      flex-shrink: 0;
+    }
+
+    .endpoint-url {
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: #f0f6fc;
+      white-space: nowrap;
+    }
+
+    .latency-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: #0f291e;
+      color: #4ae390;
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
+    /* 轻量次级文字操作入口 */
+    .switch-link {
+      margin-top: 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #8b949e;
+      text-decoration: none;
+      white-space: nowrap;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    .switch-link .chevron {
+      color: #35c177;
+      font-size: 14px;
+      line-height: 1;
+    }
+
+    /* 底部安全区脚注与 Home Indicator */
+    .footer {
+      position: relative;
+      z-index: 10;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-bottom: 10px;
+    }
+
+    .footnote {
+      font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: rgba(139, 148, 158, 0.65);
+      margin-bottom: 18px;
+      white-space: nowrap;
+    }
+
+    .home-indicator {
+      width: 134px;
+      height: 5px;
+      border-radius: 999px;
+      background-color: rgba(240, 246, 252, 0.72);
+    }
+  </style>
+</head>
+<body>
+  <div class="screen">
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <!-- iOS 原生状态栏 -->
+    <header class="status-bar">
+      <span class="status-time">9:41</span>
+      <div class="status-icons" aria-hidden="true">
+        <svg width="16" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0.5" y="7.5" width="3" height="4" rx="1"/><rect x="4.8" y="5.2" width="3" height="6.3" rx="1"/><rect x="9.1" y="2.8" width="3" height="8.7" rx="1"/><rect x="13.4" y="0.5" width="3" height="11" rx="1"/></svg>
+        <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7.1a5.8 5.8 0 0 1 7.6 0"/><circle cx="8" cy="10.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+        <svg width="24" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.75" y="1" width="20.5" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.9"/><rect x="2.5" y="2.75" width="15.5" height="6.5" rx="1.4" fill="currentColor"/><path d="M22.5 4.2v3.6a1.4 1.4 0 0 0 0-3.6z" fill="currentColor" opacity="0.65"/></svg>
+      </div>
+    </header>
+
+    <!-- 垂直居中品牌欢迎过渡区 -->
+    <main class="hero">
+      <div class="brand-stage">
+        <div class="brand-ring-outer" aria-hidden="true"></div>
+        <div class="brand-ring-inner" aria-hidden="true"></div>
+        <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" width="76" height="76" viewBox="0 0 64 64" fill="none" role="img" aria-label="OCI-POOL">
+          <rect x="1" y="1" width="62" height="62" rx="17" fill="#0d1216" stroke="rgba(53,193,119,0.32)" stroke-width="1.6"/>
+          <g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#e6edf3"/>
+            <path d="m32 30 11 6-11 6-11-6Z" fill="#35c177"/>
+            <path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="#35c177"/>
+          </g>
+        </svg>
+      </div>
+
+      <h1 class="brand-title">OCI-POOL</h1>
+      <p class="welcome-user">欢迎回来，a***n</p>
+      <p class="welcome-sub">30 天安全免登已生效 · 多租户池化运维平台</p>
+
+      <div class="progress-track" role="progressbar" aria-valuenow="58" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill"></div>
+      </div>
+
+      <p class="status-text">正在校验免登凭证并预热集群概览…</p>
+
+      <div class="endpoint-pill">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="endpoint-url">https://oci.example.com</span>
+        <span class="latency-badge">28ms</span>
+      </div>
+
+      <a class="switch-link" href="#login">
+        <span>切换服务端或返回登录</span>
+        <span class="chevron" aria-hidden="true">›</span>
+      </a>
+    </main>
+
+    <!-- 底部脚注与 Home Indicator -->
+    <footer class="footer">
+      <div class="footnote">OCI-POOL iOS · v1.1.65</div>
+      <div class="home-indicator" aria-hidden="true"></div>
+    </footer>
+  </div>
+</body>
+</html>

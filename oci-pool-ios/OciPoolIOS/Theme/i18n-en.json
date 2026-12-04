@@ -6426,5 +6426,13 @@
   "）· 所在区域（如": ") · Region (e.g.",
   "，不可退订。订阅新区域后可在该区域创建实例。": ", cannot be unsubscribed. Subscribe new regions to launch instances there.",
   "💡 提示：点击预设模板将自动联动下方参数并生成任务备注，后续亦可在下方卡片中进行微调。": "💡 Tip: Presets auto-fill parameters and task remarks below; fine-tune anytime.",
-  "🟠 已代理": "🟠 Proxied"
+  "🟠 已代理": "🟠 Proxied",
+  "欢迎回来，": "Welcome back, ",
+  "30 天安全免登已生效 · 多租户池化运维平台": "30-day session active · Multi-Tenant Cloud Pool",
+  "正在校验免登凭证并预热集群概览…": "Verifying session & prewarming cluster overview…",
+  "会话有效 · 正在并行预热集群概览…": "Session verified · Prewarming cluster overview…",
+  "切换服务端或返回登录": "Switch server or sign in",
+  "远程服务暂不可达，请检查网络或切换服务端": "Remote server unreachable. Check network or switch server.",
+  "暂无近期开机或任务捕获动态，发起抢机后将实时显示在这里。": "No recent boot or capture activity. New activity will appear here when a boot task starts.",
+  "正在同步远端总览…": "Syncing remote overview…"
 }

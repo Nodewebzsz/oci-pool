@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OCI-POOL · 三端统一 30 天免登欢迎过渡页原型稿</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --page-bg: #eef1f4;
+    --panel-bg: #ffffff;
+    --panel-border: #d9dfe3;
+    --ink-0: #1f2428;
+    --ink-1: #57606a;
+    --ink-2: #768390;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  }
+  body {
+    font-family: var(--sans);
+    background: var(--page-bg);
+    color: var(--ink-0);
+    padding: 24px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1260px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+  /* 顶部规格栏 */
+  .doc-head {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .doc-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .doc-sub { font-size: 12.5px; color: var(--ink-1); margin-top: 4px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg {
+    display: inline-flex;
+    background: #f3f5f8;
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--ink-1);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+  .seg button.active { background: #1f2428; color: #ffffff; }
+  .play-btn {
+    border: 0;
+    background: #cc785c;
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: opacity 150ms ease, transform 120ms ease;
+  }
+  .play-btn:hover { opacity: 0.92; }
+  .play-btn:active { transform: scale(0.98); }
+
+  /* 主题变量定义（Claude 浅/深 + Classic 深/浅 四态） */
+  .theme-claude-light {
+    --t-bg: #f5f0e8; --t-card: #faf9f5; --t-tile: #efe9de;
+    --t-border: #e6dfd8; --t-border-strong: #d9d0c1;
+    --t-fg-0: #141413; --t-fg-2: #6c6a64; --t-fg-3: #8e8b82;
+    --t-accent: #cc785c; --t-accent-soft: rgba(204,120,92,0.14);
+    --t-teal: #3f9b8a; --t-teal-soft: rgba(63,155,138,0.14);
+    --t-warn: #c98a3b; --t-warn-soft: rgba(201,138,59,0.15);
+    --t-brand-bg: #26231f; --t-brand-border: rgba(250,249,245,0.16);
+    --t-brand-cloud: #faf9f5; --t-brand-resource: #cc785c;
+    --t-grid: rgba(142,139,130,0.055); --t-chrome: #efe9de;
+    --t-shadow: 0 12px 30px rgba(20,20,19,0.12);
+  }
+  .theme-claude-dark {
+    --t-bg: #181715; --t-card: #1f1e1b; --t-tile: #2e2b27;
+    --t-border: #34312c; --t-border-strong: #46423b;
+    --t-fg-0: #faf9f5; --t-fg-2: #a09d96; --t-fg-3: #7a776f;
+    --t-accent: #cc785c; --t-accent-soft: rgba(204,120,92,0.20);
+    --t-teal: #5db8a6; --t-teal-soft: rgba(93,184,166,0.18);
+    --t-warn: #e8a55a; --t-warn-soft: rgba(232,165,90,0.18);
+    --t-brand-bg: #302a25; --t-brand-border: #59473b;
+    --t-brand-cloud: #faf9f5; --t-brand-resource: #d98c72;
+    --t-grid: rgba(160,157,150,0.10); --t-chrome: #1f1e1b;
+    --t-shadow: 0 14px 36px rgba(0,0,0,0.45);
+  }
+  .theme-classic-dark {
+    --t-bg: #060a0d; --t-card: #0d1216; --t-tile: #151c21;
+    --t-border: #232a2f; --t-border-strong: #323c44;
+    --t-fg-0: #f6f9fb; --t-fg-2: #8d9398; --t-fg-3: #5d646a;
+    --t-accent: #35c177; --t-accent-soft: rgba(53,193,119,0.16);
+    --t-teal: #00b6be; --t-teal-soft: rgba(0,182,190,0.16);
+    --t-warn: #ef852e; --t-warn-soft: rgba(239,133,46,0.16);
+    --t-brand-bg: #0d1216; --t-brand-border: rgba(53,193,119,0.32);
+    --t-brand-cloud: #e6edf3; --t-brand-resource: #35c177;
+    --t-grid: rgba(139,148,158,0.055); --t-chrome: #0d1216;
+    --t-shadow: 0 14px 36px rgba(0,0,0,0.52);
+  }
+  .theme-classic-light {
+    --t-bg: #f4f7f9; --t-card: #ffffff; --t-tile: #eaf0f4;
+    --t-border: #d9dfe3; --t-border-strong: #c5ced5;
+    --t-fg-0: #1b2228; --t-fg-2: #5d646a; --t-fg-3: #81878c;
+    --t-accent: #24a15f; --t-accent-soft: rgba(36,161,95,0.14);
+    --t-teal: #0099a0; --t-teal-soft: rgba(0,153,160,0.14);
+    --t-warn: #d97724; --t-warn-soft: rgba(217,119,36,0.14);
+    --t-brand-bg: #102019; --t-brand-border: rgba(36,161,95,0.35);
+    --t-brand-cloud: #f6f9fb; --t-brand-resource: #35c177;
+    --t-grid: rgba(93,100,106,0.10); --t-chrome: #e9eff3;
+    --t-shadow: 0 12px 28px rgba(15,23,42,0.10);
+  }
+
+  .section-hd {
+    display: flex; align-items: center; gap: 9px; margin-bottom: 10px;
+  }
+  .step-badge {
+    width: 22px; height: 22px; border-radius: 6px; background: #1f2428; color: #fff;
+    font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .section-hd h2 { font-size: 14.5px; font-weight: 700; }
+  .section-hd span.note { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+
+  /* 三端同屏对照网格 */
+  .tri-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) 290px;
+    gap: 18px;
+    align-items: stretch;
+  }
+  @media (max-width: 1040px) {
+    .tri-grid { grid-template-columns: 1fr; }
+  }
+  .device-card {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .device-meta {
+    display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+  }
+  .device-meta strong { font-size: 13px; }
+  .device-meta .tag {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-1);
+    background: #f1f4f7; padding: 2px 8px; border-radius: 6px;
+  }
+
+  /* 模拟窗口内部 */
+  .sim-win {
+    position: relative;
+    height: 390px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--t-bg);
+    color: var(--t-fg-0);
+    border: 1px solid var(--t-border);
+    display: flex;
+    flex-direction: column;
+    transition: background 240ms ease, color 240ms ease;
+  }
+  .sim-win.ios {
+    border-radius: 34px;
+    border: 6px solid #15181d;
+    box-shadow: 0 16px 36px rgba(0,0,0,0.18);
+  }
+  .chrome {
+    height: 34px;
+    flex: 0 0 34px;
+    background: var(--t-chrome);
+    border-bottom: 1px solid var(--t-border);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--t-fg-2);
+    z-index: 5;
+  }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+  .url-box {
+    background: var(--t-card); border: 1px solid var(--t-border);
+    border-radius: 6px; padding: 2px 10px; font-family: var(--mono); font-size: 10.5px; color: var(--t-fg-2);
+  }
+  .win-body { position: relative; flex: 1; overflow: hidden; }
+
+  .layer {
+    position: absolute; inset: 0;
+    transition: opacity 320ms cubic-bezier(0.22,1,0.36,1), transform 320ms cubic-bezier(0.22,1,0.36,1);
+  }
+  .splash-layer {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; text-align: center;
+  }
+  .glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      radial-gradient(circle at 18% 20%, var(--t-accent-soft), transparent 44%),
+      radial-gradient(circle at 84% 80%, var(--t-teal-soft), transparent 44%);
+  }
+  .grid-bg {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--t-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--t-grid) 1px, transparent 1px);
+    background-size: 38px 38px;
+    mask-image: radial-gradient(circle at 50% 50%, black 15%, transparent 74%);
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, black 15%, transparent 74%);
+  }
+  .brand-wrap { position: relative; width: 72px; height: 72px; }
+  .ring {
+    position: absolute; inset: 0; border-radius: 21px;
+    border: 1.5px solid var(--t-accent);
+    animation: ringPulse 2.4s ease-out infinite;
+  }
+  .ring.r2 { animation-delay: 0.8s; border-width: 1px; }
+  .mark-box {
+    position: relative; width: 72px; height: 72px; border-radius: 21px;
+    box-shadow: var(--t-shadow);
+    animation: drift 4.6s ease-in-out infinite;
+  }
+  .brand-name { margin-top: 16px; font-size: 19px; font-weight: 700; letter-spacing: 1.2px; color: var(--t-fg-0); }
+  .brand-sub { margin-top: 5px; font-size: 12px; color: var(--t-fg-2); }
+  .bar-track {
+    width: 184px; height: 3px; border-radius: 99px; background: var(--t-tile);
+    margin-top: 18px; overflow: hidden; position: relative;
+  }
+  .bar-fill {
+    position: absolute; top: 0; height: 100%; border-radius: 99px;
+    background: var(--t-accent);
+    animation: slideBar 1.45s ease-in-out infinite;
+  }
+  .status-line {
+    margin-top: 12px; font-family: var(--mono); font-size: 11px; color: var(--t-fg-3);
+  }
+  .node-pill {
+    margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--t-card); border: 1px solid var(--t-border);
+    font-family: var(--mono); font-size: 10.5px; color: var(--t-fg-2);
+  }
+  .node-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--t-teal); display: block; }
+  .escape-btn {
+    margin-top: 10px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--t-border-strong); background: transparent;
+    color: var(--t-fg-2); font-size: 11px; font-weight: 500;
+  }
+  .ios-home {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 104px; height: 4px; border-radius: 99px; background: var(--t-fg-0); opacity: 0.35;
+  }
+
+  /* 预热主页层 */
+  .dash-layer {
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    opacity: 0; transform: scale(0.985); pointer-events: none;
+  }
+  .dash-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 700; }
+  .dash-pill {
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+    background: var(--t-teal-soft); color: var(--t-teal); font-weight: 600;
+  }
+  .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .kpi {
+    background: var(--t-card); border: 1px solid var(--t-border); border-radius: 10px; padding: 10px;
+  }
+  .kpi small { font-size: 10.5px; color: var(--t-fg-2); display: block; }
+  .kpi b { font-size: 18px; font-family: var(--mono); display: block; margin-top: 2px; color: var(--t-fg-0); }
+  .kpi span { font-size: 10px; font-family: var(--mono); color: var(--t-teal); }
+  .telemetry {
+    flex: 1; background: var(--t-card); border: 1px solid var(--t-border);
+    border-radius: 10px; padding: 10px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .prog { height: 5px; border-radius: 99px; background: var(--t-tile); overflow: hidden; margin-top: 6px; }
+  .prog > i { display: block; height: 100%; border-radius: 99px; }
+
+  .show-dash .splash-layer { opacity: 0; transform: scale(1.02); pointer-events: none; }
+  .show-dash .dash-layer { opacity: 1; transform: scale(1); pointer-events: auto; }
+
+  /* 4 种状态全集 */
+  .states-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 900px) { .states-grid { grid-template-columns: 1fr; } }
+  .state-card {
+    background: var(--panel-bg); border: 1px solid var(--panel-border);
+    border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .state-hd { display: flex; align-items: center; gap: 8px; }
+  .state-hd .code {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    background: #1f2428; color: #fff; padding: 2px 7px; border-radius: 5px;
+  }
+  .state-hd h3 { font-size: 13.5px; font-weight: 700; }
+  .state-desc { font-size: 12px; color: var(--ink-1); }
+  .mini-stage {
+    position: relative; height: 220px; border-radius: 11px; overflow: hidden;
+    background: var(--t-bg); border: 1px solid var(--t-border); color: var(--t-fg-0);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; text-align: center;
+  }
+  .warn-banner {
+    width: 100%; max-width: 310px; padding: 7px 11px; border-radius: 8px;
+    background: var(--t-warn-soft); color: var(--t-warn);
+    font-size: 11.5px; font-weight: 600; text-align: left;
+  }
+  .login-box {
+    width: 100%; max-width: 310px; background: var(--t-card); border: 1px solid var(--t-border);
+    border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left;
+  }
+  .fake-input {
+    height: 30px; border-radius: 7px; background: var(--t-tile); border: 1px solid var(--t-border);
+    padding: 0 10px; display: flex; align-items: center; font-family: var(--mono); font-size: 11.5px; color: var(--t-fg-2);
+  }
+  .fake-cta {
+    height: 32px; border-radius: 8px; background: var(--t-accent); color: #fff;
+    font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+  }
+
+  @keyframes drift { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-6px) scale(1.03)} }
+  @keyframes ringPulse { 0%{transform:scale(0.92);opacity:0.65} 68%{transform:scale(1.3);opacity:0} 100%{transform:scale(1.3);opacity:0} }
+  @keyframes slideBar { 0%{left:-34%;width:34%} 50%{width:54%} 100%{left:112%;width:34%} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="doc-head">
+    <div>
+      <div class="doc-title">OCI-POOL · 三端统一「30 天免登重进欢迎过渡页」设计原型</div>
+      <div class="doc-sub">以 Web 端 BrandLoading 为视觉母版，拉通 Web / macOS / iOS 第 0 帧零闪拦截、最小优雅驻留（~400ms）、首屏数据并行预热与 401 平滑回退</div>
+    </div>
+    <div class="toolbar">
+      <div class="seg" id="themeSeg">
+        <button data-t="theme-claude-light" class="active">Claude 浅色</button>
+        <button data-t="theme-claude-dark">Claude 深色</button>
+        <button data-t="theme-classic-dark">经典深色</button>
+        <button data-t="theme-classic-light">经典浅色</button>
+      </div>
+      <button id="playAllBtn" class="play-btn" type="button">▶ 播放三端同步过渡演示</button>
+    </div>
+  </header>
+
+  <!-- 板块 1：三端同屏家族视觉对照 -->
+  <section>
+    <div class="section-hd">
+      <span class="step-badge">1</span>
+      <h2>Web / Mac / iOS 三端同屏家族式对照</h2>
+      <span class="note">共享呼吸波纹云标 + 3px 强调色流光条 + 欢迎文案，保留各端原生窗口形态</span>
+    </div>
+
+    <div id="triRoot" class="tri-grid theme-claude-light">
+      <!-- Web -->
+      <div class="device-card">
+        <div class="device-meta">
+          <strong>Web 浏览器端</strong>
+          <span class="tag">HTML #root 首帧预埋 → React 无缝接力</span>
+        </div>
+        <div class="sim-win" data-sim>
+          <div class="chrome">
+            <div class="dots"><i style="background:#e0645c"></i><i style="background:#e8a55a"></i><i style="background:#5db872"></i></div>
+            <div class="url-box">https://oci.example.com/#/monitor</div>
+            <span>420ms 防闪</span>
+          </div>
+          <div class="win-body">
+            <div class="layer splash-layer">
+              <div class="glow"></div><div class="grid-bg"></div>
+              <div class="brand-wrap"><div class="ring"></div><div class="ring r2"></div><div class="mark-box" data-brand></div></div>
+              <div class="brand-name">OCI-POOL</div>
+              <div class="brand-sub">欢迎回来，a***n · 多租户池化运维平台</div>
+              <div class="bar-track"><div class="bar-fill"></div></div>
+              <div class="status-line">正在校验安全会话并预热概览…</div>
+              <div class="node-pill"><i></i><span>Sa-Token 30 天免登</span></div>
+            </div>
+            <div class="layer dash-layer">
+              <div class="dash-top"><span>集群监控概览</span><span class="dash-pill">● 数据已预热</span></div>
+              <div class="kpi-row">
+                <div class="kpi"><small>有效主账号</small><b>14</b><span>14/14 在线</span></div>
+                <div class="kpi"><small>运行中云实例</small><b>18 台</b><span>ARM 12 · AMD 6</span></div>
+              </div>
+              <div class="telemetry">
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t-fg-2)"><span>宿主机遥测</span><span style="font-family:var(--mono)">CPU 18% · RAM 42%</span></div>
+                <div>
+                  <div class="prog"><i style="width:32%;background:var(--t-accent)"></i></div>
+                  <div class="prog"><i style="width:54%;background:var(--t-teal)"></i></div>
+                </div>
+                <div style="font-size:10.5px;font-family:var(--mono);color:var(--t-fg-3)">过渡页淡出即直出真实 KPI，无二次骨架闪烁</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mac -->
+      <div class="device-card">
+        <div class="device-meta">
+          <strong>macOS 桌面端</strong>
+          <span class="tag">第 0 帧直出，彻底消除先闪登录页</span>
+        </div>
+        <div class="sim-win" data-sim>
+          <div class="chrome">
+            <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+          </div>
+          <div class="win-body">
+            <div class="layer splash-layer">
+              <div class="glow"></div><div class="grid-bg"></div>
+              <div class="brand-wrap"><div class="ring"></div><div class="ring r2"></div><div class="mark-box" data-brand></div></div>
+              <div class="brand-name">OCI-POOL</div>
+              <div class="brand-sub">欢迎回来，a***n · 正在自动进入控制台</div>
+              <div class="bar-track"><div class="bar-fill"></div></div>
+              <div class="status-line">正在唤醒本机核心引擎并验证免登凭证…</div>
+              <div class="node-pill"><i></i><span>http://localhost:9856</span></div>
+            </div>
+            <div class="layer dash-layer">
+              <div class="dash-top"><span>OCI-POOL · 监控台</span><span class="dash-pill">● 已自动登录</span></div>
+              <div class="kpi-row">
+                <div class="kpi"><small>多租户号池</small><b>14</b><span>跨区 API 正常</span></div>
+                <div class="kpi"><small>抢机调度引擎</small><b>3 项</b><span>运行中</span></div>
+              </div>
+              <div class="telemetry">
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t-fg-2)"><span>本机 Java 引擎</span><span style="font-family:var(--mono)">Ready · 24ms</span></div>
+                <div>
+                  <div class="prog"><i style="width:45%;background:var(--t-accent)"></i></div>
+                  <div class="prog"><i style="width:68%;background:var(--t-teal)"></i></div>
+                </div>
+                <div style="font-size:10.5px;font-family:var(--mono);color:var(--t-fg-3)">窗口标题始终为 OCI-POOL，不再闪现「登录」表单</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- iOS -->
+      <div class="device-card">
+        <div class="device-meta">
+          <strong>iOS 真机端</strong>
+          <span class="tag">升级为家族波纹 + 流光条</span>
+        </div>
+        <div class="sim-win ios" data-sim>
+          <div class="chrome" style="background:transparent;border-bottom:0;height:30px;padding:0 18px;">
+            <strong style="font-family:var(--mono);color:var(--t-fg-0)">9:41</strong>
+            <span style="width:64px;height:14px;border-radius:99px;background:#141413;opacity:0.85"></span>
+            <span style="font-family:var(--mono);color:var(--t-fg-0)">5G</span>
+          </div>
+          <div class="win-body">
+            <div class="layer splash-layer">
+              <div class="glow"></div><div class="grid-bg"></div>
+              <div class="brand-wrap"><div class="ring"></div><div class="ring r2"></div><div class="mark-box" data-brand></div></div>
+              <div class="brand-name" style="font-size:17px">OCI-POOL</div>
+              <div class="brand-sub" style="font-size:11.5px">欢迎回来，a***n</div>
+              <div class="bar-track" style="width:154px"><div class="bar-fill"></div></div>
+              <div class="status-line" style="font-size:10.5px">正在恢复安全会话…</div>
+              <div class="node-pill"><i></i><span>oci.example.com</span></div>
+              <div class="ios-home"></div>
+            </div>
+            <div class="layer dash-layer" style="padding:12px">
+              <div class="dash-top"><span>概览</span><span class="dash-pill">● 在线</span></div>
+              <div class="kpi-row">
+                <div class="kpi"><small>总 API</small><b>14</b><span>正常</span></div>
+                <div class="kpi"><small>实例</small><b>18</b><span>运行</span></div>
+              </div>
+              <div class="telemetry">
+                <div style="font-size:11px;font-weight:600">集群运维态势</div>
+                <div class="prog"><i style="width:40%;background:var(--t-accent)"></i></div>
+                <div class="prog"><i style="width:62%;background:var(--t-teal)"></i></div>
+                <div style="font-size:10px;font-family:var(--mono);color:var(--t-fg-3)">380ms 平滑淡入首页</div>
+              </div>
+              <div class="ios-home"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 板块 2：4 种生命周期状态全集 -->
+  <section>
+    <div class="section-hd">
+      <span class="step-badge">2</span>
+      <h2>全生命周期 4 种边界状态规范</h2>
+      <span class="note">兼顾极速缓存命中、本机慢启动可逃生与 401 过期安全回退</span>
+    </div>
+
+    <div id="statesRoot" class="states-grid theme-claude-light">
+      <div class="state-card">
+        <div class="state-hd"><span class="code">STATE 01</span><h3>标准免登快速恢复（&lt; 100ms 命中）</h3></div>
+        <div class="state-desc">启动第 0 帧直接呈现过渡页；即使 `/validateSession` 20ms 返回，仍保持 ~380ms 最小优雅驻留，同时后台并行预热概览 KPI 后交叉淡入主页。</div>
+        <div class="mini-stage">
+          <div class="glow"></div>
+          <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center">
+            <div style="width:50px;height:50px;border-radius:15px;box-shadow:var(--t-shadow)" data-brand></div>
+            <div style="margin-top:10px;font-size:14px;font-weight:700">欢迎回来，a***n</div>
+            <div class="bar-track" style="width:150px;margin-top:10px"><div class="bar-fill"></div></div>
+            <div class="status-line" style="margin-top:8px">会话有效 · 正在预热首屏核心数据…</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-hd"><span class="code">STATE 02</span><h3>Mac 本机模式多阶段引擎唤醒</h3></div>
+        <div class="state-desc">上次使用「本机模式」且勾选 30 天免登时，不再展示左半边登录插画，而在统一过渡页内演进「唤醒本机引擎 → 验证免登会话」两阶段状态。</div>
+        <div class="mini-stage">
+          <div class="glow"></div>
+          <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center">
+            <div style="width:50px;height:50px;border-radius:15px;box-shadow:var(--t-shadow)" data-brand></div>
+            <div style="margin-top:10px;font-size:14px;font-weight:700">OCI-POOL · 本机模式</div>
+            <div class="bar-track" style="width:150px;margin-top:10px"><div class="bar-fill"></div></div>
+            <div class="status-line" style="margin-top:8px">阶段 1/2 · 正在唤醒本机核心引擎 (localhost:9856)…</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-hd"><span class="code">STATE 03</span><h3>耗时 &gt; 2s 弱网 / 端口异常可中断逃生态</h3></div>
+        <div class="state-desc">防止远端服务器停机或本机启动慢时把用户锁死在过渡页：超过 2 秒后底部柔和浮现次级按钮，支持随时中断恢复并切回登录/更换节点。</div>
+        <div class="mini-stage">
+          <div class="glow"></div>
+          <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center">
+            <div style="width:48px;height:48px;border-radius:14px;box-shadow:var(--t-shadow)" data-brand></div>
+            <div class="bar-track" style="width:150px;margin-top:12px"><div class="bar-fill"></div></div>
+            <div class="status-line" style="margin-top:8px">连接耗时较长 · 正在重试远程节点…</div>
+            <div class="escape-btn">切换连接方式 / 返回登录</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-hd"><span class="code">STATE 04</span><h3>30 天凭据已过期（401）平滑回退</h3></div>
+        <div class="state-desc">服务端拒绝已过期 Cookie 时，自动清除本地过期记录与 Cookie，交叉淡入标准登录表单，并在顶部温和提示，预填上次管理员账号。</div>
+        <div class="mini-stage" style="gap:8px">
+          <div class="warn-banner">! 30 天免登会话已过期，请重新登录</div>
+          <div class="login-box">
+            <div class="fake-input">admin</div>
+            <div class="fake-input" style="opacity:0.65">输入登录密码…</div>
+            <div class="fake-cta">登录控制台</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function () {
+    var brandSVG =
+      '<svg width="100%" height="100%" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="1" y="1" width="62" height="62" rx="17" fill="var(--t-brand-bg)" stroke="var(--t-brand-border)" stroke-width="1.6"/>' +
+        '<g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="var(--t-brand-cloud)"/>' +
+          '<path d="m32 30 11 6-11 6-11-6Z" fill="var(--t-brand-resource)"/>' +
+          '<path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="var(--t-brand-resource)"/>' +
+        '</g>' +
+      '</svg>';
+
+    document.querySelectorAll('[data-brand]').forEach(function (el) {
+      el.innerHTML = brandSVG;
+    });
+
+    var triRoot = document.getElementById('triRoot');
+    var statesRoot = document.getElementById('statesRoot');
+    var themeBtns = document.querySelectorAll('#themeSeg button');
+    var playBtn = document.getElementById('playAllBtn');
+    var sims = document.querySelectorAll('[data-sim]');
+    var showingDash = false;
+    var timer = null;
+
+    themeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cls = btn.getAttribute('data-t');
+        themeBtns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+        ['theme-claude-light', 'theme-claude-dark', 'theme-classic-dark', 'theme-classic-light'].forEach(function (c) {
+          triRoot.classList.remove(c);
+          statesRoot.classList.remove(c);
+        });
+        triRoot.classList.add(cls);
+        statesRoot.classList.add(cls);
+      });
+    });
+
+    playBtn.addEventListener('click', function () {
+      if (timer) clearTimeout(timer);
+      if (showingDash) {
+        showingDash = false;
+        sims.forEach(function (s) { s.classList.remove('show-dash'); });
+        playBtn.textContent = '▶ 播放三端同步过渡演示';
+        return;
+      }
+      sims.forEach(function (s) { s.classList.remove('show-dash'); });
+      playBtn.textContent = '… 正在演示 420ms 校验与预热';
+      timer = setTimeout(function () {
+        showingDash = true;
+        sims.forEach(function (s) { s.classList.add('show-dash'); });
+        playBtn.textContent = '↻ 返回过渡页重新演示';
+      }, 720);
+    });
+  })();
+</script>
+</body>
+</html>

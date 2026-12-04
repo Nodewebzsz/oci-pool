@@ -5078,5 +5078,15 @@
   "）· 所在区域（如": ") · Region (e.g.",
   "，不可退订。订阅新区域后可在该区域创建实例。": ", cannot be unsubscribed. Subscribe new regions to launch instances there.",
   "💡 提示：点击预设模板将自动联动下方参数并生成任务备注，后续亦可在下方卡片中进行微调。": "💡 Tip: Presets auto-fill parameters and task remarks below; fine-tune anytime.",
-  "🟠 已代理": "🟠 Proxied"
+  "🟠 已代理": "🟠 Proxied",
+  "欢迎回来，": "Welcome back, ",
+  " · 多租户 Oracle Cloud 池化管理平台": " · Multi-Tenant Oracle Cloud Pool Platform",
+  "正在唤醒本机核心引擎 · 准备恢复 30 天免登会话…": "Waking local engine · Preparing 30-day session restore…",
+  "正在校验 30 天安全免登会话 · 并行预热集群概览…": "Verifying 30-day session · Prewarming cluster overview…",
+  "会话有效 · 正在并行预热集群概览数据…": "Session verified · Prewarming cluster overview…",
+  "切换连接 / 返回登录": "Switch connection / Sign in",
+  "Sa-Token 30 天安全免登会话恢复": "Sa-Token 30-day session restore",
+  "本机服务启动未就绪，请检查状态或切换连接方式": "Local backend is not ready. Check status or switch connection mode.",
+  "无法连接服务端，请检查服务状态或重新登录": "Cannot reach server. Check service status or sign in again.",
+  "本机": "Local"
 }

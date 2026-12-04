@@ -9,6 +9,13 @@ enum DeploymentMode: String, CaseIterable {
     var isRemote: Bool { self == .remote }
 }
 
+/// 30 天免登恢复过渡阶段（驱动过渡页单行等宽状态文案）
+enum SessionRestorePhase: Equatable {
+    case wakingLocalEngine
+    case verifying
+    case prewarming
+}
+
 /// Authentication + shell chrome state (no business list caches).
 /// Not marked @MainActor on the type: AppDelegate must touch `.shared` on the main
 /// thread only. Methods that update @Published should run on main.
@@ -21,6 +28,8 @@ final class AppSession: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var isBusy = false
     @Published private(set) var isRestoringSession = false
+    @Published private(set) var restorePhase: SessionRestorePhase = .verifying
+    @Published private(set) var restoreLatencyMs: Int? = nil
     @Published var restoreNotice: String?
     @Published private(set) var username: String = ""
     @Published private(set) var siteName: String = "OCI-POOL"
@@ -36,6 +45,7 @@ final class AppSession: ObservableObject {
     }
 
     private let auth = AuthService()
+    private var restoreEpoch: UInt64 = 0
     private let defaultsKey = "serverURL"
     private let remoteURLKey = "remoteServerURL"
     private let deploymentModeKey = "deploymentMode"
@@ -135,6 +145,18 @@ final class AppSession: ObservableObject {
                 UserDefaults.standard.set(Self.normalize(remote), forKey: defaultsKey)
             }
         }
+        // NOTE: 首帧窗口创建早于异步 bootstrap() 启动；存在有效 30 天免登记录时立即置为恢复态，
+        // 彻底避免启动首帧闪现登录表单与「OCI-POOL — 登录」标题。
+        if hasChosenDeploymentMode {
+            let initialURL = serverURL
+            if !initialURL.isEmpty, let saved = RememberedSessionStore.shared.load(for: initialURL) {
+                isRestoringSession = true
+                restorePhase = (deploymentMode == .local) ? .wakingLocalEngine : .verifying
+                if !saved.username.isEmpty {
+                    username = saved.username
+                }
+            }
+        }
     }
 
     private static func loadDeploymentMode() -> DeploymentMode {
@@ -194,14 +216,36 @@ final class AppSession: ObservableObject {
         objectWillChange.send()
     }
 
+    /// 主动取消当前 30 天免登恢复并清除本地免登记录，平滑返回登录页切换连接方式或账号
+    @MainActor
+    func cancelSessionRestore() {
+        restoreEpoch &+= 1
+        let base = serverURL
+        isRestoringSession = false
+        isLoggedIn = false
+        restoreLatencyMs = nil
+        restoreNotice = nil
+        RememberedSessionStore.shared.remove(for: base)
+        APIClient.shared.clearCookies(for: base)
+        if !base.isEmpty {
+            Task { await auth.logout(baseURL: base) }
+        }
+        AppDelegate.log("bootstrap: cancelled by user via transition escape hatch")
+    }
+
     @MainActor
     func bootstrap() async {
+        restoreEpoch &+= 1
+        let epoch = restoreEpoch
+        let startedAt = Date()
         isBusy = true
         defer { isBusy = false }
         isLoggedIn = false
         restoreNotice = nil
+        restoreLatencyMs = nil
 
         guard hasChosenDeploymentMode else {
+            isRestoringSession = false
             APIClient.shared.clearCookies(for: serverURL)
             AppDelegate.log("bootstrap: deployment mode not chosen yet")
             return
@@ -211,49 +255,121 @@ final class AppSession: ObservableObject {
         let targetURL = serverURL
         guard !targetURL.isEmpty,
               let saved = RememberedSessionStore.shared.load(for: targetURL) else {
+            isRestoringSession = false
             APIClient.shared.clearCookies(for: targetURL)
             AppDelegate.log("bootstrap: no remembered session for \(targetURL)")
             return
         }
 
         isRestoringSession = true
-        defer { isRestoringSession = false }
+        restorePhase = (targetMode == .local && BackendController.shared.state != .ready)
+            ? .wakingLocalEngine
+            : .verifying
+        if !saved.username.isEmpty {
+            self.username = saved.username
+        }
         AppDelegate.log("bootstrap: attempting 30-day session restore mode=\(targetMode.rawValue) url=\(targetURL)")
 
         if targetMode == .local {
             let ready = await BackendController.shared.ensureStartedAndWait()
+            guard epoch == restoreEpoch else { return }
             guard ready else {
+                restoreNotice = L("本机服务启动未就绪，请检查状态或切换连接方式")
+                isRestoringSession = false
                 AppDelegate.log("bootstrap: local backend failed to start; keep remembered record")
                 return
             }
         }
 
-        guard !isLoggedIn, deploymentMode == targetMode, serverURL == targetURL else {
+        guard epoch == restoreEpoch, !isLoggedIn, deploymentMode == targetMode, serverURL == targetURL else {
+            if epoch == restoreEpoch { isRestoringSession = false }
             AppDelegate.log("bootstrap: cancelled restore because mode/server changed")
             return
         }
 
+        restorePhase = .verifying
         APIClient.shared.restoreSaTokenCookie(saved.token, expiresAt: saved.expiresAt, for: targetURL)
+        let pingStart = Date()
         let result = await auth.validateSessionDetailed(baseURL: targetURL)
+        let rttMs = max(1, Int(Date().timeIntervalSince(pingStart) * 1000))
 
-        guard !isLoggedIn, deploymentMode == targetMode, serverURL == targetURL else { return }
+        guard epoch == restoreEpoch, !isLoggedIn, deploymentMode == targetMode, serverURL == targetURL else {
+            if epoch == restoreEpoch { isRestoringSession = false }
+            return
+        }
 
         switch result {
         case .valid:
+            restoreLatencyMs = rttMs
+            restorePhase = .prewarming
             if !saved.username.isEmpty {
                 self.username = saved.username
                 UserDefaults.standard.set(saved.username, forKey: userKey)
             }
+            // 并行预热监控概览接口（最多等待 450ms），同时确保最小 450ms 优雅驻留
+            await prewarmDashboardBounded(baseURL: targetURL, minDwellFrom: startedAt, minDwellSeconds: 0.45, maxPrewarmSeconds: 0.45)
+            guard epoch == restoreEpoch else { return }
             isLoggedIn = true
-            AppDelegate.log("bootstrap: restored remembered session user=\(self.username)")
+            isRestoringSession = false
+            AppDelegate.log("bootstrap: restored remembered session user=\(self.username) rtt=\(rttMs)ms")
         case .unauthorized:
             RememberedSessionStore.shared.remove(for: targetURL)
             APIClient.shared.clearCookies(for: targetURL)
             restoreNotice = L("30 天免登会话已失效，请重新登录")
+            await waitRemainingDwell(from: startedAt, minSeconds: 0.30)
+            guard epoch == restoreEpoch else { return }
+            isRestoringSession = false
             AppDelegate.log("bootstrap: remembered session rejected by server (401); cleared")
         case .unreachable:
+            restoreNotice = L("无法连接服务端，请检查服务状态或重新登录")
+            await waitRemainingDwell(from: startedAt, minSeconds: 0.30)
+            guard epoch == restoreEpoch else { return }
+            isRestoringSession = false
             AppDelegate.log("bootstrap: server unreachable during restore; keeping remembered record")
         }
+    }
+
+    private func waitRemainingDwell(from startedAt: Date, minSeconds: TimeInterval) async {
+        let elapsed = Date().timeIntervalSince(startedAt)
+        let remain = minSeconds - elapsed
+        if remain > 0.01 {
+            try? await Task.sleep(nanoseconds: UInt64(remain * 1_000_000_000))
+        }
+    }
+
+    private func prewarmDashboardBounded(
+        baseURL: String,
+        minDwellFrom startedAt: Date,
+        minDwellSeconds: TimeInterval,
+        maxPrewarmSeconds: TimeInterval
+    ) async {
+        let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let urls = [
+            URL(string: "\(base)/boot/dashboard-stats"),
+            URL(string: "\(base)/boot/stats")
+        ].compactMap { $0 }
+
+        let warmTask = Task {
+            await withTaskGroup(of: Void.self) { group in
+                for url in urls {
+                    group.addTask {
+                        _ = try? await APIClient.shared.getJSON(url)
+                    }
+                }
+            }
+        }
+
+        let deadline = Date().addingTimeInterval(maxPrewarmSeconds)
+        while !Task.isCancelled && Date() < deadline {
+            if Date().timeIntervalSince(startedAt) >= minDwellSeconds {
+                // 等待短切片让极快接口完成，不阻塞慢网进入
+                try? await Task.sleep(nanoseconds: 40_000_000)
+                break
+            }
+            try? await Task.sleep(nanoseconds: 35_000_000)
+        }
+        await waitRemainingDwell(from: startedAt, minSeconds: minDwellSeconds)
+        warmTask.cancel()
     }
 
     @MainActor
