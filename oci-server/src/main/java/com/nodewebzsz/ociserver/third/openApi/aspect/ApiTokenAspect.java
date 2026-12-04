@@ -1,5 +1,6 @@
 package com.nodewebzsz.ociserver.third.openApi.aspect;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
 import com.nodewebzsz.ociserver.third.openApi.annotation.RequireApiToken;
 import com.nodewebzsz.ociserver.pojo.request.ApiTokenConfig;
 import com.nodewebzsz.ociserver.service.impl.system.SystemConfigService;
@@ -71,6 +72,8 @@ public class ApiTokenAspect {
             // 继续执行原方法
             return joinPoint.proceed();
 
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Token验证过程中发生异常", e);
             return handleTokenError(response, "Token验证服务异常", 500);

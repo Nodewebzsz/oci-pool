@@ -1,6 +1,13 @@
 package com.nodewebzsz.ociserver.controller;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.param.ApiResponse;
 import com.nodewebzsz.ociserver.pojo.request.AbortMultipartUploadRequest;
 import com.nodewebzsz.ociserver.pojo.request.CommitMultipartUploadRequest;
@@ -82,36 +89,57 @@ public class OciObjectStorageController extends BaseController {
     public ApiResponse listBuckets(
             @RequestParam Long tenantId,
             @RequestParam(required = false, defaultValue = "100") Integer limit,
-            @RequestParam(required = false) String pageToken) {
+            @RequestParam(required = false) String pageToken,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
             Tenant tenant = tenantService.getById(tenantId);
             if (tenant == null) {
                 return ApiResponse.error("租户不存在");
             }
 
-            // 返回包含数据列表和下一页Token的Map
-            Map<String, Object> pageData = OciObjectStorageUtil.listBucketsPaginated(tenant, limit, pageToken);
-            List<BucketSummary> buckets = (List<BucketSummary>) pageData.get("items");
+            OciPermissions.require(tenant, "BASIC_READ");
+            String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+            String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+            String subKey = "buckets:" + limit + ":" + (pageToken != null ? pageToken.trim() : "");
+            OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.OBJECT_STORAGE, tenancy, regionCode, subKey), tenant);
+            OciCacheResult<Map<String, Object>> cached = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.OBJECT_STORAGE,
+                    cacheKey,
+                    refresh,
+                    () -> {
+                        Map<String, Object> pageData = OciObjectStorageUtil.listBucketsPaginated(tenant, limit, pageToken);
+                        @SuppressWarnings("unchecked")
+                        List<BucketSummary> buckets = (List<BucketSummary>) pageData.get("items");
+                        List<BucketVO> list = buckets.stream().map(b -> BucketVO.builder()
+                                .name(b.getName())
+                                .namespace(b.getNamespace())
+                                .timeCreated(b.getTimeCreated() != null ? b.getTimeCreated().toString() : null)
+                                .publicAccess(b.getFreeformTags() != null ? b.getFreeformTags().getOrDefault("accessType", "NoPublicAccess") : "NoPublicAccess")
+                                .build()
+                        ).collect(Collectors.toList());
+                        Map<String, Object> data = new HashMap<String, Object>();
+                        data.put("items", list);
+                        data.put("nextPage", pageData.get("nextPage"));
+                        return data;
+                    },
+                    map -> map != null && map.get("items") != null
+            );
 
-            List<BucketVO> result = buckets.stream().map(b -> BucketVO.builder()
-                    .name(b.getName())
-                    .namespace(b.getNamespace())
-                    .timeCreated(b.getTimeCreated() != null ? b.getTimeCreated().toString() : null)
-                    .publicAccess(b.getFreeformTags() != null ? b.getFreeformTags().getOrDefault("accessType", "NoPublicAccess") : "NoPublicAccess")
-                    .build()
-            ).collect(Collectors.toList());
-
-            // 重新包装分页结果
-            Map<String, Object> responseData = new HashMap<>();
-            // 模拟数据：桶为空且开关开启时返回 demo 存储桶
-            if (result.isEmpty() && mockDataService.isMockEnabled()) {
+            @SuppressWarnings("unchecked")
+            List<BucketVO> result = (List<BucketVO>) cached.getValue().get("items");
+            // 重新包装分页结果（不把 mock 数据混入缓存）
+            Map<String, Object> responseData = new HashMap<String, Object>();
+            if ((result == null || result.isEmpty()) && mockDataService.isMockEnabled()) {
                 responseData.put("items", mockDataService.storageBuckets());
             } else {
                 responseData.put("items", result);
             }
-            responseData.put("nextPage", pageData.get("nextPage")); // 如果没有下一页，这里会是null
+            responseData.put("nextPage", cached.getValue().get("nextPage"));
+            responseData.put("cached", cached.isCached());
 
             return ApiResponse.success(responseData);
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("获取存储桶列表失败, tenantId={}", tenantId, e);
             // 模拟数据：OCI 调用失败且开关开启时返回 demo 桶（演示环境无有效凭证）
@@ -144,6 +172,7 @@ public class OciObjectStorageController extends BaseController {
             return ApiResponse.error("创建存储桶失败: " + e.getMessage());
         }
     }
+
 
     /**
      * 获取存储桶中的对象列表

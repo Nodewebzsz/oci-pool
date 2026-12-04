@@ -2,6 +2,10 @@ import SwiftUI
 
 /// 22 · 租户区域与订阅管理子模块（对齐原型 22：3 格订阅摘要、已订阅区域卡片、可订阅区域搜索多选与一键订阅）
 struct TenantRegionsSectionView: View {
+    private enum AvailableRegionState {
+        case loading, loaded, failed
+    }
+
     let tenant: TenantItem
     let session: AppSession
     let palette: AppPalette
@@ -9,6 +13,7 @@ struct TenantRegionsSectionView: View {
 
     @State private var subscribedRegions: [TenantRegionRecord] = []
     @State private var unsubscribedRegions: [UnsubscribedRegionRecord] = []
+    @State private var availableRegionState: AvailableRegionState = .loading
     @State private var summary = TenantRegionSummaryModel()
     @State private var searchText: String = ""
     /// 存储后端要求的 regionKey（如 "SIN"、"NRT"），提交至 /tenants/subscribe-regions 的 regionKeys
@@ -16,6 +21,10 @@ struct TenantRegionsSectionView: View {
     @State private var isLoading: Bool = false
     @State private var isSubscribing: Bool = false
     @FocusState private var isSearchFocused: Bool
+
+    private var isLoadingEmptyRegionList: Bool {
+        !session.isDemoMode && availableRegionState == .loading && unsubscribedRegions.isEmpty
+    }
 
     /// 结合全局实例与任务实时计算指定区域的准确实例数与活跃抢机数，兼容后端中文区名与规范区域代码
     private func realCounts(for region: TenantRegionRecord) -> (instances: Int, tasks: Int) {
@@ -68,7 +77,7 @@ struct TenantRegionsSectionView: View {
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
                         Button {
-                            Task { await loadData() }
+                            Task { await loadData(forceRefresh: true) }
                         } label: {
                             HStack(spacing: 3) {
                                 if isLoading {
@@ -105,17 +114,8 @@ struct TenantRegionsSectionView: View {
                 palette: palette
             )
 
-            if isLoading && subscribedRegions.isEmpty {
-                OciCard(palette: palette) {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text(L("正在拉取租户已订阅区域数据…"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
-                }
+            if !session.isDemoMode && (isLoading || isLoadingEmptyRegionList) && subscribedRegions.isEmpty {
+                OciSkeletonQuotaRows(count: 3, headerHint: "正在拉取租户已订阅区域数据…", palette: palette)
             } else if subscribedRegions.isEmpty {
                 OciCard(palette: palette) {
                     Text(L("暂未拉取到已订阅区域，请点击上方「同步」重试。"))
@@ -208,7 +208,9 @@ struct TenantRegionsSectionView: View {
             // 3. 可订阅扩展区域（搜索 + 多选 regionKey + 提交订阅）
             OciSectionHeader(
                 title: "订阅更多 OCI 区域",
-                trailingText: selectedRegionKeys.isEmpty ? "可选 \(unsubscribedRegions.count) 区" : "已选 \(selectedRegionKeys.count) 区",
+                trailingText: isLoadingEmptyRegionList ? "加载中…" :
+                    (availableRegionState == .failed && unsubscribedRegions.isEmpty ? nil :
+                        (selectedRegionKeys.isEmpty ? "可选 \(unsubscribedRegions.count) 区" : "已选 \(selectedRegionKeys.count) 区")),
                 palette: palette
             )
 
@@ -251,7 +253,15 @@ struct TenantRegionsSectionView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border, lineWidth: 1))
 
-                    if filteredUnsubscribed.isEmpty {
+                    if isLoadingEmptyRegionList {
+                        OciSkeletonQuotaRows(count: 3, headerHint: "正在拉取可订阅区域…", palette: palette)
+                    } else if availableRegionState == .failed && unsubscribedRegions.isEmpty {
+                        Text(L("暂未拉取到可订阅区域，请点击上方「同步」重试。"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
+                    } else if filteredUnsubscribed.isEmpty {
                         Text(L(unsubscribedRegions.isEmpty ? "当前账号暂无可新增订阅的商用区域（或免费账号受限）" : "未找到匹配「\(searchText)」的可订阅区域"))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
@@ -321,7 +331,7 @@ struct TenantRegionsSectionView: View {
         }
     }
 
-    private func loadData() async {
+    private func loadData(forceRefresh: Bool = false) async {
         if session.isDemoMode {
             if subscribedRegions.isEmpty {
                 subscribedRegions = DemoDataCatalog.tenantRegions
@@ -332,17 +342,28 @@ struct TenantRegionsSectionView: View {
                     unsubscribedRegions: unsubscribedRegions.count
                 )
             }
+            availableRegionState = .loaded
             return
         }
+        guard !isLoading else { return }
         isLoading = true
+        availableRegionState = .loading
         defer { isLoading = false }
         let svc = TenantGovernanceBackendService(baseURL: session.serverURL, client: session.apiClient)
         async let regionsTask = try? svc.fetchTenantRegions(tenantId: tenant.id)
-        async let summaryTask = try? svc.fetchRegionSummary(tenantId: tenant.id)
-        async let unsubTask = try? svc.fetchUnsubscribedRegions(tenantId: tenant.id)
+        async let summaryTask = try? svc.fetchRegionSummary(tenantId: tenant.id, refresh: forceRefresh)
+        async let unsubTask = svc.fetchUnsubscribedRegions(tenantId: tenant.id, refresh: forceRefresh)
         if let list = await regionsTask { subscribedRegions = list }
         if let sum = await summaryTask { summary = sum }
-        if let unsub = await unsubTask { unsubscribedRegions = unsub }
+        do {
+            let result = try await unsubTask
+            guard !Task.isCancelled else { return }
+            unsubscribedRegions = result
+            availableRegionState = .loaded
+        } catch {
+            guard !Task.isCancelled else { return }
+            availableRegionState = .failed
+        }
     }
 
     private func submitSubscription() async {

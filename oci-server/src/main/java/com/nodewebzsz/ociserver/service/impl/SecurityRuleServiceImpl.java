@@ -1,7 +1,12 @@
 package com.nodewebzsz.ociserver.service.impl;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ociserver.pojo.domain.dto.OciClassLoaderPojo;
 import com.nodewebzsz.ociserver.utils.oracle.OciClassLoader;
 import com.nodewebzsz.ociserver.pojo.request.SecurityRuleDTO;
@@ -42,24 +47,47 @@ public class SecurityRuleServiceImpl implements SecurityRuleService {
 
     @Override
     public List<SecurityRuleDTO> getSecurityRules(String tenantId, String type) {
-        List<SecurityRuleDTO> rules = new ArrayList<>();
-        // 获取租户信息
+        return getSecurityRules(tenantId, type, false);
+    }
+
+    @Override
+    public List<SecurityRuleDTO> getSecurityRules(String tenantId, String type, boolean refresh) {
+        // 权限与租户校验严格前置
         Tenant tenant = tenantRepository.findById(Long.valueOf(tenantId))
                 .orElseThrow(() -> new RuntimeException("Tenant not found"));
         OciPermissions.require(tenant, "BASIC_READ");
+
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        String normalizedType = type != null ? type.trim() : "";
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.SECURITY_RULES, tenancy, regionCode, normalizedType), tenant);
+        try {
+            OciCacheResult<List<SecurityRuleDTO>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.SECURITY_RULES,
+                    cacheKey,
+                    refresh,
+                    () -> fetchSecurityRulesFromOci(tenant, type),
+                    list -> list != null
+            );
+            return new ArrayList<SecurityRuleDTO>(res.getValue());
+        } catch (RuntimeException e) {
+            log.warn("query rule security fail:{}", e.getMessage());
+            return new ArrayList<SecurityRuleDTO>();
+        } catch (Exception e) {
+            log.warn("query rule security fail:{}", e.getMessage());
+            return new ArrayList<SecurityRuleDTO>();
+        }
+    }
+
+    private List<SecurityRuleDTO> fetchSecurityRulesFromOci(Tenant tenant, String type) {
+        List<SecurityRuleDTO> rules = new ArrayList<SecurityRuleDTO>();
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-
-        try(VirtualNetworkClient vcnClient =VirtualNetworkClient.builder().build(provider)) {
-            // 创建OCI客户端
-            String compartmentId = provider.getTenantId(); // 使用租户的compartmentId
-
+        try (VirtualNetworkClient vcnClient = VirtualNetworkClient.builder().build(provider)) {
+            String compartmentId = provider.getTenantId();
             ListSecurityListsRequest listRequest = ListSecurityListsRequest.builder()
                     .compartmentId(compartmentId)
                     .build();
-
             ListSecurityListsResponse response = vcnClient.listSecurityLists(listRequest);
-
-            // 处理安全规则
             for (SecurityList securityList : response.getItems()) {
                 if ("ingress".equals(type)) {
                     securityList.getIngressSecurityRules().forEach(rule -> {
@@ -73,10 +101,22 @@ public class SecurityRuleServiceImpl implements SecurityRuleService {
                     });
                 }
             }
-        } catch (RuntimeException e) {
-            log.warn("query rule security fail:{}", e.getMessage());
         }
         return rules;
+    }
+
+    private void evictSecurityAndNetwork(Tenant tenant) {
+        if (tenant == null) {
+            return;
+        }
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciApiCacheManager.global().evictByTenancyAndRegion(
+                tenancy,
+                regionCode,
+                OciCacheDomain.SECURITY_RULES,
+                OciCacheDomain.NETWORK
+        );
     }
 
     @Override
@@ -85,6 +125,7 @@ public class SecurityRuleServiceImpl implements SecurityRuleService {
                 .orElseThrow(() -> new RuntimeException("Tenant not found"));
 
         addSecurityBaseRule(tenant, ruleDTO);
+        evictSecurityAndNetwork(tenant);
 
         // 后端兜底：检测危险规则（开放全地址 + 全协议/高危端口）→ 填充 warning 供前端提示，不阻断写入
         if (isDangerRule(ruleDTO)) {
@@ -300,6 +341,7 @@ public class SecurityRuleServiceImpl implements SecurityRuleService {
             } else {
                 throw new IllegalArgumentException("Invalid rule type: " + type);
             }
+            evictSecurityAndNetwork(tenant);
         } catch (Exception e) {
             throw new RuntimeException("Failed to delete security rule", e);
         }
@@ -633,6 +675,8 @@ public class SecurityRuleServiceImpl implements SecurityRuleService {
             }
             checkAndEnableRule(tenant);
         }
+        OciApiCacheManager.global().evictDomain(OciCacheDomain.SECURITY_RULES);
+        OciApiCacheManager.global().evictDomain(OciCacheDomain.NETWORK);
         return ApiResponse.success();
     }
 

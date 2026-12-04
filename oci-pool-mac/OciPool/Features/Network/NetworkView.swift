@@ -23,7 +23,7 @@ struct NetworkView: View {
             model.consumePendingTenantJump()
         }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            Task { await model.reloadAll() }
+            Task { await model.reloadAll(refresh: true) }
         }
         .sheet(item: $model.activeSheet) { sheet in
             NetworkSheetHost(sheet: sheet, model: model)
@@ -50,7 +50,7 @@ struct NetworkView: View {
                     }
                     .disabled(model.overview == nil || !model.canManage)
                     AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.loading) {
-                        Task { await model.reloadAll() }
+                        Task { await model.reloadAll(refresh: true) }
                     }
                 }
             },
@@ -233,7 +233,7 @@ struct NetworkView: View {
                     AppButton(title: "返回总览", systemImage: "arrow.left", kind: .secondary) { model.exitVcn() }
                     AppButton(title: "复制 OCID", systemImage: "doc.on.doc", kind: .secondary) { model.copyText(vcn.id, tip: "已复制 VCN OCID") }
                     AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.detailLoading) {
-                        Task { await model.loadVcnDetail(vcn) }
+                        Task { await model.loadVcnDetail(vcn, refresh: true) }
                     }
                 }
             },

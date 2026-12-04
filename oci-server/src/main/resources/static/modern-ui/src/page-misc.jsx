@@ -827,10 +827,10 @@ function ObjectPage() {
 
   // ─── 真实后端 · buckets(/oci/storage/buckets?tenantId=) ───
   const [localBuckets, setLocalBuckets] = React.useState([]);
-  const loadBuckets = React.useCallback(async () => {
+  const loadBuckets = React.useCallback(async (refresh = false) => {
     if (!tenantId) { setLocalBuckets([]); return; }
     try {
-      const json = await window.ociServices.storage.buckets({ tenantId, limit: 100 });
+      const json = await window.ociServices.storage.buckets({ tenantId, limit: 100, refresh: refresh ? true : undefined });
       if (!json || !json.success) return;
       const items = (json.data && json.data.items) || [];
       setLocalBuckets(items.map(b => ({ name: b.name, namespace: b.namespace, access: b.publicAccess || 'NoPublicAccess', size: '', objects: 0, timeCreated: b.timeCreated || '', created: b.timeCreated || '' })));
@@ -1010,6 +1010,7 @@ function ObjectPage() {
                   setLocalBuckets(prev => [{ name: form.name, access: form.access, size: '0 KB', objects: 0, created: new Date().toISOString().slice(0, 16).replace('T', ' ') }, ...prev]);
                   shell.showToast(tr('obj.created').replace('{name}', form.name), { kind: 'success' });
                   shell.closeModal();
+                  loadBuckets();
                 } else shell.showToast(tr('obj.createFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
               } catch (e) { shell.showToast(tr('obj.createFail').replace('{err}', e.message || e), { kind: 'error' }); }
             }}
@@ -1127,6 +1128,7 @@ function ObjectPage() {
                 if (j && j.success) {
                   shell.showToast(tr('obj.bucketCfg.saved'), { kind: 'success' });
                   shell.closeModal();
+                  await loadBuckets();
                   loadBucketDetail(activeBucket, namespace);
                 } else {
                   form.saving = false; paint();
@@ -1325,7 +1327,7 @@ function ObjectPage() {
             </CustomDropdown>
             <Button variant="outline" size="md" icon="refresh-cw"
               disabled={!currentTenant}
-              onClick={() => { loadBuckets(); shell.showToast(tr('obj.refreshed'), { kind: 'info' }); }}
+              onClick={() => { loadBuckets(true); shell.showToast(tr('obj.refreshed'), { kind: 'info' }); }}
             >{tr('obj.refresh')}</Button>
           </>
         }
@@ -1434,8 +1436,12 @@ function ObjectPage() {
                           try {
                             const ns = b.namespace || namespace;
                             const j = await window.ociServices.storage.deleteBucket({ tenantId, namespace: ns, bucketName: b.name });
-                            if (j && j.success) { setLocalBuckets(prev => prev.filter(x => x.name !== b.name)); if (activeBucket === b.name) setActiveBucket(null); shell.showToast(tr('obj.deletedBucket').replace('{name}', b.name), { kind: 'warn' }); }
-                            else shell.showToast(tr('obj.deleteFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
+                            if (j && j.success) {
+                              setLocalBuckets(prev => prev.filter(x => x.name !== b.name));
+                              if (activeBucket === b.name) setActiveBucket(null);
+                              shell.showToast(tr('obj.deletedBucket').replace('{name}', b.name), { kind: 'warn' });
+                              loadBuckets();
+                            } else shell.showToast(tr('obj.deleteFail').replace('{err}', (j && j.message) || ''), { kind: 'error' });
                           } catch (e) { shell.showToast(tr('obj.deleteFail').replace('{err}', e.message || e), { kind: 'error' }); }
                         },
                       });
@@ -1924,29 +1930,16 @@ function AIPage() {
 
   // ─── 可用模型元数据表(仅用于补齐 category/params/ctx 展示) ──
   // ─── 真实后端 · 当前租户可选模型(GET /system/ai/modelsByTenant) ──
-  const [availableModels, setAvailableModels] = React.useState([]);
-  React.useEffect(() => {
-    if (!currentTenant) { setAvailableModels([]); return; }
-    let alive = true;
-    window.ociServices.ai.modelsByTenant({ tenantId: currentTenant.id })
-      .then(arr => {
-        if (!alive) return;
-        const list = (Array.isArray(arr) ? arr : []).map(m => {
-          return {
-            id: m.id,
-            model: m.id,
-            name: m.name || m.modelName || m.id,
-            provider: m.provider || 'OCI',
-            category: 'chat',
-            params: '?',
-            ctx: '?',
-          };
-        });
-        setAvailableModels(list);
-      })
-      .catch(() => { if (alive) setAvailableModels([]); });
-    return () => { alive = false; };
-  }, [currentTenant]);
+  const { models, loading: modelsLoading, loadModels } = useAiModels(currentTenant?.id);
+  const availableModels = models.map(m => ({
+    id: m.id,
+    model: m.id,
+    name: m.name || m.modelName || m.id,
+    provider: m.provider || 'OCI',
+    category: 'chat',
+    params: '?',
+    ctx: '?',
+  }));
 
   // ─── 真实后端 · 已配置的 AI 记录(GET /system/telegramAiConfigs) ──
   const [tenantLinkOn, setTenantLinkOn] = React.useState(true);
@@ -2102,6 +2095,8 @@ function AIPage() {
               {tr('pageMisc.7bf2cb')}
               {currentTenant && <span className="num" style={{ color: 'var(--fg-3)', fontWeight: 400 }}>({availableModels.length})</span>}
             </div>
+            <Button size="xs" variant="outline" icon="refresh-cw" disabled={!currentTenant} loading={modelsLoading}
+              onClick={() => { setModelPage(1); loadModels(true); }}>{tr('common.refresh')}</Button>
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>

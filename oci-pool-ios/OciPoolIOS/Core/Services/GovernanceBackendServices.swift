@@ -359,8 +359,10 @@ struct TenantGovernanceBackendService {
         }
     }
 
-    func fetchRegionSummary(tenantId: Int64) async throws -> TenantRegionSummaryModel {
-        let raw = try await client.getJSON(baseURL, path: "/tenants/region-summary", query: ["tenantId": "\(tenantId)"], longTimeout: true)
+    func fetchRegionSummary(tenantId: Int64, refresh: Bool = false) async throws -> TenantRegionSummaryModel {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/tenants/region-summary", query: query, longTimeout: true)
         guard let obj = JSONParse.object(raw) else { return TenantRegionSummaryModel() }
         return TenantRegionSummaryModel(
             totalRegions: JSONParse.int(obj["totalRegions"]),
@@ -369,13 +371,15 @@ struct TenantGovernanceBackendService {
         )
     }
 
-    func fetchUnsubscribedRegions(tenantId: Int64) async throws -> [UnsubscribedRegionRecord] {
-        let raw = try await client.getJSON(baseURL, path: "/tenants/unsubscribed-regions", query: ["tenantId": "\(tenantId)"], longTimeout: true)
-        let arr = JSONParse.array(raw) ?? []
-        return arr.compactMap { m in
+    func fetchUnsubscribedRegions(tenantId: Int64, refresh: Bool = false) async throws -> [UnsubscribedRegionRecord] {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/tenants/unsubscribed-regions", query: query, longTimeout: true)
+        guard let arr = JSONParse.array(raw) else { throw APIError.invalidResponse }
+        return try arr.map { m in
             // 后端返回 {key: "SIN", name: "ap-singapore-1", cnName: "新加坡"}
             let code = JSONParse.nonEmptyString(m["name"]) ?? JSONParse.nonEmptyString(m["regionName"]) ?? ""
-            guard !code.isEmpty else { return nil }
+            guard !code.isEmpty else { throw APIError.invalidResponse }
             let key = JSONParse.nonEmptyString(m["key"]) ?? JSONParse.nonEmptyString(m["regionKey"]) ?? code
             let cn = JSONParse.nonEmptyString(m["cnName"])
                 ?? JSONParse.nonEmptyString(m["regionNameCh"])
@@ -408,11 +412,13 @@ struct TenantGovernanceBackendService {
     // MARK: F3 · 安全组 / 防火墙规则
 
     /// 后端 TenantController.getSecurityRules 必填 @RequestParam tenantId 与 type ("ingress" | "egress")
-    func fetchSecurityRules(tenantId: Int64, type: String) async throws -> [SecurityRuleRecord] {
+    func fetchSecurityRules(tenantId: Int64, type: String, refresh: Bool = false) async throws -> [SecurityRuleRecord] {
+        var query = ["tenantId": "\(tenantId)", "type": type]
+        if refresh { query["refresh"] = "true" }
         let raw = try await client.getJSON(
             baseURL,
             path: "/tenants/security-rules",
-            query: ["tenantId": "\(tenantId)", "type": type],
+            query: query,
             longTimeout: true
         )
         let arr: [[String: Any]]
@@ -485,8 +491,10 @@ struct TenantGovernanceBackendService {
 
     /// 对齐后端 UserRes.java：username, lifecycleState, userId, email, domain, active, canManage, canResetPassword, canDelete, currentPanelUser
     /// 同时接受 panelUserOcid（来自 Tenant.tenantId），确保即便旧版后端非托管模式未返回 currentPanelUser 也能准确保护当前面板用户
-    func fetchOracleUsers(tenantId: Int64, panelUserOcid: String = "") async throws -> [OciIamUserRecord] {
-        let raw = try await client.getJSON(baseURL, path: "/tenants/oracle-users", query: ["tenantId": "\(tenantId)"], longTimeout: true)
+    func fetchOracleUsers(tenantId: Int64, panelUserOcid: String = "", refresh: Bool = false) async throws -> [OciIamUserRecord] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/tenants/oracle-users", query: query, longTimeout: true)
         let arr: [[String: Any]]
         if let direct = JSONParse.array(raw) {
             arr = direct
@@ -584,11 +592,13 @@ struct TenantGovernanceBackendService {
         return try JSONParse.ensureSuccess(raw, fallback: "IAM 用户已删除")
     }
 
-    func fetchUserApiKeys(tenantId: Int64, userId: String) async throws -> [OciUserApiKeyRecord] {
+    func fetchUserApiKeys(tenantId: Int64, userId: String, refresh: Bool = false) async throws -> [OciUserApiKeyRecord] {
+        var query = ["tenantId": "\(tenantId)", "userId": userId]
+        if refresh { query["refresh"] = "true" }
         let raw = try await client.getJSON(
             baseURL,
             path: "/tenants/oracle-users/api-keys",
-            query: ["tenantId": "\(tenantId)", "userId": userId],
+            query: query,
             longTimeout: true
         )
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "查询 API 密钥失败")
@@ -647,11 +657,13 @@ struct TenantGovernanceBackendService {
         return try JSONParse.ensureSuccess(raw, fallback: "API 密钥已吊销")
     }
 
-    func fetchUserCredentialsSummary(tenantId: Int64, userId: String) async throws -> OciUserCredentialsSnapshot {
+    func fetchUserCredentialsSummary(tenantId: Int64, userId: String, refresh: Bool = false) async throws -> OciUserCredentialsSnapshot {
+        var query = ["tenantId": "\(tenantId)", "userId": userId]
+        if refresh { query["refresh"] = "true" }
         let raw = try await client.getJSON(
             baseURL,
             path: "/tenants/oracle-users/credentials",
-            query: ["tenantId": "\(tenantId)", "userId": userId],
+            query: query,
             longTimeout: true
         )
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "查询用户凭据汇总失败")

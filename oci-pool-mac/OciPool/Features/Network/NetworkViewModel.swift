@@ -92,7 +92,7 @@ final class NetworkViewModel: ObservableObject {
         }
     }
 
-    func loadTenantsAndConsumePending() async {
+    func loadTenantsAndConsumePending(refresh: Bool = false) async {
         let pending = NavigationState.shared.takePendingNetworkTenantId()
         do {
             let list = try await service.listParentTenants()
@@ -106,7 +106,7 @@ final class NetworkViewModel: ObservableObject {
             selectedTenantId = first.id
         }
         if !selectedTenantId.isEmpty {
-            await loadOverview()
+            await loadOverview(refresh: refresh)
         }
     }
 
@@ -123,23 +123,23 @@ final class NetworkViewModel: ObservableObject {
         }
     }
 
-    func reloadAll() async {
+    func reloadAll(refresh: Bool = false) async {
         if let vcn = activeVcn {
-            await loadVcnDetail(vcn)
+            await loadVcnDetail(vcn, refresh: refresh)
         } else if parentTenants.isEmpty {
-            await loadTenantsAndConsumePending()
+            await loadTenantsAndConsumePending(refresh: refresh)
         } else {
-            await loadOverview()
+            await loadOverview(refresh: refresh)
         }
     }
 
-    func loadOverview() async {
+    func loadOverview(refresh: Bool = false) async {
         guard let tid = tenantIdValue else { overview = nil; return }
         loading = true
         errorText = nil
         defer { loading = false }
         do {
-            overview = try await service.getOverview(tenantId: tid)
+            overview = try await service.getOverview(tenantId: tid, refresh: refresh)
         } catch {
             overview = nil
             errorText = error.localizedDescription
@@ -158,13 +158,13 @@ final class NetworkViewModel: ObservableObject {
         vcnDetail = nil
     }
 
-    func loadVcnDetail(_ vcn: NetworkVcnItem) async {
+    func loadVcnDetail(_ vcn: NetworkVcnItem, refresh: Bool = false) async {
         guard let tid = tenantIdValue else { return }
         detailLoading = true
         errorText = nil
         defer { detailLoading = false }
         do {
-            vcnDetail = try await service.getVcnDetail(tenantId: tid, vcnId: vcn.id, compartmentId: vcn.compartmentId)
+            vcnDetail = try await service.getVcnDetail(tenantId: tid, vcnId: vcn.id, compartmentId: vcn.compartmentId, refresh: refresh)
         } catch {
             errorText = error.localizedDescription
         }

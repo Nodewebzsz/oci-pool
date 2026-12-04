@@ -1,7 +1,19 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
+import com.oracle.bmc.core.requests.GetSubnetRequest;
+import com.oracle.bmc.core.requests.GetInternetGatewayRequest;
+import com.oracle.bmc.core.requests.GetNatGatewayRequest;
+import com.oracle.bmc.core.requests.GetPublicIpRequest;
+import com.oracle.bmc.model.BmcException;
+import javax.annotation.Resource;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.RegionEnum;
 import com.nodewebzsz.ociserver.config.ProxyContext;
 import com.nodewebzsz.ociserver.config.TenantProxyBinder;
@@ -74,6 +86,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.nodewebzsz.ocicommon.utils.OciPages;
+import com.nodewebzsz.ociserver.service.cache.OciResponseCopies;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -103,6 +117,9 @@ public class OciNetworkService {
     private final Function<SimpleAuthenticationDetailsProvider, VirtualNetwork> vcnClientFactory;
     private final BiFunction<Tenant, String, List<String>> compartmentIdsResolver;
 
+    @Resource
+    private OciMutationMonitor mutationMonitor;
+
     @Autowired
     public OciNetworkService(TenantRepository tenantRepository) {
         this(
@@ -111,7 +128,7 @@ public class OciNetworkService {
                 provider -> VirtualNetworkClient.builder()
                         .clientConfigurator(ProxyContext.get())
                         .build(provider),
-                OciNetworkService::defaultResolveCompartmentIds
+                (tenant, root) -> OciUtils.getAllCompartmentIdsStrict(tenant)
         );
     }
 
@@ -128,13 +145,77 @@ public class OciNetworkService {
     }
 
     public Map<String, Object> getOverview(Long tenantId) {
+        return getOverview(tenantId, false);
+    }
+
+    /**
+     * 获取 VCN 网络总览（权限校验前置，接入 L3 3 分钟缓存）
+     */
+    public Map<String, Object> getOverview(Long tenantId, boolean refresh) {
         final Tenant tenant = loadOciTenant(tenantId);
         OciPermissions.require(tenant, "BASIC_READ");
         final boolean canManage = OciPermissions.allows(tenant, "NETWORK_MANAGE");
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(
+                OciCacheDomain.NETWORK,
+                tenancy,
+                regionCode,
+                "overview:" + tenant.getId() + ":" + canManage
+        ), tenant);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.NETWORK,
+                    cacheKey,
+                    refresh,
+                    () -> loadOverviewFromOci(tenant, canManage),
+                    map -> map != null && map.get("summary") != null && !Boolean.TRUE.equals(map.get("partial"))
+            );
+            Map<String, Object> copy = OciResponseCopies.map(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private void evictNetworkCaches(Tenant tenant, boolean includeQuota) {
+        if (tenant == null) {
+            return;
+        }
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        if (includeQuota) {
+            OciApiCacheManager.global().evictByTenancyAndRegion(
+                    tenancy,
+                    regionCode,
+                    OciCacheDomain.NETWORK,
+                    OciCacheDomain.SECURITY_RULES,
+                    OciCacheDomain.VNIC,
+                    OciCacheDomain.QUOTA_SUMMARY,
+                    OciCacheDomain.QUOTA_PAGE
+            );
+        } else {
+            OciApiCacheManager.global().evictByTenancyAndRegion(
+                    tenancy,
+                    regionCode,
+                    OciCacheDomain.NETWORK,
+                    OciCacheDomain.SECURITY_RULES
+            );
+        }
+    }
+
+    private Map<String, Object> loadOverviewFromOci(Tenant tenant, boolean canManage) {
         return TenantProxyBinder.callWithTenant(tenant, () -> {
+            OciAggregateRead read = new OciAggregateRead();
             SimpleAuthenticationDetailsProvider provider = providerFactory.apply(tenant);
             String rootCompartmentId = provider.getTenantId();
-            List<String> compartmentIds = compartmentIdsResolver.apply(tenant, rootCompartmentId);
+            List<String> compartmentIds = new ArrayList<>(read.list("listCompartments",
+                    () -> compartmentIdsResolver.apply(tenant, rootCompartmentId)));
+            if (!compartmentIds.contains(rootCompartmentId)) compartmentIds.add(rootCompartmentId);
             String region = resolveRegionCode(tenant, provider);
 
             List<Map<String, Object>> vcnItems = new ArrayList<>();
@@ -157,18 +238,18 @@ public class OciNetworkService {
                 int nsgSum = 0;
                 Set<String> seenVcnIds = new LinkedHashSet<>();
                 for (String compartmentId : compartmentIds) {
-                    List<Vcn> vcns = safeListVcns(vcnClient, compartmentId);
+                    List<Vcn> vcns = safeListVcns(read, vcnClient, compartmentId);
                     for (Vcn vcn : vcns) {
                         if (vcn == null || !seenVcnIds.add(vcn.getId())) {
                             continue;
                         }
-                        List<Subnet> subnets = safeListSubnets(vcnClient, compartmentId, vcn.getId());
-                        List<RouteTable> routeTables = safeListRouteTables(vcnClient, compartmentId, vcn.getId());
-                        List<SecurityList> securityLists = safeListSecurityLists(vcnClient, compartmentId, vcn.getId());
-                        List<InternetGateway> igws = safeListInternetGateways(vcnClient, compartmentId, vcn.getId());
-                        List<NatGateway> nats = safeListNatGateways(vcnClient, compartmentId, vcn.getId());
-                        List<ServiceGateway> sgws = safeListServiceGateways(vcnClient, compartmentId, vcn.getId());
-                        List<NetworkSecurityGroup> nsgs = safeListNsgs(vcnClient, compartmentId, vcn.getId());
+                        List<Subnet> subnets = safeListSubnets(read, vcnClient, compartmentId, vcn.getId());
+                        List<RouteTable> routeTables = safeListRouteTables(read, vcnClient, compartmentId, vcn.getId());
+                        List<SecurityList> securityLists = safeListSecurityLists(read, vcnClient, compartmentId, vcn.getId());
+                        List<InternetGateway> igws = safeListInternetGateways(read, vcnClient, compartmentId, vcn.getId());
+                        List<NatGateway> nats = safeListNatGateways(read, vcnClient, compartmentId, vcn.getId());
+                        List<ServiceGateway> sgws = safeListServiceGateways(read, vcnClient, compartmentId, vcn.getId());
+                        List<NetworkSecurityGroup> nsgs = safeListNsgs(read, vcnClient, compartmentId, vcn.getId());
 
                         subnetsSum += subnets.size();
                         rtSum += routeTables.size();
@@ -190,7 +271,7 @@ public class OciNetworkService {
                         vcnItems.add(vcnMap);
                     }
 
-                    for (PublicIp ip : safeListRegionalPublicIps(vcnClient, compartmentId)) {
+                    for (PublicIp ip : safeListRegionalPublicIps(read, vcnClient, compartmentId)) {
                         publicIpItems.add(serializePublicIp(ip));
                     }
                 }
@@ -208,6 +289,7 @@ public class OciNetworkService {
                 summary.put("publicIpCount", publicIpItems.size());
 
                 Map<String, Object> result = new LinkedHashMap<>();
+                read.annotate(result);
                 result.put("tenantId", String.valueOf(tenant.getId()));
                 result.put("tenancyName", safeStr(tenant.getTenancyName()));
                 result.put("region", region);
@@ -222,13 +304,49 @@ public class OciNetworkService {
     }
 
     public Map<String, Object> getVcnDetail(Long tenantId, String vcnId, String compartmentIdParam) {
+        return getVcnDetail(tenantId, vcnId, compartmentIdParam, false);
+    }
+
+    /**
+     * 获取指定 VCN 详情（权限校验前置，接入 L3 3 分钟缓存）
+     */
+    public Map<String, Object> getVcnDetail(Long tenantId, String vcnId, String compartmentIdParam, boolean refresh) {
         if (StringUtils.isBlank(vcnId)) {
             throw new IllegalArgumentException("vcnId 不能为空");
         }
         final Tenant tenant = loadOciTenant(tenantId);
         OciPermissions.require(tenant, "BASIC_READ");
         final boolean canManage = OciPermissions.allows(tenant, "NETWORK_MANAGE");
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(
+                OciCacheDomain.NETWORK,
+                tenancy,
+                regionCode,
+                "vcn:" + tenant.getId() + ":" + vcnId.trim() + ":" + canManage
+        ), tenant, compartmentIdParam);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.NETWORK,
+                    cacheKey,
+                    refresh,
+                    () -> loadVcnDetailFromOci(tenant, vcnId, compartmentIdParam, canManage),
+                    map -> map != null && map.get("vcn") != null && !Boolean.TRUE.equals(map.get("partial"))
+            );
+            Map<String, Object> copy = OciResponseCopies.map(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private Map<String, Object> loadVcnDetailFromOci(Tenant tenant, String vcnId, String compartmentIdParam, boolean canManage) {
         return TenantProxyBinder.callWithTenant(tenant, () -> {
+            OciAggregateRead read = new OciAggregateRead();
             SimpleAuthenticationDetailsProvider provider = providerFactory.apply(tenant);
             return withVcn(provider, vcnClient -> {
                 Vcn vcn = vcnClient.getVcn(GetVcnRequest.builder().vcnId(vcnId.trim()).build()).getVcn();
@@ -239,14 +357,14 @@ public class OciNetworkService {
                         ? vcn.getCompartmentId()
                         : (StringUtils.isNotBlank(compartmentIdParam) ? compartmentIdParam.trim() : provider.getTenantId());
 
-                List<Subnet> subnets = safeListSubnets(vcnClient, compartmentId, vcn.getId());
-                List<RouteTable> routeTables = safeListRouteTables(vcnClient, compartmentId, vcn.getId());
-                List<SecurityList> securityLists = safeListSecurityLists(vcnClient, compartmentId, vcn.getId());
-                List<InternetGateway> igws = safeListInternetGateways(vcnClient, compartmentId, vcn.getId());
-                List<NatGateway> nats = safeListNatGateways(vcnClient, compartmentId, vcn.getId());
-                List<ServiceGateway> sgws = safeListServiceGateways(vcnClient, compartmentId, vcn.getId());
-                List<NetworkSecurityGroup> nsgs = safeListNsgs(vcnClient, compartmentId, vcn.getId());
-                List<DhcpOptions> dhcpList = safeListDhcpOptions(vcnClient, compartmentId, vcn.getId());
+                List<Subnet> subnets = safeListSubnets(read, vcnClient, compartmentId, vcn.getId());
+                List<RouteTable> routeTables = safeListRouteTables(read, vcnClient, compartmentId, vcn.getId());
+                List<SecurityList> securityLists = safeListSecurityLists(read, vcnClient, compartmentId, vcn.getId());
+                List<InternetGateway> igws = safeListInternetGateways(read, vcnClient, compartmentId, vcn.getId());
+                List<NatGateway> nats = safeListNatGateways(read, vcnClient, compartmentId, vcn.getId());
+                List<ServiceGateway> sgws = safeListServiceGateways(read, vcnClient, compartmentId, vcn.getId());
+                List<NetworkSecurityGroup> nsgs = safeListNsgs(read, vcnClient, compartmentId, vcn.getId());
+                List<DhcpOptions> dhcpList = safeListDhcpOptions(read, vcnClient, compartmentId, vcn.getId());
 
                 Map<String, String> routeTableNames = new HashMap<>();
                 for (RouteTable rt : routeTables) {
@@ -411,11 +529,10 @@ public class OciNetworkService {
                     m.put("timeCreated", formatDate(nsg.getTimeCreated()));
                     List<Map<String, Object>> nsgRuleList = new ArrayList<>();
                     try {
-                        List<SecurityRule> rules = vcnClient.listNetworkSecurityGroupSecurityRules(
+                        List<SecurityRule> rules = OciPages.all(page -> vcnClient.listNetworkSecurityGroupSecurityRules(
                                 ListNetworkSecurityGroupSecurityRulesRequest.builder()
-                                        .networkSecurityGroupId(nsg.getId())
-                                        .build()
-                        ).getItems();
+                                        .networkSecurityGroupId(nsg.getId()).page(page).build()),
+                                response -> response.getItems(), response -> response.getOpcNextPage());
                         if (rules != null) {
                             for (SecurityRule sr : rules) {
                                 Map<String, Object> r = new LinkedHashMap<>();
@@ -433,7 +550,7 @@ public class OciNetworkService {
                             }
                         }
                     } catch (Exception e) {
-                        log.debug("listNetworkSecurityGroupSecurityRules failed for {}: {}", nsg.getId(), e.getMessage());
+                        read.failed("listNetworkSecurityGroupSecurityRules", e);
                     }
                     m.put("ruleCount", nsgRuleList.size());
                     m.put("rules", nsgRuleList);
@@ -472,6 +589,7 @@ public class OciNetworkService {
                 }
 
                 Map<String, Object> result = new LinkedHashMap<>();
+                read.annotate(result);
                 result.put("canManage", canManage);
                 result.put("vcn", serializeVcn(vcn));
                 result.put("subnets", subnetRows);
@@ -511,6 +629,12 @@ public class OciNetworkService {
                 Vcn created = vcnClient.createVcn(CreateVcnRequest.builder()
                         .createVcnDetails(builder.build())
                         .build()).getVcn();
+                if (created != null && created.getId() != null) {
+                    monitorNetworkLifecycle(tenant, false, client -> client.getVcn(
+                            GetVcnRequest.builder().vcnId(created.getId()).build()).getVcn().getLifecycleState());
+                } else {
+                    evictNetworkCaches(tenant, false);
+                }
                 if (quickSetup && created != null) {
                     try {
                         InternetGateway igw = vcnClient.createInternetGateway(CreateInternetGatewayRequest.builder()
@@ -521,6 +645,11 @@ public class OciNetworkService {
                                         .isEnabled(true)
                                         .build())
                                 .build()).getInternetGateway();
+                        if (igw != null && igw.getId() != null) {
+                            monitorNetworkLifecycle(tenant, false, client -> client.getInternetGateway(
+                                    GetInternetGatewayRequest.builder().igId(igw.getId()).build())
+                                    .getInternetGateway().getLifecycleState());
+                        }
                         if (igw != null && StringUtils.isNotBlank(created.getDefaultRouteTableId())) {
                             RouteRule defaultRule = RouteRule.builder()
                                     .destination("0.0.0.0/0")
@@ -549,15 +678,21 @@ public class OciNetworkService {
                             if (StringUtils.isNotBlank(created.getDefaultSecurityListId())) {
                                 subBuilder.securityListIds(Collections.singletonList(created.getDefaultSecurityListId()));
                             }
-                            vcnClient.createSubnet(CreateSubnetRequest.builder()
+                            Subnet sub = vcnClient.createSubnet(CreateSubnetRequest.builder()
                                     .createSubnetDetails(subBuilder.build())
-                                    .build());
+                                    .build()).getSubnet();
+                            if (sub != null && sub.getId() != null) {
+                                monitorNetworkLifecycle(tenant, false, client -> client.getSubnet(
+                                        GetSubnetRequest.builder().subnetId(sub.getId()).build())
+                                        .getSubnet().getLifecycleState());
+                            }
                         }
                     } catch (Exception e) {
                         log.warn("VCN quickSetup partial warning for {}: {}", created.getId(), e.getMessage());
                     }
                 }
-                return serializeVcn(created);
+                Map<String, Object> serialized = serializeVcn(created);
+                return serialized;
             });
         });
     }
@@ -572,6 +707,8 @@ public class OciNetworkService {
             SimpleAuthenticationDetailsProvider provider = providerFactory.apply(tenant);
             return withVcn(provider, vcnClient -> {
                 vcnClient.deleteVcn(DeleteVcnRequest.builder().vcnId(vcnId.trim()).build());
+                monitorNetworkLifecycle(tenant, true, client -> client.getVcn(
+                        GetVcnRequest.builder().vcnId(vcnId.trim()).build()).getVcn().getLifecycleState());
                 return null;
             });
         });
@@ -612,6 +749,12 @@ public class OciNetworkService {
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("id", sub != null ? safeStr(sub.getId()) : "");
                 res.put("displayName", sub != null ? safeStr(sub.getDisplayName()) : displayName.trim());
+                if (sub != null && sub.getId() != null) {
+                    monitorNetworkLifecycle(tenant, false, client -> client.getSubnet(
+                            GetSubnetRequest.builder().subnetId(sub.getId()).build()).getSubnet().getLifecycleState());
+                } else {
+                    evictNetworkCaches(tenant, false);
+                }
                 return res;
             });
         });
@@ -627,6 +770,8 @@ public class OciNetworkService {
             SimpleAuthenticationDetailsProvider provider = providerFactory.apply(tenant);
             return withVcn(provider, vcnClient -> {
                 vcnClient.deleteSubnet(DeleteSubnetRequest.builder().subnetId(subnetId.trim()).build());
+                monitorNetworkLifecycle(tenant, true, client -> client.getSubnet(
+                        GetSubnetRequest.builder().subnetId(subnetId.trim()).build()).getSubnet().getLifecycleState());
                 return null;
             });
         });
@@ -677,6 +822,7 @@ public class OciNetworkService {
                                 .routeRules(nextRules)
                                 .build())
                         .build());
+                evictNetworkCaches(tenant, false);
                 return null;
             });
         });
@@ -763,6 +909,7 @@ public class OciNetworkService {
                                 .egressSecurityRules(egress)
                                 .build())
                         .build());
+                evictNetworkCaches(tenant, false);
                 return null;
             });
         });
@@ -780,14 +927,19 @@ public class OciNetworkService {
                     if (StringUtils.isBlank(vcnId)) {
                         throw new IllegalArgumentException("vcnId 不能为空");
                     }
-                    vcnClient.createInternetGateway(CreateInternetGatewayRequest.builder()
+                    InternetGateway created = vcnClient.createInternetGateway(CreateInternetGatewayRequest.builder()
                             .createInternetGatewayDetails(CreateInternetGatewayDetails.builder()
                                     .compartmentId(compartmentId)
                                     .vcnId(vcnId.trim())
                                     .displayName(StringUtils.isNotBlank(displayName) ? displayName.trim() : "igw-" + System.currentTimeMillis())
                                     .isEnabled(isEnabled == null || isEnabled)
                                     .build())
-                            .build());
+                            .build()).getInternetGateway();
+                    if (created != null && created.getId() != null) {
+                        monitorNetworkLifecycle(tenant, false, client -> client.getInternetGateway(
+                                GetInternetGatewayRequest.builder().igId(created.getId()).build())
+                                .getInternetGateway().getLifecycleState());
+                    }
                 } else if ("toggle".equalsIgnoreCase(action)) {
                     if (StringUtils.isBlank(gatewayId) || isEnabled == null) {
                         throw new IllegalArgumentException("gatewayId 与 isEnabled 不能为空");
@@ -805,9 +957,13 @@ public class OciNetworkService {
                     vcnClient.deleteInternetGateway(DeleteInternetGatewayRequest.builder()
                             .igId(gatewayId.trim())
                             .build());
+                    monitorNetworkLifecycle(tenant, true, client -> client.getInternetGateway(
+                            GetInternetGatewayRequest.builder().igId(gatewayId.trim()).build())
+                            .getInternetGateway().getLifecycleState());
                 } else {
                     throw new IllegalArgumentException("不支持的操作: " + action);
                 }
+                evictNetworkCaches(tenant, false);
                 return null;
             });
         });
@@ -825,13 +981,18 @@ public class OciNetworkService {
                     if (StringUtils.isBlank(vcnId)) {
                         throw new IllegalArgumentException("vcnId 不能为空");
                     }
-                    vcnClient.createNatGateway(CreateNatGatewayRequest.builder()
+                    NatGateway created = vcnClient.createNatGateway(CreateNatGatewayRequest.builder()
                             .createNatGatewayDetails(CreateNatGatewayDetails.builder()
                                     .compartmentId(compartmentId)
                                     .vcnId(vcnId.trim())
                                     .displayName(StringUtils.isNotBlank(displayName) ? displayName.trim() : "nat-" + System.currentTimeMillis())
                                     .build())
-                            .build());
+                            .build()).getNatGateway();
+                    if (created != null && created.getId() != null) {
+                        monitorNetworkLifecycle(tenant, false, client -> client.getNatGateway(
+                                GetNatGatewayRequest.builder().natGatewayId(created.getId()).build())
+                                .getNatGateway().getLifecycleState());
+                    }
                 } else if ("delete".equalsIgnoreCase(action)) {
                     if (StringUtils.isBlank(gatewayId)) {
                         throw new IllegalArgumentException("gatewayId 不能为空");
@@ -839,9 +1000,13 @@ public class OciNetworkService {
                     vcnClient.deleteNatGateway(DeleteNatGatewayRequest.builder()
                             .natGatewayId(gatewayId.trim())
                             .build());
+                    monitorNetworkLifecycle(tenant, true, client -> client.getNatGateway(
+                            GetNatGatewayRequest.builder().natGatewayId(gatewayId.trim()).build())
+                            .getNatGateway().getLifecycleState());
                 } else {
                     throw new IllegalArgumentException("不支持的操作: " + action);
                 }
+                evictNetworkCaches(tenant, false);
                 return null;
             });
         });
@@ -869,7 +1034,13 @@ public class OciNetworkService {
                 PublicIp created = vcnClient.createPublicIp(CreatePublicIpRequest.builder()
                         .createPublicIpDetails(details.build())
                         .build()).getPublicIp();
-                return serializePublicIp(created);
+                Map<String, Object> serialized = serializePublicIp(created);
+                if (created != null && !publicIpSettled(created, StringUtils.trimToNull(privateIpId), false)) {
+                    monitorPublicIp(tenant, created.getId(), StringUtils.trimToNull(privateIpId), false);
+                } else {
+                    evictNetworkCaches(tenant, true);
+                }
+                return serialized;
             });
         });
     }
@@ -904,7 +1075,14 @@ public class OciNetworkService {
                         .publicIpId(publicIpId.trim())
                         .updatePublicIpDetails(details.build())
                         .build()).getPublicIp();
-                return serializePublicIp(updated);
+                Map<String, Object> serialized = serializePublicIp(updated);
+                String expectedPrivateIp = unassign ? "" : StringUtils.trimToNull(privateIpId);
+                if (!publicIpSettled(updated, expectedPrivateIp, false)) {
+                    monitorPublicIp(tenant, publicIpId.trim(), expectedPrivateIp, false);
+                } else {
+                    evictNetworkCaches(tenant, true);
+                }
+                return serialized;
             });
         });
     }
@@ -921,9 +1099,64 @@ public class OciNetworkService {
                 vcnClient.deletePublicIp(DeletePublicIpRequest.builder()
                         .publicIpId(publicIpId.trim())
                         .build());
+                monitorPublicIp(tenant, publicIpId.trim(), null, true);
                 return null;
             });
         });
+    }
+
+    private void monitorNetworkLifecycle(Tenant tenant, boolean deleting, Function<VirtualNetwork, Enum<?>> loadState) {
+        if (mutationMonitor == null) {
+            evictNetworkCaches(tenant, false);
+            return;
+        }
+        mutationMonitor.watch(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()),
+                () -> withVcn(providerFactory.apply(tenant), client -> {
+                    try {
+                        Enum<?> state = loadState.apply(client);
+                        return state != null && (deleting ? "Terminated" : "Available").equals(state.name());
+                    } catch (BmcException error) {
+                        if (error.getStatusCode() == 404) {
+                            return deleting;
+                        }
+                        throw error;
+                    }
+                }), OciCacheDomain.NETWORK, OciCacheDomain.SECURITY_RULES);
+    }
+
+    private void monitorPublicIp(Tenant tenant, String publicIpId, String privateIp, boolean deleting) {
+        if (mutationMonitor == null || StringUtils.isBlank(publicIpId)) {
+            evictNetworkCaches(tenant, true);
+            return;
+        }
+        String region = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        mutationMonitor.watch(tenant, region, () -> withVcn(providerFactory.apply(tenant), client -> {
+            try {
+                PublicIp current = client.getPublicIp(GetPublicIpRequest.builder().publicIpId(publicIpId).build()).getPublicIp();
+                return publicIpSettled(current, privateIp, deleting);
+            } catch (BmcException error) {
+                if (error.getStatusCode() == 404) {
+                    return deleting;
+                }
+                throw error;
+            }
+        }), OciCacheDomain.NETWORK, OciCacheDomain.SECURITY_RULES, OciCacheDomain.VNIC,
+                OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
+    }
+
+    private static boolean publicIpSettled(PublicIp ip, String privateIp, boolean deleting) {
+        if (ip == null) {
+            return false;
+        }
+        PublicIp.LifecycleState state = ip.getLifecycleState();
+        if (deleting) {
+            return state == PublicIp.LifecycleState.Terminated;
+        }
+        if (state != PublicIp.LifecycleState.Available && state != PublicIp.LifecycleState.Assigned
+                && state != PublicIp.LifecycleState.Unassigned) {
+            return false;
+        }
+        return privateIp == null || privateIp.equals(StringUtils.defaultString(ip.getPrivateIpId()));
     }
 
     private <T> T withVcn(SimpleAuthenticationDetailsProvider provider, Function<VirtualNetwork, T> action) {
@@ -966,25 +1199,6 @@ public class OciNetworkService {
         return tenant;
     }
 
-    private static List<String> defaultResolveCompartmentIds(Tenant tenant, String rootCompartmentId) {
-        Set<String> ids = new LinkedHashSet<>();
-        if (StringUtils.isNotBlank(rootCompartmentId)) {
-            ids.add(rootCompartmentId);
-        }
-        try {
-            List<String> all = OciUtils.getAllCompartmentIds(tenant);
-            if (all != null) {
-                for (String cid : all) {
-                    if (StringUtils.isNotBlank(cid)) {
-                        ids.add(cid);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            log.debug("getAllCompartmentIds fallback to root compartment for tenant {}: {}", tenant.getId(), e.getMessage());
-        }
-        return new ArrayList<>(ids);
-    }
 
     private String resolveRegionCode(Tenant tenant, SimpleAuthenticationDetailsProvider provider) {
         if (provider != null && provider.getRegion() != null && StringUtils.isNotBlank(provider.getRegion().getRegionId())) {
@@ -997,115 +1211,75 @@ public class OciNetworkService {
         return "";
     }
 
-    private List<Vcn> safeListVcns(VirtualNetwork client, String compartmentId) {
-        try {
-            List<Vcn> items = client.listVcns(ListVcnsRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listVcns failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<Vcn> safeListVcns(OciAggregateRead read, VirtualNetwork client, String compartmentId) {
+        return read.list("listVcns", () -> OciPages.all(
+                page -> client.listVcns(ListVcnsRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<Subnet> safeListSubnets(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<Subnet> items = client.listSubnets(ListSubnetsRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listSubnets failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<Subnet> safeListSubnets(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listSubnets", () -> OciPages.all(
+                page -> client.listSubnets(ListSubnetsRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<RouteTable> safeListRouteTables(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<RouteTable> items = client.listRouteTables(ListRouteTablesRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listRouteTables failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<RouteTable> safeListRouteTables(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listRouteTables", () -> OciPages.all(
+                page -> client.listRouteTables(ListRouteTablesRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<SecurityList> safeListSecurityLists(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<SecurityList> items = client.listSecurityLists(ListSecurityListsRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listSecurityLists failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<SecurityList> safeListSecurityLists(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listSecurityLists", () -> OciPages.all(
+                page -> client.listSecurityLists(ListSecurityListsRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<InternetGateway> safeListInternetGateways(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<InternetGateway> items = client.listInternetGateways(ListInternetGatewaysRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listInternetGateways failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<InternetGateway> safeListInternetGateways(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listInternetGateways", () -> OciPages.all(
+                page -> client.listInternetGateways(ListInternetGatewaysRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<NatGateway> safeListNatGateways(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<NatGateway> items = client.listNatGateways(ListNatGatewaysRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listNatGateways failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<NatGateway> safeListNatGateways(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listNatGateways", () -> OciPages.all(
+                page -> client.listNatGateways(ListNatGatewaysRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<ServiceGateway> safeListServiceGateways(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<ServiceGateway> items = client.listServiceGateways(ListServiceGatewaysRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listServiceGateways failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<ServiceGateway> safeListServiceGateways(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listServiceGateways", () -> OciPages.all(
+                page -> client.listServiceGateways(ListServiceGatewaysRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<NetworkSecurityGroup> safeListNsgs(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<NetworkSecurityGroup> items = client.listNetworkSecurityGroups(ListNetworkSecurityGroupsRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listNetworkSecurityGroups failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<NetworkSecurityGroup> safeListNsgs(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listNetworkSecurityGroups", () -> OciPages.all(
+                page -> client.listNetworkSecurityGroups(ListNetworkSecurityGroupsRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<DhcpOptions> safeListDhcpOptions(VirtualNetwork client, String compartmentId, String vcnId) {
-        try {
-            List<DhcpOptions> items = client.listDhcpOptions(ListDhcpOptionsRequest.builder()
-                    .compartmentId(compartmentId).vcnId(vcnId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listDhcpOptions failed vcn={}: {}", vcnId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<DhcpOptions> safeListDhcpOptions(OciAggregateRead read, VirtualNetwork client, String compartmentId, String vcnId) {
+        return read.list("listDhcpOptions", () -> OciPages.all(
+                page -> client.listDhcpOptions(ListDhcpOptionsRequest.builder()
+                    .compartmentId(compartmentId).vcnId(vcnId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<PublicIp> safeListRegionalPublicIps(VirtualNetwork client, String compartmentId) {
-        try {
-            List<PublicIp> items = client.listPublicIps(ListPublicIpsRequest.builder()
+    private List<PublicIp> safeListRegionalPublicIps(OciAggregateRead read, VirtualNetwork client, String compartmentId) {
+        return read.list("listPublicIps", () -> OciPages.all(
+                page -> client.listPublicIps(ListPublicIpsRequest.builder()
                     .compartmentId(compartmentId)
                     .scope(ListPublicIpsRequest.Scope.Region)
-                    .build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listPublicIps failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+                    .page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
     private Map<String, Object> serializeVcn(Vcn vcn) {

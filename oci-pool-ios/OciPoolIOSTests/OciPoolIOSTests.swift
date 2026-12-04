@@ -414,4 +414,92 @@ final class OciPoolIOSTests: XCTestCase {
         )
         XCTAssertEqual(session.bootTasks.count, beforeCount + 1)
     }
+
+    @MainActor
+    func testEmptyStateCopyIsLocalizedInEnglish() {
+        AppI18n.shared.setLocale(.enUS, defaults: nil)
+        defer { AppI18n.shared.setLocale(.zhCN, defaults: nil) }
+
+        let emptyStateCopy = [
+            "未找到匹配的租户", "请尝试调整健康状态筛选标签或清空搜索关键词。", "重置筛选条件",
+            "未找到匹配的实例", "请尝试调整父租户、子区域、状态筛选或清空搜索关键词。",
+            "暂无抢机任务", "查看全部任务", "当前共有 6 组预开任务，可切换至「全部」查看。",
+            "当前账号暂无可新增订阅的商用区域（或免费账号受限）", "未找到匹配「singapore」的可订阅区域",
+            "暂无服务配额数据", "近 7 日暂无审计日志", "尚未配置代理出口节点", "暂无运维备忘录"
+        ]
+        for text in emptyStateCopy {
+            XCTAssertFalse(AppI18n.containsCJK(L(text)), "Missing empty-state translation for \(text)")
+        }
+        XCTAssertEqual(L("重置筛选条件"), "Reset Filters")
+        XCTAssertEqual(L("未找到匹配的租户"), "No matching tenants")
+    }
+
+    // MARK: - 6. 三态加载状态机与冷启动免登恢复预判测试
+
+    @MainActor
+    func testLoadingStateMachineTransitions() {
+        let suiteName = "com.nodewebzsz.ocipool.loading.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = RemoteServerStore(defaults: defaults)
+        let session = AppSession(serverStore: store, defaults: defaults, launchArguments: [])
+
+        // 默认真实模式且尚未完成首次拉取时，所有数据域均为首屏加载态，非保鲜刷新态
+        XCTAssertTrue(session.isInitialLoading(.core))
+        XCTAssertTrue(session.isInitialLoading(.proxyRegions))
+        XCTAssertFalse(session.isDomainRefreshing(.core))
+
+        // 标记首次加载完成后，再次进入 loading 应判为保鲜刷新态而非首屏加载态
+        session.loadedDomains.insert(.core)
+        session.loadingDomains.insert(.core)
+        XCTAssertFalse(session.isInitialLoading(.core))
+        XCTAssertTrue(session.isDomainRefreshing(.core))
+
+        // 进入演示模式后，全部数据域均不应显示首屏骨架态
+        session.enterDemoMode()
+        for domain in AppDataDomain.allCases {
+            XCTAssertFalse(session.isInitialLoading(domain), "Demo mode should not initial-load \(domain)")
+            XCTAssertFalse(session.isDomainRefreshing(domain), "Demo mode should not refresh \(domain)")
+        }
+
+        // 重置回真实空态后重新进入首屏待加载态
+        session.isDemoMode = false
+        session.resetToEmptyRealState()
+        XCTAssertTrue(session.isInitialLoading(.core))
+        XCTAssertTrue(session.loadedDomains.isEmpty)
+        XCTAssertTrue(session.loadingDomains.isEmpty)
+    }
+
+    @MainActor
+    func testColdStartSessionRestorePrecondition() {
+        let suiteName = "com.nodewebzsz.ocipool.restore.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let testURL = "https://restore-test-\(UUID().uuidString.prefix(8)).example.com"
+        let store = RemoteServerStore(defaults: defaults)
+        store.activeServerURL = testURL
+        store.saveRememberedSession(
+            RememberedSessionRecord(
+                token: "test-satoken-value",
+                username: "admin",
+                expiresAt: Date().addingTimeInterval(3600),
+                savedAt: Date()
+            ),
+            for: testURL
+        )
+        defer { store.removeRememberedSession(for: testURL) }
+
+        // 正常冷启动：检测到有效免登会话，第 0 帧即预置 isRestoringSession = true（消除登录框闪烁）
+        let normalSession = AppSession(serverStore: store, defaults: defaults, launchArguments: [])
+        XCTAssertTrue(normalSession.isRestoringSession)
+
+        // 带有 --demo 或 --screen=01 自动化验收启动参数时，跳过恢复过渡态
+        let demoLaunchSession = AppSession(serverStore: store, defaults: defaults, launchArguments: ["--demo"])
+        XCTAssertFalse(demoLaunchSession.isRestoringSession)
+
+        let screenLaunchSession = AppSession(serverStore: store, defaults: defaults, launchArguments: ["--screen=01"])
+        XCTAssertFalse(screenLaunchSession.isRestoringSession)
+    }
 }

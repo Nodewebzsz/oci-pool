@@ -187,24 +187,30 @@ struct NetworkVpsHubView: View {
 
     @ViewBuilder
     private var probeSection: some View {
+        let isInitialProbeLoading = session.isInitialLoading(.networkVps) && session.networkProbes.isEmpty
         let probeCount = session.networkProbes.count
         let validRtts = session.networkProbes.map(\.latencyMs).filter { $0 > 0 }
         let avgRtt = validRtts.isEmpty ? 0 : validRtts.reduce(0, +) / validRtts.count
-        HStack(spacing: 9) {
-            metricCard(title: "在线探针", value: "\(probeCount)", sub: "60s 周期采样", tint: palette.onSuccessSoft)
-            metricCard(title: "平均往返", value: avgRtt > 0 ? "\(avgRtt)ms" : "—", sub: "实时探针", tint: palette.teal)
-            metricCard(title: "已纳管实例", value: "\(session.instances.count) 台", sub: "跨区资源池", tint: palette.textPrimary)
+        if isInitialProbeLoading {
+            OciSkeletonKpiGrid(columns: 3, count: 3, palette: palette)
+        } else {
+            HStack(spacing: 9) {
+                metricCard(title: "在线探针", value: "\(probeCount)", sub: "60s 周期采样", tint: palette.onSuccessSoft)
+                metricCard(title: "平均往返", value: avgRtt > 0 ? "\(avgRtt)ms" : "—", sub: "实时探针", tint: palette.teal)
+                metricCard(title: "已纳管实例", value: "\(session.instances.count) 台", sub: "跨区资源池", tint: palette.textPrimary)
+            }
         }
 
-        OciSectionHeader(title: "实时探针链路 (ICMP / TCP / HTTP)", trailingText: "\(probeCount) 条", palette: palette)
-        if session.networkProbes.isEmpty {
-            OciCard(palette: palette) {
-                Text(L("当前暂无在线网络质量探针，请点击右上角「立即探活」或在服务端添加探测任务。"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-            }
+        OciSectionHeader(title: "实时探针链路 (ICMP / TCP / HTTP)", trailingText: isInitialProbeLoading ? "加载中…" : "\(probeCount) 条", palette: palette)
+        if isInitialProbeLoading {
+            OciSkeletonCardList(count: 2, lineCount: 3, palette: palette)
+        } else if session.networkProbes.isEmpty {
+            OciEmptyStateCard(
+                systemImage: "antenna.radiowaves.left.and.right.slash",
+                title: "暂无在线网络质量探针",
+                subtitle: "请点击右上角「立即探活」或在服务端添加探测任务。",
+                palette: palette
+            )
         } else {
             ForEach(session.networkProbes) { probe in
                 OciCard(palette: palette) {

@@ -93,7 +93,7 @@ struct TenantQuotaView: View {
                 kind: .secondary,
                 enabled: !model.quotaLoading
             ) {
-                Task { await model.queryQuota(page: model.quotaPage, refreshSummary: true) }
+                Task { await model.queryQuota(page: model.quotaPage, refresh: true) }
             }
         }
     }
@@ -103,7 +103,7 @@ struct TenantQuotaView: View {
     private var alwaysFreeSummaryCard: some View {
         let currentTid = model.quotaTenantId
         let summaryMatched = model.quotaSummaryTenantId == currentTid ? model.quotaSummary : nil
-        let isLoading = model.quotaSummaryLoading
+        let isLoading = model.quotaSummaryLoading || (model.quotaLoading && !model.quotaHasLoadedOnce)
         let summaryErr = (model.quotaSummaryTenantId == currentTid) ? model.quotaSummaryError : ""
 
         let armValue: String
@@ -300,6 +300,7 @@ struct TenantQuotaView: View {
                             ),
                             placeholder: "选择租户…",
                             width: 240,
+                            enabled: !model.quotaLoading,
                             allowClear: false
                         )
                     }
@@ -311,6 +312,7 @@ struct TenantQuotaView: View {
                         ),
                         placeholder: "服务类型",
                         width: 220,
+                        enabled: !model.quotaLoading,
                         allowClear: false
                     )
                 }

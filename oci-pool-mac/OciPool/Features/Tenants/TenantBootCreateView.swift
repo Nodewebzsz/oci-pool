@@ -395,6 +395,10 @@ struct TenantBootCreateView: View {
                         model.closeBootCreate()
                     }
 
+                    AppButton(title: "刷新镜像", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.bootImagesLoading) {
+                        refreshImages()
+                    }
+
                     AppButton(title: "保存开机任务", systemImage: "bolt.fill", kind: .primary) {
                         guard let t = tenant else { return }
                         if let err = normalizedSpec.validationError {
@@ -874,10 +878,7 @@ struct TenantBootCreateView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             AppButton(title: "重试", systemImage: "arrow.clockwise", kind: .secondary) {
-                                Task {
-                                    let tid = Int64(model.bootSelectedRegionTenantId) ?? (tenant?.id ?? 0)
-                                    await model.loadBootImages(tenantId: tid)
-                                }
+                                refreshImages()
                             }
                         }
                         .padding(.horizontal, 10)
@@ -1066,6 +1067,12 @@ struct TenantBootCreateView: View {
     }
 
     // ─── 逻辑与数据辅助方法 ──────────────────────────────────────────
+    private func refreshImages() {
+        guard let tenant else { return }
+        let tenantId = Int64(model.bootSelectedRegionTenantId) ?? tenant.id
+        Task { await model.loadBootImages(tenantId: tenantId, refresh: true) }
+    }
+
     private func handleArchChange(_ arch: String) {
         guard model.bootArchitecture != arch else { return }
         model.bootArchitecture = arch

@@ -23,7 +23,19 @@ struct TenantsListView: View {
     @State private var exportTenant: TenantItem? = nil
     @State private var deleteTenantTarget: TenantItem? = nil
 
+    private var isInitialCoreLoading: Bool {
+        session.isInitialLoading(.core) && session.tenants.isEmpty
+    }
+
     private func tabTitle(_ tab: HealthTab) -> String {
+        if isInitialCoreLoading {
+            switch tab {
+            case .all: return "全部"
+            case .healthy: return "健康"
+            case .abnormal: return "异常/受限"
+            case .alerted: return "已告警"
+            }
+        }
         let total = session.tenants.count
         let active = session.tenants.filter(\.isActive).count
         let abnormal = total - active
@@ -113,19 +125,31 @@ struct TenantsListView: View {
                 let totalTenantsCount = session.tenants.count
                 let ratePercent = totalTenantsCount > 0 ? Int(Double(activeTenantsCount) / Double(totalTenantsCount) * 100) : 100
                 HStack(spacing: 6) {
-                    Circle().fill(palette.teal).frame(width: 7, height: 7)
-                    Text(L("\(activeTenantsCount)/\(totalTenantsCount) 个租户就绪 · 跨区 API 正常 · 探活率 \(ratePercent)%"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer()
-                    StatusPill(
-                        text: session.endpointLatencyMs > 0 ? "\(session.endpointLatencyMs)ms" : "在线",
-                        tone: .teal,
-                        palette: palette,
-                        mono: true
-                    )
+                    if isInitialCoreLoading {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(palette.accent)
+                        Text(L("正在同步已接入租户与跨区健康度…"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                    } else {
+                        Circle().fill(palette.teal).frame(width: 7, height: 7)
+                        Text(L("\(activeTenantsCount)/\(totalTenantsCount) 个租户就绪 · 跨区 API 正常 · 探活率 \(ratePercent)%"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer()
+                        OciDelayedInlineSpinner(isActive: session.isDomainRefreshing(.core), palette: palette)
+                        StatusPill(
+                            text: session.endpointLatencyMs > 0 ? "\(session.endpointLatencyMs)ms" : "在线",
+                            tone: .teal,
+                            palette: palette,
+                            mono: true
+                        )
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
@@ -181,9 +205,38 @@ struct TenantsListView: View {
                     }
                 }
 
-                // 统一平级租户卡片列表（不再区分主卡与其他分区，点击直达配额/费用详情页）
-                ForEach(filteredTenants) { tenant in
-                    peerTenantCard(tenant)
+                // 统一平级租户卡片列表（首屏骨架态与真实空态分离）
+                if isInitialCoreLoading {
+                    OciSkeletonCardList(count: 3, lineCount: 3, showActionRow: true, palette: palette)
+                } else if filteredTenants.isEmpty {
+                    if session.tenants.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "building.2",
+                            title: "尚未接入任何 OCI 租户",
+                            subtitle: "支持导入 OCI API Config 与私钥 PEM，接入后即可统一管理多区实例与配额。",
+                            actionTitle: "API 导入租户",
+                            actionSystemImage: "plus",
+                            palette: palette
+                        ) {
+                            showImportSheet = true
+                        }
+                    } else {
+                        OciEmptyStateCard(
+                            systemImage: "line.3.horizontal.decrease.circle",
+                            title: "未找到匹配的租户",
+                            subtitle: "请尝试调整健康状态筛选标签或清空搜索关键词。",
+                            actionTitle: "重置筛选条件",
+                            actionSystemImage: "arrow.counterclockwise",
+                            palette: palette
+                        ) {
+                            searchText = ""
+                            healthTab = .all
+                        }
+                    }
+                } else {
+                    ForEach(filteredTenants) { tenant in
+                        peerTenantCard(tenant)
+                    }
                 }
 
                 // 底部功能提示

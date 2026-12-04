@@ -538,6 +538,9 @@ struct InstanceVnicView: View {
             FloatingMenuDismiss.all()
             model.start()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
+            Task { await model.forceRefresh() }
+        }
         .sheet(isPresented: $model.showCreate) { createSheet }
         .sheet(isPresented: $model.showIpv6) { ipv6Sheet }
         .sheet(isPresented: $model.showChangeIp) { changeVnicIpSheet }
@@ -633,7 +636,7 @@ struct InstanceVnicView: View {
                 title: "暂无 VNIC",
                 subtitle: "刷新或检查实例 OCID",
                 actionTitle: "刷新",
-                action: { Task { await model.reload() } }
+                action: { Task { await model.forceRefresh() } }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

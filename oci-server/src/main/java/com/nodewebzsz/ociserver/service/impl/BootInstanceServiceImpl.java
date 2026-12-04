@@ -364,7 +364,9 @@ public class BootInstanceServiceImpl implements BootInstanceService {
     public List<ImageInfoRes> querySystemImage(ImageInfoReq imageInfoReq) {
         Tenant tenant = tenantRepository.findById(Long.valueOf(imageInfoReq.getTenantId()))
                 .orElseThrow(() -> new IllegalStateException("获取镜像失败：租户不存在或已被删除"));
-        return OciImageUtils.listImagesByShape(tenant, imageInfoReq.getShapeType());
+        OciPermissions.require(tenant, "BASIC_READ");
+        boolean refresh = Boolean.TRUE.equals(imageInfoReq.getRefresh());
+        return OciImageUtils.listImagesByShape(tenant, imageInfoReq.getShapeType(), refresh);
     }
 
     @Override

@@ -26,6 +26,7 @@ import com.nodewebzsz.ociserver.service.OpenSuccessService;
 import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
 import com.nodewebzsz.ociserver.utils.oracle.OciComputerUtils;
 import com.nodewebzsz.ociserver.utils.oracle.OciUtils;
+import com.nodewebzsz.ociserver.utils.oracle.OciLimitsUtils;
 import com.oracle.bmc.ClientConfiguration;
 import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
 import com.oracle.bmc.core.BlockstorageClient;
@@ -179,7 +180,7 @@ public class OracleCloudService {
 
             List<AvailabilityDomain> availabilityDomains = null;
             try {
-                availabilityDomains = getAvailabilityDomains(identityClient, compartmentId);
+                availabilityDomains = OciLimitsUtils.listAvailabilityDomainsCached(tenant, identityClient, compartmentId, user.getRegion(), false);
                 if (!checkShapes(computeClient,authenticationDetailsProvider,availabilityDomains)){
                     log.warn("当前租户:{}所有可用性域都不存在shapes,请检查账号是否已经风控", authenticationDetailsProvider.getTenantId());
                     ociLogBuilder.doStopInstance(user.getBootId(),NOT_AUTH.getMessage());

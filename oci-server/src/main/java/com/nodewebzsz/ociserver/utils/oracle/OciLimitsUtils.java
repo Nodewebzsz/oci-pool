@@ -1,6 +1,13 @@
 package com.nodewebzsz.ociserver.utils.oracle;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
+import com.oracle.bmc.identity.Identity;
+import com.nodewebzsz.ociserver.service.cache.OciResponseCopies;
 import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
 import com.oracle.bmc.identity.IdentityClient;
 import com.oracle.bmc.identity.model.AvailabilityDomain;
@@ -229,6 +236,68 @@ public class OciLimitsUtils {
     }
 
     /**
+     * 获取租户在当前区域的可用性域列表（接入 L1 24 小时缓存）
+     *
+     * @param tenant        租户实体
+     * @param provider      认证凭据（仅在缓存未命中时延迟创建 IdentityClient）
+     * @param compartmentId 区间 OCID
+     * @param refresh       是否强制刷新
+     * @return 可用性域列表拷贝
+     */
+    public static List<AvailabilityDomain> listAvailabilityDomainsCached(
+            Tenant tenant,
+            SimpleAuthenticationDetailsProvider provider,
+            String compartmentId,
+            boolean refresh) throws Exception {
+        String region = provider.getRegion() == null
+                ? OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()) : provider.getRegion().getRegionId();
+        return loadAvailabilityDomainsCached(tenant, region,
+                compartmentId, refresh, () -> {
+                    try (IdentityClient client = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+                        return listAvailabilityDomains(client, compartmentId);
+                    }
+                });
+    }
+
+    public static List<AvailabilityDomain> listAvailabilityDomainsCached(
+            Tenant tenant, Identity client, String compartmentId, boolean refresh) {
+        return listAvailabilityDomainsCached(tenant, client, compartmentId,
+                OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()), refresh);
+    }
+
+    public static List<AvailabilityDomain> listAvailabilityDomainsCached(
+            Tenant tenant, Identity client, String compartmentId, String effectiveRegion, boolean refresh) {
+        try {
+            return loadAvailabilityDomainsCached(tenant, effectiveRegion, compartmentId, refresh,
+                    () -> listAvailabilityDomains(client, compartmentId));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to load OCI availability domains", e);
+        }
+    }
+
+    private static List<AvailabilityDomain> loadAvailabilityDomainsCached(Tenant tenant, String region,
+            String compartmentId, boolean refresh, java.util.concurrent.Callable<List<AvailabilityDomain>> loader) throws Exception {
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        OciCacheDomain domain = OciCacheDomain.AVAILABILITY_DOMAINS;
+        OciCacheKey key = OciCredentialScope.key(OciCacheKey.ofRegion(domain, tenancy, region, "ads"), tenant, compartmentId);
+        OciCacheResult<List<AvailabilityDomain>> result = OciApiCacheManager.global()
+                .getOrLoad(domain, key, refresh, loader, ads -> !ads.isEmpty());
+        return new ArrayList<>(result.getValue());
+    }
+
+    public static List<AvailabilityDomain> listAvailabilityDomains(Identity client, String compartmentId) {
+        ListAvailabilityDomainsResponse response = client.listAvailabilityDomains(
+                ListAvailabilityDomainsRequest.builder().compartmentId(compartmentId).build());
+        // This SDK exposes a response cursor but has no page parameter on the request.
+        if (response.getOpcNextPage() != null) {
+            throw new IllegalStateException("Incomplete OCI availability domain listing");
+        }
+        return java.util.Objects.requireNonNull(response.getItems(), "Missing OCI availability domains");
+    }
+
+    /**
      * 扫描并过滤具有可用“免费”配额的可用性域
      * 支持 ARM (A1) 和 AMD (E2.Micro) 的配额预检
      * @param tenant   租户
@@ -243,15 +312,9 @@ public class OciLimitsUtils {
         List<AvailabilityDomain> validAds = new ArrayList<>();
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
         String compartmentId = provider.getTenantId();
-        try (IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
-             LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
 
-            ListAvailabilityDomainsResponse listAdsResponse =
-                    identityClient.listAvailabilityDomains(ListAvailabilityDomainsRequest.builder()
-                            .compartmentId(compartmentId)
-                            .build());
-
-            List<AvailabilityDomain> allAds = listAdsResponse.getItems();
+            List<AvailabilityDomain> allAds = listAvailabilityDomainsCached(tenant, provider, compartmentId, false);
             if (freeResource == 0) {
                 return allAds;
             }
@@ -310,16 +373,12 @@ public class OciLimitsUtils {
         SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
         Map<String, List<Map<String, Object>>> result = new LinkedHashMap<>();
 
-        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
-             IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
 
             String compartmentId = provider.getTenantId();
 
-            // 获取所有 AD（供 AD 级别的限额聚合使用）
-            List<AvailabilityDomain> ads = identityClient.listAvailabilityDomains(
-                    ListAvailabilityDomainsRequest.builder()
-                            .compartmentId(compartmentId)
-                            .build()).getItems();
+            // 获取所有 AD（优先命中 L1 24 小时缓存）
+            List<AvailabilityDomain> ads = listAvailabilityDomainsCached(tenant, provider, compartmentId, false);
 
             for (String svcName : targetServices) {
 
@@ -465,12 +524,56 @@ public class OciLimitsUtils {
      */
     public static Map<String, Object> getSingleServiceQuotasPaged(
             Tenant tenant, String serviceName, int page, int pageSize) {
+        return getSingleServiceQuotasPaged(tenant, serviceName, page, pageSize, false);
+    }
+
+    /**
+     * 服务器端分页查询单服务配额（接入 L2 30 分钟缓存，异常不落缓存，支持 refresh 强刷）
+     */
+    public static Map<String, Object> getSingleServiceQuotasPaged(
+            Tenant tenant, String serviceName, int page, int pageSize, boolean refresh) {
+        String tenancy = OciCacheKey.normalizeTenancy(
+                tenant != null ? tenant.getTenancy() : null,
+                tenant != null ? tenant.getId() : null
+        );
+        String regionCode = OciCacheKey.normalizeRegion(
+                tenant != null ? tenant.getRegionEn() : null,
+                tenant != null ? tenant.getRegion() : null
+        );
+        String subKey = serviceName + ":" + page + ":" + pageSize;
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.QUOTA_PAGE, tenancy, regionCode, subKey), tenant);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.QUOTA_PAGE,
+                    cacheKey,
+                    refresh,
+                    () -> fetchSingleServiceQuotasPagedFromOci(tenant, serviceName, page, pageSize, refresh),
+                    map -> map != null && map.get("items") != null && !Boolean.TRUE.equals(map.get("partial"))
+            );
+            Map<String, Object> copy = OciResponseCopies.map(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (Exception e) {
+            log.error("分页获取服务 {} 配额失败: {}", serviceName, e.getMessage(), e);
+            Map<String, Object> result = new LinkedHashMap<String, Object>();
+            result.put("items", new ArrayList<Map<String, Object>>());
+            result.put("page", (long) page);
+            result.put("pageSize", (long) pageSize);
+            result.put("hasNextPage", false);
+            result.put("partial", true);
+            result.put("cached", false);
+            return result;
+        }
+    }
+
+    static Map<String, Object> fetchSingleServiceQuotasPagedFromOci(
+            Tenant tenant, String serviceName, int page, int pageSize, boolean refresh) throws Exception {
         SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
         // 只需比当前页末尾多取 1 条，即可判断是否存在下一页
         int needed = (page + 1) * pageSize + 1;
 
-        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
-             IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
 
             String compartmentId = provider.getTenantId();
 
@@ -480,6 +583,7 @@ public class OciLimitsUtils {
             boolean hasNextPage = false;
 
             String ociNextPage = null;
+            Set<String> seenPages = new LinkedHashSet<>();
             outer:
             do {
                 ListLimitValuesResponse resp = limitsClient.listLimitValues(
@@ -499,6 +603,7 @@ public class OciLimitsUtils {
                     }
                 }
                 ociNextPage = resp.getOpcNextPage();
+                if (ociNextPage != null && !seenPages.add(ociNextPage)) throw new IllegalStateException("Repeated OCI quota page");
             } while (ociNextPage != null);
 
             // 取当前页的名称切片
@@ -507,17 +612,24 @@ public class OciLimitsUtils {
             if (from >= allNames.size()) {
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("items", new ArrayList<>());
-                result.put("page", (long) 0);
+                result.put("page", (long) page);
                 result.put("pageSize", (long) pageSize);
                 result.put("hasNextPage", false);
                 return result;
             }
             List<String> pageNames = allNames.subList(from, Math.min(from + pageSize, allNames.size()));
 
-            // Step 2: 只对当页条目调用 getResourceAvailability
-            List<AvailabilityDomain> ads = identityClient.listAvailabilityDomains(
-                    ListAvailabilityDomainsRequest.builder()
-                            .compartmentId(compartmentId).build()).getItems();
+            // Step 2: 复用 L1 缓存的 AD 列表，只对当页条目调用 getResourceAvailability
+            boolean partial = false;
+            List<AvailabilityDomain> ads = java.util.Collections.emptyList();
+            if (pageNames.stream().anyMatch(name -> Boolean.TRUE.equals(limitIsAD.get(name)))) {
+                try {
+                    ads = listAvailabilityDomainsCached(tenant, provider, compartmentId, refresh);
+                    partial = ads.isEmpty();
+                } catch (Exception e) {
+                    partial = true;
+                }
+            }
 
             List<Map<String, Object>> items = new ArrayList<>();
             for (String limitName : pageNames) {
@@ -535,9 +647,12 @@ public class OciLimitsUtils {
                                             .limitName(limitName)
                                             .availabilityDomain(ad.getName())
                                             .build()).getResourceAvailability();
+                            if (ra.getUsed() == null || ra.getAvailable() == null) partial = true;
                             if (ra.getUsed() != null) aggUsed += ra.getUsed();
                             if (ra.getAvailable() != null) aggAvail += ra.getAvailable();
-                        } catch (Exception ignored) {}
+                        } catch (Exception unavailable) {
+                            partial = true;
+                        }
                     }
                     totalVal = aggUsed + aggAvail;
                     used = aggUsed;
@@ -550,10 +665,13 @@ public class OciLimitsUtils {
                                         .serviceName(serviceName)
                                         .limitName(limitName)
                                         .build()).getResourceAvailability();
+                        if (ra.getUsed() == null || ra.getAvailable() == null) partial = true;
                         used = ra.getUsed() != null ? ra.getUsed() : 0L;
                         available = ra.getAvailable() != null ? ra.getAvailable() : 0L;
                         totalVal = used + available;
-                    } catch (Exception ignored) {}
+                    } catch (Exception unavailable) {
+                        partial = true;
+                    }
                 }
 
                 String displayName = limitName;
@@ -573,19 +691,11 @@ public class OciLimitsUtils {
             }
 
             Map<String, Object> result = new LinkedHashMap<>();
+            if (partial) result.put("partial", true);
             result.put("items", items);
             result.put("page", (long) page);
             result.put("pageSize", (long) pageSize);
             result.put("hasNextPage", hasNextPage);
-            return result;
-
-        } catch (Exception e) {
-            log.error("分页获取服务 {} 配额失败: {}", serviceName, e.getMessage(), e);
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("items", new ArrayList<>());
-            result.put("page", (long) page);
-            result.put("pageSize", (long) pageSize);
-            result.put("hasNextPage", false);
             return result;
         }
     }
@@ -600,13 +710,9 @@ public class OciLimitsUtils {
     public static Map<String, Long> getAggregatedAvailability(Tenant tenant, String serviceName, String limitName) {
         SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
         long totalUsed = 0L, totalAvailable = 0L;
-        try (IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
-             LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+        try (LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
 
-            List<AvailabilityDomain> ads = identityClient.listAvailabilityDomains(
-                    ListAvailabilityDomainsRequest.builder()
-                            .compartmentId(provider.getTenantId())
-                            .build()).getItems();
+            List<AvailabilityDomain> ads = listAvailabilityDomainsCached(tenant, provider, provider.getTenantId(), false);
 
             for (AvailabilityDomain ad : ads) {
                 try {
@@ -638,51 +744,91 @@ public class OciLimitsUtils {
      * 不依赖明细分页，自动兼容区域级与 AD 级限额。
      */
     public static Map<String, Object> getAlwaysFreeSummary(Tenant tenant) {
+        return getAlwaysFreeSummary(tenant, false);
+    }
+
+    /**
+     * 独立汇总 Always Free 核心配额（接入 L2 30 分钟缓存，仅 status=ok 时落缓存）
+     */
+    public static Map<String, Object> getAlwaysFreeSummary(Tenant tenant, boolean refresh) {
+        return getAlwaysFreeSummary(tenant, refresh, () -> fetchAlwaysFreeSummaryFromOci(tenant, refresh));
+    }
+
+    static Map<String, Object> getAlwaysFreeSummary(Tenant tenant, boolean refresh,
+            java.util.concurrent.Callable<Map<String, Object>> load) {
+        String tenancy = OciCacheKey.normalizeTenancy(
+                tenant != null ? tenant.getTenancy() : null,
+                tenant != null ? tenant.getId() : null
+        );
+        String regionCode = OciCacheKey.normalizeRegion(
+                tenant != null ? tenant.getRegionEn() : null,
+                tenant != null ? tenant.getRegion() : null
+        );
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.QUOTA_SUMMARY, tenancy, regionCode, "always-free"), tenant);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.QUOTA_SUMMARY,
+                    cacheKey,
+                    refresh,
+                    load,
+                    map -> map != null && "ok".equals(map.get("status"))
+            );
+            Map<String, Object> copy = OciResponseCopies.map(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (Exception e) {
+            log.error("汇总 Always Free 配额失败 tenantId={}: {}", tenant != null ? tenant.getId() : null, e.getMessage(), e);
+            Map<String, Object> result = new LinkedHashMap<String, Object>();
+            result.put("region", tenant != null && tenant.getRegion() != null ? tenant.getRegion() : "");
+            result.put("regionEn", tenant != null && tenant.getRegionEn() != null ? tenant.getRegionEn() : "");
+            result.put("status", "error");
+            result.put("error", e.getMessage() != null ? e.getMessage() : "查询 Always Free 汇总失败");
+            result.put("cached", false);
+            return result;
+        }
+    }
+
+    private static Map<String, Object> fetchAlwaysFreeSummaryFromOci(Tenant tenant, boolean refresh) throws Exception {
         SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
         String compartmentId = provider.getTenantId();
+        try (LimitsClient client = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+            List<AvailabilityDomain> ads = listAvailabilityDomainsCached(tenant, provider, compartmentId, refresh);
+            return summarizeAlwaysFree(tenant, client, compartmentId, ads);
+        }
+    }
+
+    static Map<String, Object> summarizeAlwaysFree(Tenant tenant, LimitsClient limitsClient, String compartmentId,
+            List<AvailabilityDomain> ads) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("region", tenant.getRegion() != null ? tenant.getRegion() : "");
         result.put("regionEn", tenant.getRegionEn() != null ? tenant.getRegionEn() : "");
+        Map<String, Object> armCore = querySummaryMetric(
+                limitsClient, compartmentId, ads, "compute",
+                new String[]{"standard-a1-core-count", "a1-core-count"}, 4L, false);
+        Map<String, Object> armMemory = querySummaryMetric(
+                limitsClient, compartmentId, ads, "compute",
+                new String[]{"standard-a1-memory-count", "a1-memory-count"}, 24L, false);
+        Map<String, Object> blockStorage = querySummaryMetric(
+                limitsClient, compartmentId, ads, "block-storage",
+                new String[]{"total-storage-gb", "total-storage-bytes", "volume-size-gb"}, 200L, true);
 
-        try (IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider);
-             LimitsClient limitsClient = LimitsClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+        result.put("armCore", armCore);
+        result.put("armMemory", armMemory);
+        result.put("blockStorage", blockStorage);
 
-            List<AvailabilityDomain> ads = identityClient.listAvailabilityDomains(
-                    ListAvailabilityDomainsRequest.builder()
-                            .compartmentId(compartmentId)
-                            .build()).getItems();
-
-            Map<String, Object> armCore = querySummaryMetric(
-                    limitsClient, compartmentId, ads, "compute",
-                    new String[]{"standard-a1-core-count", "a1-core-count"}, 4L, false);
-            Map<String, Object> armMemory = querySummaryMetric(
-                    limitsClient, compartmentId, ads, "compute",
-                    new String[]{"standard-a1-memory-count", "a1-memory-count"}, 24L, false);
-            Map<String, Object> blockStorage = querySummaryMetric(
-                    limitsClient, compartmentId, ads, "block-storage",
-                    new String[]{"total-storage-gb", "total-storage-bytes", "volume-size-gb"}, 200L, true);
-
-            result.put("armCore", armCore);
-            result.put("armMemory", armMemory);
-            result.put("blockStorage", blockStorage);
-
-            boolean armCoreOk = Boolean.TRUE.equals(armCore.get("found"));
-            boolean armMemOk = Boolean.TRUE.equals(armMemory.get("found"));
-            boolean storageOk = Boolean.TRUE.equals(blockStorage.get("found"));
-            if (armCoreOk && armMemOk && storageOk) {
-                result.put("status", "ok");
-            } else if (armCoreOk || armMemOk || storageOk) {
-                result.put("status", "partial");
-            } else {
-                result.put("status", "empty");
-            }
-            return result;
-        } catch (Exception e) {
-            log.error("汇总 Always Free 配额失败 tenantId={}: {}", tenant.getId(), e.getMessage(), e);
-            result.put("status", "error");
-            result.put("error", e.getMessage() != null ? e.getMessage() : "查询 Always Free 汇总失败");
-            return result;
+        boolean armCoreOk = Boolean.TRUE.equals(armCore.get("found"));
+        boolean armMemOk = Boolean.TRUE.equals(armMemory.get("found"));
+        boolean storageOk = Boolean.TRUE.equals(blockStorage.get("found"));
+        if (armCoreOk && armMemOk && storageOk) {
+            result.put("status", "ok");
+        } else if (armCoreOk || armMemOk || storageOk || Boolean.TRUE.equals(armCore.get("partial"))
+                || Boolean.TRUE.equals(armMemory.get("partial")) || Boolean.TRUE.equals(blockStorage.get("partial"))) {
+            result.put("status", "partial");
+        } else {
+            result.put("status", "empty");
         }
+        return result;
     }
 
     private static Map<String, Object> querySummaryMetric(
@@ -718,6 +864,7 @@ public class OciLimitsUtils {
                         used /= 1073741824L;
                         avail /= 1073741824L;
                     }
+                    metric.remove("partial");
                     metric.put("found", true);
                     metric.put("limitName", limitName);
                     metric.put("used", used);
@@ -756,6 +903,7 @@ public class OciLimitsUtils {
                     aggUsed /= 1073741824L;
                     aggAvail /= 1073741824L;
                 }
+                metric.remove("partial");
                 metric.put("found", true);
                 metric.put("limitName", limitName);
                 metric.put("used", aggUsed);
@@ -763,6 +911,7 @@ public class OciLimitsUtils {
                 metric.put("total", aggUsed + aggAvail);
                 return metric;
             }
+            if (successfulAds > 0) metric.put("partial", true);
             aggregationError = "AD 配额数据不完整：" + successfulAds + "/" + ads.size() + " 个可用域返回有效数据";
         }
         if (aggregationError != null) {

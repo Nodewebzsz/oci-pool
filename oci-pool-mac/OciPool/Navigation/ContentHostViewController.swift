@@ -42,7 +42,13 @@ final class ContentHostViewController: NSViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self = self, let nav = self.currentNav else { return }
-                self.replace(with: nav, force: true)
+                switch nav {
+                case .ai, .aiChat, .blockStorage, .instances, .network, .registry, .storage, .tenantResources, .tenants:
+                    // These views refresh their visible data in place.
+                    break
+                default:
+                    self.replace(with: nav, force: true)
+                }
             }
             .store(in: &cancellables)
 

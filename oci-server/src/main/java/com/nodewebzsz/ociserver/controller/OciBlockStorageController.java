@@ -1,6 +1,8 @@
 package com.nodewebzsz.ociserver.controller;
 
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
 import com.nodewebzsz.ocicommon.param.ApiResponse;
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
 import com.nodewebzsz.ociserver.service.oracle.OciBlockStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,10 +27,15 @@ public class OciBlockStorageController extends BaseController {
     @Resource
     private OciBlockStorageService ociBlockStorageService;
 
+    @Resource
+    private OciCacheInvalidator ociCacheInvalidator;
+
     @GetMapping("/overview")
-    public ApiResponse getOverview(@RequestParam Long tenantId) {
+    public ApiResponse getOverview(
+            @RequestParam Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(ociBlockStorageService.getOverview(tenantId));
+            return ApiResponse.success(ociBlockStorageService.getOverview(tenantId, refresh));
         } catch (Exception e) {
             log.warn("查询块存储与快照总览失败 tenantId={}: {}", tenantId, e.getMessage());
             return ApiResponse.error(safeMessage(e, "查询块存储与快照总览失败"));
@@ -38,15 +45,18 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume/create")
     public ApiResponse createBlockVolume(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.createBlockVolume(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.createBlockVolume(
+                    tenantId,
                     readStr(body, "compartmentId"),
                     readStr(body, "availabilityDomain"),
                     readStr(body, "displayName"),
                     readLong(body, "sizeInGBs"),
                     readLong(body, "vpusPerGB"),
                     readStr(body, "volumeBackupId")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建数据盘失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建数据盘失败"));
@@ -56,13 +66,16 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume/update")
     public ApiResponse updateBlockVolume(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.updateBlockVolume(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.updateBlockVolume(
+                    tenantId,
                     readStr(body, "volumeId"),
                     readStr(body, "displayName"),
                     readLong(body, "sizeInGBs"),
                     readLong(body, "vpusPerGB")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("更新数据盘失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "更新数据盘失败"));
@@ -72,7 +85,9 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume/delete")
     public ApiResponse deleteBlockVolume(@RequestBody Map<String, Object> body) {
         try {
-            ociBlockStorageService.deleteBlockVolume(readLong(body, "tenantId"), readStr(body, "volumeId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociBlockStorageService.deleteBlockVolume(tenantId, readStr(body, "volumeId"));
+            evictBlockStorageAndQuota(tenantId);
             return ApiResponse.success("已提交删除数据盘请求");
         } catch (Exception e) {
             log.warn("删除数据盘失败: {}", e.getMessage());
@@ -83,14 +98,17 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume/attach")
     public ApiResponse attachBlockVolume(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.attachBlockVolume(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.attachBlockVolume(
+                    tenantId,
                     readStr(body, "volumeId"),
                     readStr(body, "instanceId"),
                     readStr(body, "displayName"),
                     readBool(body, "isReadOnly", false),
                     readBool(body, "isShareable", false)
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("挂载数据盘失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "挂载数据盘失败"));
@@ -100,7 +118,9 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume/detach")
     public ApiResponse detachBlockVolume(@RequestBody Map<String, Object> body) {
         try {
-            ociBlockStorageService.detachBlockVolume(readLong(body, "tenantId"), readStr(body, "attachmentId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociBlockStorageService.detachBlockVolume(tenantId, readStr(body, "attachmentId"));
+            evictBlockStorageAndQuota(tenantId);
             return ApiResponse.success("已提交卸载数据盘请求");
         } catch (Exception e) {
             log.warn("卸载数据盘失败: {}", e.getMessage());
@@ -111,12 +131,15 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume-backup/create")
     public ApiResponse createVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.createVolumeBackup(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.createVolumeBackup(
+                    tenantId,
                     readStr(body, "volumeId"),
                     readStr(body, "displayName"),
                     readStr(body, "type")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建数据盘备份失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建数据盘备份失败"));
@@ -126,7 +149,9 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume-backup/delete")
     public ApiResponse deleteVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            ociBlockStorageService.deleteVolumeBackup(readLong(body, "tenantId"), readStr(body, "backupId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociBlockStorageService.deleteVolumeBackup(tenantId, readStr(body, "backupId"));
+            evictBlockStorageAndQuota(tenantId);
             return ApiResponse.success("已删除数据盘备份");
         } catch (Exception e) {
             log.warn("删除数据盘备份失败: {}", e.getMessage());
@@ -137,12 +162,15 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/volume-backup/copy")
     public ApiResponse copyVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.copyVolumeBackup(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.copyVolumeBackup(
+                    tenantId,
                     readStr(body, "backupId"),
                     readStr(body, "destinationRegion"),
                     readStr(body, "displayName")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("跨区复制数据盘备份失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "跨区复制数据盘备份失败"));
@@ -152,13 +180,16 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/boot-volume/update")
     public ApiResponse updateBootVolume(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.updateBootVolume(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.updateBootVolume(
+                    tenantId,
                     readStr(body, "bootVolumeId"),
                     readStr(body, "displayName"),
                     readLong(body, "sizeInGBs"),
                     readLong(body, "vpusPerGB")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("更新引导卷失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "更新引导卷失败"));
@@ -168,7 +199,9 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/boot-volume/delete")
     public ApiResponse deleteBootVolume(@RequestBody Map<String, Object> body) {
         try {
-            ociBlockStorageService.deleteBootVolume(readLong(body, "tenantId"), readStr(body, "bootVolumeId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociBlockStorageService.deleteBootVolume(tenantId, readStr(body, "bootVolumeId"));
+            evictBlockStorageAndQuota(tenantId);
             return ApiResponse.success("已提交删除引导卷请求");
         } catch (Exception e) {
             log.warn("删除引导卷失败: {}", e.getMessage());
@@ -179,12 +212,15 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/boot-backup/create")
     public ApiResponse createBootVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.createBootVolumeBackup(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.createBootVolumeBackup(
+                    tenantId,
                     readStr(body, "bootVolumeId"),
                     readStr(body, "displayName"),
                     readStr(body, "type")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建引导卷快照失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建引导卷快照失败"));
@@ -194,7 +230,9 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/boot-backup/delete")
     public ApiResponse deleteBootVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            ociBlockStorageService.deleteBootVolumeBackup(readLong(body, "tenantId"), readStr(body, "backupId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociBlockStorageService.deleteBootVolumeBackup(tenantId, readStr(body, "backupId"));
+            evictBlockStorageAndQuota(tenantId);
             return ApiResponse.success("已删除引导卷快照");
         } catch (Exception e) {
             log.warn("删除引导卷快照失败: {}", e.getMessage());
@@ -205,16 +243,31 @@ public class OciBlockStorageController extends BaseController {
     @PostMapping("/boot-backup/copy")
     public ApiResponse copyBootVolumeBackup(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociBlockStorageService.copyBootVolumeBackup(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociBlockStorageService.copyBootVolumeBackup(
+                    tenantId,
                     readStr(body, "backupId"),
                     readStr(body, "destinationRegion"),
                     readStr(body, "displayName")
-            ));
+            );
+            evictBlockStorageAndQuota(tenantId);
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("跨区复制引导卷快照失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "跨区复制引导卷快照失败"));
         }
+    }
+
+    private void evictBlockStorageAndQuota(Long tenantId) {
+        if (ociCacheInvalidator == null || tenantId == null) {
+            return;
+        }
+        ociCacheInvalidator.evictTenantDomains(
+                tenantId,
+                OciCacheDomain.BLOCK_STORAGE,
+                OciCacheDomain.QUOTA_SUMMARY,
+                OciCacheDomain.QUOTA_PAGE
+        );
     }
 
     private static Long readLong(Map<String, Object> body, String key) {

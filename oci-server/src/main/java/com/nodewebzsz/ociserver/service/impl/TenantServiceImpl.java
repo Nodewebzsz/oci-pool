@@ -1,5 +1,10 @@
 package com.nodewebzsz.ociserver.service.impl;
 
+import com.oracle.bmc.core.requests.GetBootVolumeRequest;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.json.JSONUtil;
@@ -279,6 +284,9 @@ public class TenantServiceImpl implements TenantService {
     @Resource
     @Lazy
     private TenantService self;
+
+    @Resource
+    private OciMutationMonitor ociMutationMonitor;
 
     @Resource
     @Lazy
@@ -648,6 +656,9 @@ public class TenantServiceImpl implements TenantService {
 
         log.debug("保存租户的信息是:{}", JSONUtil.toJsonStr(tenants));
         tenantRepository.saveAll(tenants);
+        if (cloudType == CloudTypeEnum.ORACLE_CLOUD.getType() && !tenants.isEmpty()) {
+            OciCacheInvalidator.evictTenantAfterCommit(tenants.get(0));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -853,9 +864,13 @@ public class TenantServiceImpl implements TenantService {
     */
     @Override
     public List<RegionSubscription> regionSub(long tenantId) {
+        return regionSub(tenantId, false);
+    }
+
+    @Override
+    public List<RegionSubscription> regionSub(long tenantId, boolean refresh) {
         Tenant tenant = getById(tenantId);
-        List<RegionSubscription> subscribedRegions = OciRegionSubscriptionUtils.getSubscribedRegions(tenant);
-        return subscribedRegions;
+        return OciRegionSubscriptionUtils.getSubscribedRegions(tenant, refresh);
     }
 
     @Override
@@ -1509,6 +1524,8 @@ public class TenantServiceImpl implements TenantService {
             //删除分片上传记录
             ociMultipartUploadRecordRepository.deleteByTenantId(tenant.getId());
 
+            OciCacheInvalidator.evictTenantAfterCommit(tenant);
+
             //删除正在抢机中的任务
             //ociClassLoader.removeKey(tenant.getUserName());
         }
@@ -1529,6 +1546,9 @@ public class TenantServiceImpl implements TenantService {
             return;
         }
         cloudInstanceServiceFactory.get(tenant.getCloudType()).syncToLocal(tenant);
+        if (tenant.getCloudType() == CloudTypeEnum.ORACLE_CLOUD.getType()) {
+            OciCacheInvalidator.evictTenantAfterCommit(tenant);
+        }
 
         // GCP 兼容：同步后刷新 OTHER_BOOT_INSTANCE（旧 UI 仍可读）
         if (tenant.getCloudType() == CloudTypeEnum.GOOGLE_CLOUD.getType()) {
@@ -2080,6 +2100,12 @@ public class TenantServiceImpl implements TenantService {
                     .build();
 
             response = blockstorageClient.updateBootVolume(updateRequest);
+            watchBootVolume(tenant, bootVolumeId, false, volume ->
+                    volume.getLifecycleState() == BootVolume.LifecycleState.Available
+                            && (updateDetails.getDisplayName() == null
+                                || updateDetails.getDisplayName().equals(volume.getDisplayName()))
+                            && (updateDetails.getVpusPerGB() == null
+                                || updateDetails.getVpusPerGB().equals(volume.getVpusPerGB())));
             // 同步vpusPerGB到本地数据库
             if (request.getInstanceDetailId() != null && request.getVpusPerGB() != null && request.getVpusPerGB() != -1) {
                 Optional<InstanceDetails> instanceDetailsOpt = oracleInstanceDetailRepository.findById(request.getInstanceDetailId());
@@ -2448,9 +2474,27 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     public Map<String, Object> deleteBootVolume(Long tenantId, String volumeId) {
-        Optional<Tenant> byId = tenantRepository.findById(tenantId);
-        Map<String, Object> stringObjectMap = OciUtils.deleteBootVolume(byId.get(), volumeId);
-        return stringObjectMap;
+        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(() -> new IllegalArgumentException("租户不存在"));
+        return OciUtils.deleteBootVolume(tenant, volumeId, () -> watchBootVolume(tenant, volumeId, true,
+                volume -> volume.getLifecycleState() == BootVolume.LifecycleState.Terminated));
+    }
+
+    private void watchBootVolume(Tenant tenant, String volumeId, boolean deleting,
+                                 java.util.function.Predicate<BootVolume> terminal) {
+        ociMutationMonitor.watch(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()),
+                () -> {
+                    try (BlockstorageClient client = BlockstorageClient.builder().clientConfigurator(ProxyContext.get())
+                            .build(getProvider(tenant))) {
+                        BootVolume volume = client.getBootVolume(GetBootVolumeRequest.builder()
+                                .bootVolumeId(volumeId).build()).getBootVolume();
+                        return volume != null && terminal.test(volume);
+                    } catch (BmcException error) {
+                        if (error.getStatusCode() == 404) {
+                            return deleting;
+                        }
+                        throw error;
+                    }
+                }, OciCacheDomain.BLOCK_STORAGE, OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
     }
 
     /**
@@ -2657,7 +2701,7 @@ public class TenantServiceImpl implements TenantService {
     private void sendSseEvent(SseEmitter emitter, String eventName, String data) {
         try {
             emitter.send(SseEmitter.event().name(eventName).data(data));
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             log.error("SSE 推送消息失败 [事件: {}]", eventName, e);
         }
     }
@@ -2897,10 +2941,8 @@ public class TenantServiceImpl implements TenantService {
                 parentTenant.setManagedDomainId(domainId);
                 parentTenant.setManagedDomainUrl(domainUrl);
                 parentTenant.setManagedDomainGrantsJson(domainGrantsJson);
-                tenantRepository.save(parentTenant);
-                if (aiClientManager != null) {
-                    aiClientManager.removeClient(parentTenant);
-                }
+                List<Tenant> credentialRows = new ArrayList<>();
+                credentialRows.add(parentTenant);
 
                 List<Tenant> children = tenantRepository.findByParenId(parentTenant.getId());
                 if (!CollectionUtils.isEmpty(children)) {
@@ -2917,11 +2959,13 @@ public class TenantServiceImpl implements TenantService {
                         child.setManagedDomainId(domainId);
                         child.setManagedDomainUrl(domainUrl);
                         child.setManagedDomainGrantsJson(domainGrantsJson);
-                        tenantRepository.save(child);
-                        if (aiClientManager != null) {
-                            aiClientManager.removeClient(child);
-                        }
+                        credentialRows.add(child);
                     }
+                }
+                tenantRepository.saveAll(credentialRows);
+                OciCacheInvalidator.evictTenantAfterCommit(parentTenant);
+                if (aiClientManager != null) {
+                    credentialRows.forEach(aiClientManager::removeClient);
                 }
                 sendStepSse(emitter, 6, "切换系统的 API 配置", "本地配置更新完成", "", LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
 

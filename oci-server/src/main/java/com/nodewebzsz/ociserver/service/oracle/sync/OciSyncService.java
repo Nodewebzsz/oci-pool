@@ -1,5 +1,7 @@
 package com.nodewebzsz.ociserver.service.oracle.sync;
 
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
+import com.nodewebzsz.ocicommon.enums.CloudTypeEnum;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ociserver.service.cloud.CloudInstanceServiceFactory;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +29,9 @@ public class OciSyncService {
                 return;
             }
             cloudInstanceServiceFactory.get(tenant.getCloudType()).syncToLocal(tenant);
+            if (tenant.getCloudType() == CloudTypeEnum.ORACLE_CLOUD.getType()) {
+                OciCacheInvalidator.evictTenantAfterCommit(tenant);
+            }
             log.info("租户[{}]实例同步完成", tenant.getId());
         } catch (Exception e) {
             log.error("同步租户[{}]实例时发生错误", tenant.getId(), e);

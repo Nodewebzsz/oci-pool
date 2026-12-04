@@ -55,6 +55,27 @@ final class BackendContractTests: XCTestCase {
     }
 
     @MainActor
+    func testAvailableRegionsDistinguishesEmptyListFromInvalidResponse() async throws {
+        let client = makeMockClient()
+        let service = TenantGovernanceBackendService(baseURL: "https://regions-test.invalid", client: client)
+        defer { ContractURLProtocol.handler = nil }
+
+        ContractURLProtocol.handler = { request in self.jsonResponse(request.url!, json: "[]") }
+        let emptyRegions = try await service.fetchUnsubscribedRegions(tenantId: 7)
+        XCTAssertTrue(emptyRegions.isEmpty)
+
+        for response in [#"{"success":false}"#, #"[{"key":"SIN"}]"#] {
+            ContractURLProtocol.handler = { request in self.jsonResponse(request.url!, json: response) }
+            do {
+                _ = try await service.fetchUnsubscribedRegions(tenantId: 7)
+                XCTFail("An invalid region response must not be treated as an empty result")
+            } catch {
+                XCTAssertTrue(error is APIError)
+            }
+        }
+    }
+
+    @MainActor
     func testMissingServerVersionDoesNotUseClientVersion() async throws {
         let client = makeMockClient()
         ContractURLProtocol.handler = { req in
@@ -731,12 +752,19 @@ final class BackendContractTests: XCTestCase {
         let client = makeMockClient()
         let baseURL = "http://127.0.0.1:9856"
         var lastMultipartCT = ""
+        var bootVolumeSize = 80
 
         ContractURLProtocol.handler = { req in
             let url = req.url!
             let path = url.path
             switch path {
+            case "/api/oci/block-storage/overview":
+                XCTAssertFalse(url.query?.contains("refresh") == true)
+                return self.jsonResponse(url, json: """
+                {"success":true,"data":{"bootVolumes":[{"id":"ocid1.bv.1","sizeInGBs":\(bootVolumeSize)}]}}
+                """)
             case "/api/oci/block-storage/boot-volume/update":
+                bootVolumeSize = try XCTUnwrap(self.requestBodyJSON(req)["sizeInGBs"] as? Int)
                 return self.jsonResponse(url, json: #"{"success":true,"message":"引导卷已更新"}"#)
             case "/api/oci/block-storage/boot-backup/create":
                 return self.jsonResponse(url, json: #"{"success":true,"message":"备份已创建"}"#)
@@ -767,10 +795,15 @@ final class BackendContractTests: XCTestCase {
                 return self.jsonResponse(url, status: 404, json: "{}")
             }
         }
+        defer { ContractURLProtocol.handler = nil }
 
         let storageSvc = StorageRegistryMailBackendService(baseURL: baseURL, client: client)
+        let initial = try await storageSvc.fetchBlockVolumes(tenantId: 1)
+        XCTAssertEqual(initial.first?.sizeGB, 80)
         let uMsg = try await storageSvc.updateVolume(tenantId: 1, volumeId: "ocid1.bv.1", isBoot: true, displayName: "arm-boot", sizeInGBs: 120, vpusPerGB: 120)
         XCTAssertEqual(uMsg, "引导卷已更新")
+        let updated = try await storageSvc.fetchBlockVolumes(tenantId: 1)
+        XCTAssertEqual(updated.first?.sizeGB, 120)
         let bMsg = try await storageSvc.createBackup(tenantId: 1, volumeId: "ocid1.bv.1", isBoot: true, displayName: "bak-1", type: "INCREMENTAL")
         XCTAssertEqual(bMsg, "备份已创建")
 
@@ -1012,6 +1045,139 @@ final class BackendContractTests: XCTestCase {
         return obj
     }
 
+    @MainActor
+    func testOCIReadsUseQueryRefreshOnlyForExplicitReload() async throws {
+        let baseURL = "https://refresh.oci-pool.test"
+        let client = makeMockClient()
+        var queries: [String: [[String: String]]] = [:]
+        ContractURLProtocol.handler = { req in
+            let url = try XCTUnwrap(req.url)
+            XCTAssertEqual(req.httpMethod, "GET")
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var query: [String: String] = [:]
+            for item in items {
+                query[item.name] = item.value
+            }
+            XCTAssertEqual(items.count, query.count)
+            queries[url.path, default: []].append(query)
+            switch url.path {
+            case "/ai/models":
+                return self.jsonResponse(url, json: #"{"success":true,"models":[{"id":"model-1"}]}"#)
+            case "/tenants/region-summary":
+                return self.jsonResponse(url, json: #"{"totalRegions":2,"subscribedRegions":1,"unsubscribedRegions":1}"#)
+            case "/tenants/unsubscribed-regions", "/tenants/security-rules", "/tenants/oracle-users":
+                return self.jsonResponse(url, json: "[]")
+            case "/tenants/quota":
+                return self.jsonResponse(url, json: #"{"items":[{"name":"core-count","total":4,"used":1,"available":3}],"page":0}"#)
+            default:
+                return self.jsonResponse(url, json: #"{"success":true,"data":{}}"#)
+            }
+        }
+        defer { ContractURLProtocol.handler = nil }
+
+        let ai = AiBackendService(baseURL: baseURL, client: client)
+        let governance = TenantGovernanceBackendService(baseURL: baseURL, client: client)
+        let tenants = TenantsBackendService(baseURL: baseURL, client: client)
+        let storage = StorageRegistryMailBackendService(baseURL: baseURL, client: client)
+        let network = NetworkVpsBackendService(baseURL: baseURL, client: client)
+        let models = try await ai.fetchModels(tenantId: 10)
+        XCTAssertEqual(models.map(\.id), ["model-1"])
+        _ = try await governance.fetchRegionSummary(tenantId: 10)
+        _ = try await governance.fetchUnsubscribedRegions(tenantId: 10)
+        let quotas = try await tenants.fetchQuota(tenantId: 10, service: "block-storage")
+        XCTAssertEqual(quotas.first?.limit, 4)
+        _ = try await governance.fetchSecurityRules(tenantId: 10, type: "ingress")
+        _ = try await governance.fetchOracleUsers(tenantId: 10)
+        _ = try await governance.fetchUserApiKeys(tenantId: 10, userId: "user-1")
+        _ = try await governance.fetchUserCredentialsSummary(tenantId: 10, userId: "user-1")
+        _ = try await storage.fetchBlockVolumes(tenantId: 10)
+        _ = try await storage.fetchBuckets(tenantId: 10)
+        _ = try await storage.fetchRegistryOverview(tenantId: 10)
+        _ = try await storage.listRegistryImages(tenantId: 10, repositoryId: "repo-1", repositoryName: "app", namespace: "ns")
+        _ = try await network.fetchInstanceVnicSummary(ociInstanceId: "instance-1")
+
+        _ = try await ai.fetchModels(tenantId: 10, refresh: true)
+        _ = try await governance.fetchRegionSummary(tenantId: 10, refresh: true)
+        _ = try await governance.fetchUnsubscribedRegions(tenantId: 10, refresh: true)
+        _ = try await tenants.fetchQuota(tenantId: 10, service: "block-storage", refresh: true)
+        _ = try await governance.fetchSecurityRules(tenantId: 10, type: "ingress", refresh: true)
+        _ = try await governance.fetchOracleUsers(tenantId: 10, refresh: true)
+        _ = try await governance.fetchUserApiKeys(tenantId: 10, userId: "user-1", refresh: true)
+        _ = try await governance.fetchUserCredentialsSummary(tenantId: 10, userId: "user-1", refresh: true)
+        _ = try await storage.fetchBlockVolumes(tenantId: 10, refresh: true)
+        _ = try await storage.fetchBuckets(tenantId: 10, refresh: true)
+        _ = try await storage.fetchRegistryOverview(tenantId: 10, refresh: true)
+        _ = try await storage.listRegistryImages(tenantId: 10, repositoryId: "repo-1", repositoryName: "app", namespace: "ns", refresh: true)
+        _ = try await network.fetchInstanceVnicSummary(ociInstanceId: "instance-1", refresh: true)
+
+        let tenant = ["tenantId": "10"]
+        let user = ["tenantId": "10", "userId": "user-1"]
+        let expected = [
+            "/ai/models": tenant,
+            "/tenants/region-summary": tenant,
+            "/tenants/unsubscribed-regions": tenant,
+            "/tenants/quota": ["tenantId": "10", "serviceName": "block-storage", "page": "0", "pageSize": "50"],
+            "/tenants/security-rules": ["tenantId": "10", "type": "ingress"],
+            "/tenants/oracle-users": tenant,
+            "/tenants/oracle-users/api-keys": user,
+            "/tenants/oracle-users/credentials": user,
+            "/api/oci/block-storage/overview": tenant,
+            "/oci/storage/buckets": ["tenantId": "10", "limit": "20"],
+            "/api/oci/container-registry/overview": tenant,
+            "/api/oci/container-registry/images": ["tenantId": "10", "repositoryId": "repo-1", "repositoryName": "app", "namespace": "ns"],
+            "/oci/vnic/loadData": ["instanceId": "instance-1"]
+        ]
+        XCTAssertEqual(Set(queries.keys), Set(expected.keys))
+        for (path, query) in expected {
+            var forced = query
+            forced["refresh"] = "true"
+            XCTAssertEqual(queries[path], [query, forced], path)
+        }
+    }
+
+    @MainActor
+    func testCostAndSystemImagesUseBooleanRefreshInJSONBody() async throws {
+        let baseURL = "https://refresh.oci-pool.test"
+        let client = makeMockClient()
+        var bodies: [String: [[String: Any]]] = [:]
+        ContractURLProtocol.handler = { req in
+            let url = try XCTUnwrap(req.url)
+            XCTAssertEqual(req.httpMethod, "POST")
+            XCTAssertNil(url.query)
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=utf-8")
+            bodies[url.path, default: []].append(self.requestBodyJSON(req))
+            if url.path == "/cost/query" {
+                return self.jsonResponse(url, json: #"{"success":true,"data":[{"service":"Compute","computedAmount":1.25}]}"#)
+            }
+            return self.jsonResponse(url, json: #"{"success":true,"data":[{"imageId":"image-1"}]}"#)
+        }
+        defer { ContractURLProtocol.handler = nil }
+
+        let tenants = TenantsBackendService(baseURL: baseURL, client: client)
+        let boot = BootBackendService(baseURL: baseURL, client: client)
+        let costs = try await tenants.fetchCost(tenantId: 10, startDate: "2026-11-01", endDate: "2026-11-30")
+        XCTAssertEqual(costs.first?.amount, 1.25)
+        _ = try await tenants.fetchCost(tenantId: 10, startDate: "2026-11-01", endDate: "2026-11-30", refresh: true)
+        let images = try await boot.querySystemImages(tenantId: 10, shapeType: "ARM")
+        XCTAssertEqual(images.map(\.id), ["image-1"])
+        _ = try await boot.querySystemImages(tenantId: 10, shapeType: "ARM", refresh: true)
+
+        let expected = [
+            "/cost/query": ["tenantId": "10", "startDate": "2026-11-01", "endDate": "2026-11-30"],
+            "/tenants/querySystemImages": ["tenantId": "10", "shapeType": "ARM"]
+        ]
+        XCTAssertEqual(Set(bodies.keys), Set(expected.keys))
+        for (path, fields) in expected {
+            let requests = try XCTUnwrap(bodies[path])
+            XCTAssertEqual(requests.count, 2, path)
+            XCTAssertNil(requests.first?["refresh"], path)
+            XCTAssertEqual(requests.last?["refresh"] as? Bool, true, path)
+            for request in requests {
+                XCTAssertEqual(request.compactMapValues { $0 as? String }, fields, path)
+            }
+        }
+    }
+
     // MARK: - 16. F1 站内消息中心全链路真实契约测试（/sysMessage/* 按 businessId 与分页）
 
     @MainActor
@@ -1090,7 +1256,11 @@ final class BackendContractTests: XCTestCase {
                 [{"id":88,"regionEn":"ap-tokyo-1","regionNameCh":"日本东京","isHomeRegion":true,"status":"READY","openBootFlag":true}]
                 """)
             case "/tenants/region-summary":
-                return self.jsonResponse(url, json: #"{"totalRegions":44,"subscribedRegions":1,"unsubscribedRegions":43}"#)
+                XCTAssertFalse(url.query?.contains("refresh") == true)
+                let count = subBody.isEmpty ? 1 : 2
+                return self.jsonResponse(url, json: """
+                {"totalRegions":44,"subscribedRegions":\(count),"unsubscribedRegions":\(44 - count)}
+                """)
             case "/tenants/unsubscribed-regions":
                 // 严格使用后端 TenantController.java:363 真实返回结构 {key, name, cnName}
                 return self.jsonResponse(url, json: """
@@ -1103,6 +1273,7 @@ final class BackendContractTests: XCTestCase {
                 return self.jsonResponse(url, status: 404, json: "{}")
             }
         }
+        defer { ContractURLProtocol.handler = nil }
 
         let svc = TenantGovernanceBackendService(baseURL: "http://127.0.0.1:19857", client: client)
         let regions = try await svc.fetchTenantRegions(tenantId: 1)
@@ -1118,6 +1289,8 @@ final class BackendContractTests: XCTestCase {
         XCTAssertTrue(subMsg.contains("订阅"))
         XCTAssertEqual(subBody["regionKeys"] as? [String], ["SIN"])
         XCTAssertNil(subBody["regionNames"])
+        let updated = try await svc.fetchRegionSummary(tenantId: 1)
+        XCTAssertEqual(updated.subscribedRegions, 2)
     }
 
     // MARK: - 18. F3 租户安全规则查询（必填 type）、添加告警 warning 与删除契约测试
@@ -1126,17 +1299,22 @@ final class BackendContractTests: XCTestCase {
     func testSecurityRuleContracts() async throws {
         let client = makeMockClient()
         var capturedQueries: [String] = []
+        var ruleAdded = false
         ContractURLProtocol.handler = { req in
             let url = req.url!
             if url.path == "/tenants/security-rules" && req.httpMethod == "GET" {
                 capturedQueries.append(url.query ?? "")
                 let isEgress = (url.query ?? "").contains("type=egress")
+                if ruleAdded && !isEgress {
+                    return self.jsonResponse(url, json: #"[{"id":"sr-3","type":"ingress","protocol":"6","source":"0.0.0.0/0","ports":"22"}]"#)
+                }
                 return self.jsonResponse(url, json: isEgress
                     ? #"[{"id":"sr-2","type":"出站","protocol":"all","source":"0.0.0.0/0","ports":"ALL"}]"#
                     : #"[{"id":"sr-1","type":"入站","protocol":"6","source":"0.0.0.0/0","ports":"443"}]"#
                 )
             }
             if url.path == "/tenants/security-rules" && req.httpMethod == "POST" {
+                ruleAdded = true
                 // 严格对齐 SecurityRuleDTO 真实返回体（含后端危险规则 warning）
                 return self.jsonResponse(url, json: """
                 {"id":"sr-3","type":"ingress","protocol":"6","source":"0.0.0.0/0","ports":"22","warning":"该规则面向全網开放，可能将服务器暴露于公网攻击面"}
@@ -1147,6 +1325,7 @@ final class BackendContractTests: XCTestCase {
             }
             return self.jsonResponse(url, status: 404, json: "{}")
         }
+        defer { ContractURLProtocol.handler = nil }
 
         let svc = TenantGovernanceBackendService(baseURL: "http://127.0.0.1:19857", client: client)
         let ingress = try await svc.fetchSecurityRules(tenantId: 1, type: "ingress")
@@ -1159,6 +1338,9 @@ final class BackendContractTests: XCTestCase {
         let added = try await svc.addSecurityRule(tenantId: 1, direction: "ingress", protocolCode: "6", sourceCidr: "0.0.0.0/0", ports: "22")
         XCTAssertNotNil(added.warning)
         XCTAssertTrue(added.warning?.contains("公网攻击面") == true)
+        let updated = try await svc.fetchSecurityRules(tenantId: 1, type: "ingress")
+        XCTAssertEqual(updated.first?.id, "sr-3")
+        XCTAssertFalse(capturedQueries.last?.contains("refresh") == true)
 
         let delMsg = try await svc.deleteSecurityRule(ruleId: "sr-1", tenantId: 1)
         XCTAssertEqual(delMsg, "安全规则已删除")
@@ -1170,16 +1352,21 @@ final class BackendContractTests: XCTestCase {
     func testVnicManagementContracts() async throws {
         let client = makeMockClient()
         var createBody: [String: Any] = [:]
+        var readPaths: [String] = []
         ContractURLProtocol.handler = { req in
             let url = req.url!
             switch url.path {
             case "/oci/vnic/loadData", "/oci/vnic/refresh":
+                XCTAssertEqual(req.httpMethod, "GET")
+                XCTAssertEqual(url.query, "instanceId=ocid1.instance.1")
+                readPaths.append(url.path)
+                let attachments = createBody.isEmpty ? "" : #",{"vnicId":"ocid1.vnic.2"},{"vnicId":"ocid1.vnic.3"}"#
                 return self.jsonResponse(url, json: """
                 {
                   "success": true,
                   "data": {
                     "vnicList": [
-                      {"vnicId":"ocid1.vnic.1","vnicDisplayName":"primary-0","privateIp":"10.0.0.18","publicIp":"138.2.45.142","subnetId":"ocid1.sub.1","lifecycleState":"AVAILABLE","ipv6Addresses":["2603:c020::1"],"isPrimary":true}
+                      {"vnicId":"ocid1.vnic.1","vnicDisplayName":"primary-0","privateIp":"10.0.0.18","publicIp":"138.2.45.142","subnetId":"ocid1.sub.1","lifecycleState":"AVAILABLE","ipv6Addresses":["2603:c020::1"],"isPrimary":true}\(attachments)
                     ]
                   }
                 }
@@ -1193,15 +1380,21 @@ final class BackendContractTests: XCTestCase {
                 return self.jsonResponse(url, status: 404, json: "{}")
             }
         }
+        defer { ContractURLProtocol.handler = nil }
 
         let svc = VnicDetailBackendService(baseURL: "http://127.0.0.1:19857", client: client)
         let data = try await svc.loadData(ociInstanceId: "ocid1.instance.1")
         XCTAssertEqual(data.totalVnicCount, 1)
+        let refreshed = try await svc.refreshData(ociInstanceId: "ocid1.instance.1")
+        XCTAssertEqual(refreshed.totalVnicCount, 1)
         _ = try await svc.createSecondaryVnic(ociInstanceId: "ocid1.instance.1", subnetId: "ocid1.sub.1", count: 2, ipv6CountPerVnic: 1)
         XCTAssertEqual(createBody["instanceId"] as? String, "ocid1.instance.1")
         XCTAssertEqual(createBody["subnetId"] as? String, "ocid1.sub.1")
         XCTAssertEqual(createBody["vnicCount"] as? Int, 2)
         XCTAssertEqual(createBody["ipv6CountPerVnic"] as? Int, 1)
+        let updated = try await svc.loadData(ociInstanceId: "ocid1.instance.1")
+        XCTAssertEqual(updated.totalVnicCount, 3)
+        XCTAssertEqual(readPaths, ["/oci/vnic/loadData", "/oci/vnic/refresh", "/oci/vnic/loadData"])
         _ = try await svc.createIpv6(ociInstanceId: "ocid1.instance.1", vnicId: "ocid1.vnic.1", count: 1)
         _ = try await svc.deleteIpv6(ociInstanceId: "ocid1.instance.1", vnicId: "ocid1.vnic.1", ipv6Address: "2603:c020::1")
         _ = try await svc.deleteVnic(ociInstanceId: "ocid1.instance.1", vnicId: "ocid1.vnic.1")
@@ -1213,26 +1406,34 @@ final class BackendContractTests: XCTestCase {
     @MainActor
     func testTenantIamAndApiKeyContracts() async throws {
         let client = makeMockClient()
+        var userCreated = false
+        var keyCreated = false
         ContractURLProtocol.handler = { req in
             let url = req.url!
             switch url.path {
             case "/tenants/oracle-users":
                 if req.httpMethod == "GET" {
+                    XCTAssertFalse(url.query?.contains("refresh") == true)
+                    let newUser = userCreated ? #",{"id":"ocid1.user.3","username":"new-bot","active":true}"# : ""
                     // 严格使用 UserRes.java 真实字段：username / domain / active / canManage / canResetPassword / canDelete
                     return self.jsonResponse(url, json: """
                     [
                       {"id":"ocid1.user.1","username":"oracleidentitycloudservice/admin@oci.test","email":"admin@oci.test","lifecycleState":"ACTIVE","domain":"oracleidentitycloudservice","active":true,"canManage":false,"canResetPassword":false,"canDelete":false},
-                      {"id":"ocid1.user.2","username":"ops-bot","email":"bot@oci.test","lifecycleState":"ACTIVE","domain":"Default","active":false,"canManage":true,"canResetPassword":true,"canDelete":true}
+                      {"id":"ocid1.user.2","username":"ops-bot","email":"bot@oci.test","lifecycleState":"ACTIVE","domain":"Default","active":false,"canManage":true,"canResetPassword":true,"canDelete":true}\(newUser)
                     ]
                     """)
                 }
+                userCreated = true
                 return self.jsonResponse(url, json: #"{"username":"new-bot","email":"n@oci.test","password":"Init#Password9"}"#)
             case "/tenants/oracle-users/api-keys":
+                XCTAssertFalse(url.query?.contains("refresh") == true)
+                let newKey = keyCreated ? #",{"keyId":"k2","fingerprint":"dd:ee:ff","deletable":true}"# : ""
                 // 严格使用 OciUserApiKeyResp.java 真实字段：currentPanelKey / deletable / protectedReason
                 return self.jsonResponse(url, json: """
-                {"success":true,"data":[{"keyId":"k1","fingerprint":"aa:bb:cc","lifecycleState":"ACTIVE","timeCreated":"2026-01-01 00:00:00","currentPanelKey":true,"deletable":false,"protectedReason":"当前面板正在使用该密钥，禁止吊销"}]}
+                {"success":true,"data":[{"keyId":"k1","fingerprint":"aa:bb:cc","lifecycleState":"ACTIVE","timeCreated":"2026-01-01 00:00:00","currentPanelKey":true,"deletable":false,"protectedReason":"当前面板正在使用该密钥，禁止吊销"}\(newKey)]}
                 """)
             case "/tenants/oracle-users/api-keys/create":
+                keyCreated = true
                 return self.jsonResponse(url, json: """
                 {"success":true,"data":{"fingerprint":"dd:ee:ff","privateKeyPem":"-----BEGIN RSA PRIVATE KEY-----\\nTEST\\n-----END RSA PRIVATE KEY-----","generated":true}}
                 """)
@@ -1246,6 +1447,7 @@ final class BackendContractTests: XCTestCase {
                 return self.jsonResponse(url, json: #"{"success":true,"message":"OK"}"#)
             }
         }
+        defer { ContractURLProtocol.handler = nil }
 
         let svc = TenantGovernanceBackendService(baseURL: "http://127.0.0.1:19857", client: client)
         let users = try await svc.fetchOracleUsers(tenantId: 1)
@@ -1260,6 +1462,8 @@ final class BackendContractTests: XCTestCase {
 
         let createdUser = try await svc.createOracleUser(tenantId: 1, username: "new-bot", email: "n@oci.test")
         XCTAssertEqual(createdUser.password, "Init#Password9")
+        let updatedUsers = try await svc.fetchOracleUsers(tenantId: 1)
+        XCTAssertEqual(updatedUsers.last?.name, "new-bot")
 
         let keys = try await svc.fetchUserApiKeys(tenantId: 1, userId: "ocid1.user.1")
         XCTAssertEqual(keys.first?.isCurrentPanelKey, true)
@@ -1269,6 +1473,8 @@ final class BackendContractTests: XCTestCase {
         let createdKey = try await svc.createUserApiKey(tenantId: 1, userId: "ocid1.user.1")
         XCTAssertEqual(createdKey.fingerprint, "dd:ee:ff")
         XCTAssertTrue(createdKey.privateKeyPem?.contains("BEGIN RSA PRIVATE KEY") == true)
+        let updatedKeys = try await svc.fetchUserApiKeys(tenantId: 1, userId: "ocid1.user.1")
+        XCTAssertEqual(updatedKeys.map(\.fingerprint), ["aa:bb:cc", "dd:ee:ff"])
         let pwd = try await svc.resetOracleUserPassword(tenantId: 1, userId: "ocid1.user.2", userName: "ops-bot")
         XCTAssertEqual(pwd, "OneTime#Password1")
         let creds = try await svc.fetchUserCredentialsSummary(tenantId: 1, userId: "ocid1.user.1")

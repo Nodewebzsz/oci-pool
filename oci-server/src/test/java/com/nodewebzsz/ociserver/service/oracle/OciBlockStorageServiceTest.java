@@ -1,7 +1,12 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import com.nodewebzsz.ociserver.utils.oracle.OciLimitsUtils;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
 import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
 import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
 import com.oracle.bmc.Region;
@@ -34,6 +39,8 @@ import com.oracle.bmc.core.responses.AttachVolumeResponse;
 import com.oracle.bmc.core.responses.CopyBootVolumeBackupResponse;
 import com.oracle.bmc.core.responses.CreateBootVolumeBackupResponse;
 import com.oracle.bmc.core.responses.CreateVolumeResponse;
+import com.oracle.bmc.core.responses.GetBootVolumeBackupResponse;
+import com.oracle.bmc.core.responses.GetVolumeResponse;
 import com.oracle.bmc.core.responses.ListBootVolumeAttachmentsResponse;
 import com.oracle.bmc.core.responses.ListBootVolumeBackupsResponse;
 import com.oracle.bmc.core.responses.ListBootVolumesResponse;
@@ -41,6 +48,7 @@ import com.oracle.bmc.core.responses.ListInstancesResponse;
 import com.oracle.bmc.core.responses.ListVolumeAttachmentsResponse;
 import com.oracle.bmc.core.responses.ListVolumeBackupsResponse;
 import com.oracle.bmc.core.responses.ListVolumesResponse;
+import com.oracle.bmc.core.responses.UpdateVolumeResponse;
 import com.oracle.bmc.identity.Identity;
 import com.oracle.bmc.identity.model.AvailabilityDomain;
 import com.oracle.bmc.identity.model.RegionSubscription;
@@ -48,10 +56,12 @@ import com.oracle.bmc.identity.requests.ListAvailabilityDomainsRequest;
 import com.oracle.bmc.identity.requests.ListRegionSubscriptionsRequest;
 import com.oracle.bmc.identity.responses.ListAvailabilityDomainsResponse;
 import com.oracle.bmc.identity.responses.ListRegionSubscriptionsResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -77,6 +87,14 @@ class OciBlockStorageServiceTest {
     private SimpleAuthenticationDetailsProvider provider;
     private OciBlockStorageService service;
     private Tenant tenant;
+    private final ArrayDeque<Runnable> checks = new ArrayDeque<>();
+    private final OciMutationMonitor monitor =
+            new OciMutationMonitor((task, delay) -> checks.add(task));
+
+    @AfterEach
+    void releasePendingWrites() {
+        monitor.close();
+    }
 
     @BeforeEach
     void setUp() {
@@ -102,8 +120,101 @@ class OciBlockStorageServiceTest {
                 p -> blockstorage,
                 p -> compute,
                 p -> identity,
-                (t, root) -> Collections.singletonList(root)
+                (t, root) -> Collections.singletonList(root), monitor
         );
+    }
+
+    @Test
+    void blockOverviewReusesTheAvailabilityDomainMetadataLoadedByQuota() throws Exception {
+        OciApiCacheManager old = OciApiCacheManager.global();
+        OciApiCacheManager.setGlobal(new OciApiCacheManager());
+        try {
+            ListAvailabilityDomainsResponse sanJose = ListAvailabilityDomainsResponse.builder().items(Collections.singletonList(
+                    AvailabilityDomain.builder().name("SJC-AD-1").build())).build();
+            ListAvailabilityDomainsResponse phoenix = ListAvailabilityDomainsResponse.builder().items(Collections.singletonList(
+                    AvailabilityDomain.builder().name("PHX-AD-1").build())).build();
+            when(identity.listAvailabilityDomains(any(ListAvailabilityDomainsRequest.class)))
+                    .thenReturn(sanJose,
+                            ListAvailabilityDomainsResponse.builder().items(Collections.emptyList()).opcNextPage("incomplete").build(),
+                            phoenix);
+            OciLimitsUtils.listAvailabilityDomainsCached(tenant, identity, provider.getTenantId(), false);
+            service.getOverview(42L, false);
+            verify(identity, org.mockito.Mockito.times(1)).listAvailabilityDomains(any(ListAvailabilityDomainsRequest.class));
+
+            assertThrows(IllegalStateException.class, () -> OciLimitsUtils.listAvailabilityDomainsCached(
+                    tenant, identity, provider.getTenantId(), "us-phoenix-1", false));
+            assertEquals("PHX-AD-1", OciLimitsUtils.listAvailabilityDomainsCached(
+                    tenant, identity, provider.getTenantId(), "us-phoenix-1", false).get(0).getName());
+            assertEquals("SJC-AD-1", OciLimitsUtils.listAvailabilityDomainsCached(
+                    tenant, identity, provider.getTenantId(), false).get(0).getName());
+            verify(identity, org.mockito.Mockito.times(3)).listAvailabilityDomains(any(ListAvailabilityDomainsRequest.class));
+        } finally {
+            OciApiCacheManager.setGlobal(old);
+        }
+    }
+
+    @Test
+    void acceptedResizeSuspendsOnlySourceUntilRequestedSizeIsVisible() throws Exception {
+        String source = "us-sanjose-1";
+        String other = "us-phoenix-1";
+        tenant.setTenancy("resize-scope");
+        cacheRead(source);
+        cacheRead(other);
+        Volume old = Volume.builder().id("disk").sizeInGBs(50L).lifecycleState(Volume.LifecycleState.Available).build();
+        Volume resized = Volume.builder().id("disk").sizeInGBs(100L).lifecycleState(Volume.LifecycleState.Available).build();
+        when(blockstorage.updateVolume(any())).thenThrow(new IllegalStateException("denied"))
+                .thenReturn(UpdateVolumeResponse.builder().volume(old).build());
+        when(blockstorage.getVolume(any())).thenReturn(GetVolumeResponse.builder().volume(old).build(),
+                GetVolumeResponse.builder().volume(resized).build());
+        assertThrows(IllegalStateException.class, () -> service.updateBlockVolume(42L, "disk", null, 100L, null));
+        assertTrue(cacheRead(source));
+        service.updateBlockVolume(42L, "disk", null, 100L, null);
+        assertFalse(cacheRead(source));
+        assertTrue(cacheRead(other));
+        checks.remove().run();
+        assertFalse(cacheRead(source));
+        checks.remove().run();
+        assertFalse(cacheRead(source));
+        assertTrue(cacheRead(source));
+    }
+
+    @Test
+    void acceptedBootBackupCopyPollsDestinationAndKeepsSourceSnapshot() throws Exception {
+        tenant.setTenancy("backup-copy-scope");
+        cacheRead("us-sanjose-1");
+        cacheRead("us-phoenix-1");
+        BootVolumeBackup copy = BootVolumeBackup.builder().id("destination-backup").build();
+        when(blockstorage.copyBootVolumeBackup(any())).thenReturn(CopyBootVolumeBackupResponse.builder().bootVolumeBackup(copy).build());
+        when(blockstorage.getBootVolumeBackup(any())).thenReturn(GetBootVolumeBackupResponse.builder()
+                .bootVolumeBackup(BootVolumeBackup.builder().id("destination-backup").lifecycleState(BootVolumeBackup.LifecycleState.Available).build()).build());
+        service.copyBootVolumeBackup(42L, "original", "us-phoenix-1", null);
+        assertTrue(cacheRead("us-sanjose-1"));
+        assertFalse(cacheRead("us-phoenix-1"));
+        assertFalse(cacheRead("us-phoenix-1"));
+        checks.remove().run();
+        verify(blockstorage).setRegion("us-phoenix-1");
+        verify(blockstorage).getBootVolumeBackup(org.mockito.ArgumentMatchers.argThat(req -> "destination-backup".equals(req.getBootVolumeBackupId())));
+        assertFalse(cacheRead("us-phoenix-1"));
+        assertTrue(cacheRead("us-phoenix-1"));
+    }
+
+    @Test
+    void permanentlyUnavailableStatusExpiresWithFinalEviction() throws Exception {
+        tenant.setTenancy("unconfirmed-resize-test");
+        cacheRead("us-sanjose-1");
+        monitor.watch(tenant, "us-sanjose-1", () -> false, OciCacheDomain.BLOCK_STORAGE);
+        assertFalse(cacheRead("us-sanjose-1"));
+        for (int attempt = 0; attempt < 200 && !checks.isEmpty(); attempt++) checks.remove().run();
+        assertTrue(checks.isEmpty());
+        assertFalse(cacheRead("us-sanjose-1"));
+        assertTrue(cacheRead("us-sanjose-1"));
+    }
+
+    private boolean cacheRead(String region) throws Exception {
+        OciCacheDomain domain = OciCacheDomain.BLOCK_STORAGE;
+        return OciApiCacheManager.global().getOrLoad(domain,
+                OciCacheKey.ofRegion(domain, tenant.getTenancy(), region, "test"),
+                false, () -> "snapshot", value -> true).isCached();
     }
 
     @Test
@@ -140,6 +251,7 @@ class OciBlockStorageServiceTest {
         when(volAtt.getDevice()).thenReturn("/dev/oracleoci/oraclevdb");
         when(volAtt.getIsReadOnly()).thenReturn(false);
         when(compute.listVolumeAttachments(any(ListVolumeAttachmentsRequest.class)))
+                .thenThrow(new IllegalStateException("timed out"))
                 .thenReturn(ListVolumeAttachmentsResponse.builder().items(Collections.singletonList(volAtt)).build());
 
         BootVolumeAttachment bvAtt = BootVolumeAttachment.builder()
@@ -211,8 +323,14 @@ class OciBlockStorageServiceTest {
         when(blockstorage.listVolumeBackups(any(ListVolumeBackupsRequest.class)))
                 .thenReturn(ListVolumeBackupsResponse.builder().items(Collections.singletonList(vb)).build());
 
+        Map<String, Object> partial = service.getOverview(42L, true);
+        assertEquals(true, partial.get("partial"));
+        assertEquals(false, partial.get("cached"));
+
         Map<String, Object> overview = service.getOverview(42L);
         Map<String, Object> summary = (Map<String, Object>) overview.get("summary");
+        ((Map<String, Object>) service.getOverview(42L).get("summary")).clear();
+        assertEquals(true, service.getOverview(42L).get("cached"));
         List<Map<String, Object>> blockVolumes = (List<Map<String, Object>>) overview.get("blockVolumes");
         List<Map<String, Object>> bootBackups = (List<Map<String, Object>>) overview.get("bootVolumeBackups");
 
@@ -228,6 +346,15 @@ class OciBlockStorageServiceTest {
         assertEquals(2, summary.get("totalBackupCount"));
         assertEquals(5, summary.get("freeBackupLimit"));
         assertEquals(20L, summary.get("totalBackupUniqueGb"));
+
+        tenant.setTenancy("observed-transition");
+        when(volAtt.getLifecycleState()).thenReturn(VolumeAttachment.LifecycleState.Attaching);
+        Map<String, Object> transitioning = service.getOverview(42L);
+        assertEquals(true, transitioning.get("transitioning"));
+        assertEquals(false, service.getOverview(42L).get("cached"));
+        when(volAtt.getLifecycleState()).thenReturn(VolumeAttachment.LifecycleState.Attached);
+        assertEquals(false, service.getOverview(42L).get("cached"));
+        assertEquals(true, service.getOverview(42L).get("cached"));
     }
 
     @Test

@@ -70,6 +70,9 @@ struct TenantSheetHost: View {
                 restrictedApiSheet(t)
             }
         }
+        .onChange(of: showPasswordPolicyModal) { isPresented in
+            if !isPresented { model.showPasswordPolicy = false }
+        }
         .onDisappear {
             // 关闭 AI 页时断开 WS
             if case .aiChat = sheet { model.closeAIChat() }
@@ -720,7 +723,7 @@ struct TenantSheetHost: View {
                 Spacer()
 
                 AppButton(title: "添加用户", systemImage: "person.badge.plus", kind: .primary) { model.showAddUser.toggle() }
-                AppButton(title: "刷新列表", systemImage: "arrow.clockwise", kind: .secondary) { Task { await model.loadUsersAndGroups(t) } }
+                AppButton(title: "刷新列表", systemImage: "arrow.clockwise", kind: .secondary) { Task { await model.loadUsersAndGroups(t, refresh: true) } }
                 Button(action: {
                     showPasswordPolicyModal = true
                     model.openPasswordPolicy(for: t)
@@ -892,7 +895,7 @@ struct TenantSheetHost: View {
                     .help(user.id)
                 Spacer(minLength: 6)
                 AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
-                    Task { await model.loadUserApiKeys(for: t, user: user) }
+                    Task { await model.loadUserApiKeys(for: t, user: user, refresh: true) }
                 }
                 AppButton(title: "收起", systemImage: "xmark", kind: .secondary) {
                     model.closeUserApiKeys()
@@ -1076,7 +1079,7 @@ struct TenantSheetHost: View {
 
                 AppButton(title: "启用邮箱 MFA", systemImage: "envelope", kind: .primary) { model.setEmailMfa(t, enable: true) }
                 AppButton(title: "关闭邮箱 MFA", systemImage: "envelope", kind: .danger) { model.setEmailMfa(t, enable: false) }
-                AppButton(title: "刷新状态", systemImage: "arrow.clockwise", kind: .secondary) { Task { await model.loadMfa(t) } }
+                AppButton(title: "刷新状态", systemImage: "arrow.clockwise", kind: .secondary) { Task { await model.loadMfa(t, refresh: true) } }
             }
 
             // MFA 状态区（紧凑 6x10 padding，11.5pt 字号）
@@ -1157,6 +1160,9 @@ struct TenantSheetHost: View {
                             .foregroundColor(mutedText)
                     }
                     Spacer()
+                    AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.policyLoading) {
+                        model.openPasswordPolicy(for: t, refresh: true)
+                    }
                     Button(action: { showPasswordPolicyModal = false }) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .semibold))
@@ -2475,7 +2481,7 @@ struct TenantSheetHost: View {
             HStack(spacing: 8) {
                 AppButton(title: "关闭", kind: .secondary) { presentationMode.wrappedValue.dismiss() }
                 AppButton(title: "刷新规则", systemImage: "arrow.clockwise", kind: .primary, isLoading: model.rulesLoading) {
-                    model.loadSecurityRules(t)
+                    model.loadSecurityRules(t, refresh: true)
                 }
             }
         }) {
@@ -3294,7 +3300,7 @@ struct TenantSheetHost: View {
             footer: {
                 HStack {
                     AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
-                        Task { await model.refreshRegionSub(t) }
+                        Task { await model.refreshRegionSub(t, refresh: true) }
                     }
                     Spacer()
                     AppButton(title: "关闭", kind: .secondary) {

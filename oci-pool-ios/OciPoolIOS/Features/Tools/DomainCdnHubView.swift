@@ -265,16 +265,11 @@ struct DomainCdnHubView: View {
         )
 
         if (isLoading || session.domainIsLoading) && session.dnsRecords.isEmpty {
-            OciCard(palette: palette) {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(L("正在拉取 \(tab.rawValue) 站点与 DNS 解析记录…"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            }
+            OciSkeletonQuotaRows(
+                count: 4,
+                headerHint: "正在拉取 \(tab.rawValue) 站点与 DNS 解析记录…",
+                palette: palette
+            )
         } else if let errMsg = session.domainErrorMessage, !session.isDemoMode {
             OciCard(palette: palette, borderColor: palette.dangerBorder) {
                 VStack(spacing: 10) {

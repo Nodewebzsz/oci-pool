@@ -112,7 +112,7 @@ final class BlockStorageViewModel: ObservableObject {
         }
     }
 
-    func loadTenantsAndConsumePending() async {
+    func loadTenantsAndConsumePending(refresh: Bool = false) async {
         let pending = NavigationState.shared.takePendingBlockStorageTenantId()
         do {
             let list = try await service.listParentTenants()
@@ -126,7 +126,7 @@ final class BlockStorageViewModel: ObservableObject {
             selectedTenantId = first.id
         }
         if !selectedTenantId.isEmpty {
-            await loadOverview()
+            await loadOverview(refresh: refresh)
         }
     }
 
@@ -141,15 +141,15 @@ final class BlockStorageViewModel: ObservableObject {
         }
     }
 
-    func reloadAll() async {
+    func reloadAll(refresh: Bool = false) async {
         if parentTenants.isEmpty {
-            await loadTenantsAndConsumePending()
+            await loadTenantsAndConsumePending(refresh: refresh)
         } else {
-            await loadOverview()
+            await loadOverview(refresh: refresh)
         }
     }
 
-    func loadOverview() async {
+    func loadOverview(refresh: Bool = false) async {
         guard let tid = tenantIdValue else {
             overview = nil
             return
@@ -158,7 +158,7 @@ final class BlockStorageViewModel: ObservableObject {
         errorText = nil
         defer { loading = false }
         do {
-            overview = try await service.getOverview(tenantId: tid)
+            overview = try await service.getOverview(tenantId: tid, refresh: refresh)
         } catch {
             overview = nil
             errorText = error.localizedDescription

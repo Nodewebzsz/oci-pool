@@ -43,7 +43,7 @@ function BlockStoragePage() {
     return json && 'data' in json ? json.data : json;
   };
 
-  const loadOverview = React.useCallback(async () => {
+  const loadOverview = React.useCallback(async (refresh = false) => {
     if (!tenantId) {
       setOverview(null);
       setErrorMsg('');
@@ -53,7 +53,7 @@ function BlockStoragePage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const json = await window.ociServices.blockStorage.overview({ tenantId });
+      const json = await window.ociServices.blockStorage.overview({ tenantId, refresh: refresh ? true : undefined });
       if (seq !== reqSeqRef.current) return;
       setOverview(unwrap(json, tr('bs.loadFail')));
     } catch (e) {
@@ -599,7 +599,7 @@ function BlockStoragePage() {
           <Button variant="primary" size="sm" icon="plus" disabled={!overview || !canManage} onClick={() => openCreateVolumeModal(null)}>
             {tr('bs.createVolBtn')}
           </Button>
-          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={loadOverview}>
+          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={() => loadOverview(true)}>
             {tr('common.refresh')}
           </Button>
         </div>

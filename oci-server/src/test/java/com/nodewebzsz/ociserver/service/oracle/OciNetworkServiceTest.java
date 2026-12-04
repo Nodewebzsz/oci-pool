@@ -1,5 +1,14 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import java.util.Queue;
+import java.util.ArrayDeque;
+import org.springframework.test.util.ReflectionTestUtils;
+import com.oracle.bmc.core.responses.GetPublicIpResponse;
+import com.oracle.bmc.core.requests.GetPublicIpRequest;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
 import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
@@ -100,6 +109,47 @@ class OciNetworkServiceTest {
     }
 
     @Test
+    void pendingReservedIpUpdateStopsCachingTheAffectedRegionUntilAssignmentIsObserved() throws Exception {
+        OciApiCacheManager previous = OciApiCacheManager.global();
+        OciApiCacheManager manager = new OciApiCacheManager();
+        OciApiCacheManager.setGlobal(manager);
+        Queue<Runnable> checks = new ArrayDeque<>();
+        OciMutationMonitor monitor = new OciMutationMonitor((check, delay) -> checks.add(check));
+        ReflectionTestUtils.setField(service, "mutationMonitor", monitor);
+        try {
+            OciCacheDomain domain = OciCacheDomain.VNIC;
+            OciCacheKey key = OciCacheKey.ofRegion(domain, "tid:9", "us-sanjose-1", "instance");
+            OciCacheKey other = OciCacheKey.ofRegion(domain, "tid:9", "us-ashburn-1", "instance");
+            manager.getOrLoad(domain, key, false, () -> "before", null);
+            manager.getOrLoad(domain, other, false, () -> "other region", null);
+            when(vcnClient.updatePublicIp(any(UpdatePublicIpRequest.class)))
+                    .thenThrow(new IllegalStateException("update rejected"))
+                    .thenReturn(UpdatePublicIpResponse.builder().publicIp(PublicIp.builder().id("public-ip")
+                            .lifecycleState(PublicIp.LifecycleState.Assigning).build()).build());
+            when(vcnClient.getPublicIp(any(GetPublicIpRequest.class)))
+                    .thenReturn(GetPublicIpResponse.builder().publicIp(PublicIp.builder().id("public-ip")
+                            .privateIpId("old-ip").lifecycleState(PublicIp.LifecycleState.Assigned).build()).build(),
+                            GetPublicIpResponse.builder().publicIp(PublicIp.builder().id("public-ip")
+                                    .privateIpId("new-ip").lifecycleState(PublicIp.LifecycleState.Assigned).build()).build());
+
+            assertThrows(IllegalStateException.class,
+                    () -> service.updateReservedPublicIp(9L, "public-ip", null, "new-ip", false));
+            assertEquals("before", manager.getOrLoad(domain, key, false, () -> "unexpected", null).getValue());
+            service.updateReservedPublicIp(9L, "public-ip", null, "new-ip", false);
+            checks.remove().run();
+            manager.getOrLoad(domain, key, false, () -> "still old", null);
+            assertEquals("still pending", manager.getOrLoad(domain, key, false, () -> "still pending", null).getValue());
+            checks.remove().run();
+            assertEquals("after", manager.getOrLoad(domain, key, false, () -> "after", null).getValue());
+            assertEquals("after", manager.getOrLoad(domain, key, false, () -> "unexpected", null).getValue());
+            assertEquals("other region", manager.getOrLoad(domain, other, false, () -> "unexpected", null).getValue());
+        } finally {
+            monitor.close();
+            OciApiCacheManager.setGlobal(previous);
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void overviewAndVcnDetailAggregateNetworkResources() {
         Vcn vcn = Vcn.builder()
@@ -151,6 +201,7 @@ class OciNetworkServiceTest {
         when(vcnClient.getVcn(any(GetVcnRequest.class)))
                 .thenReturn(GetVcnResponse.builder().vcn(vcn).build());
         when(vcnClient.listSubnets(any(ListSubnetsRequest.class)))
+                .thenThrow(new IllegalStateException("timed out"))
                 .thenReturn(ListSubnetsResponse.builder().items(Collections.singletonList(sub)).build());
         when(vcnClient.listRouteTables(any(ListRouteTablesRequest.class)))
                 .thenReturn(ListRouteTablesResponse.builder().items(Collections.singletonList(rt)).build());
@@ -169,13 +220,26 @@ class OciNetworkServiceTest {
         when(vcnClient.listPublicIps(any(ListPublicIpsRequest.class)))
                 .thenReturn(ListPublicIpsResponse.builder().items(Collections.singletonList(ip)).build());
 
+        Map<String, Object> partial = service.getOverview(9L, true);
+        assertEquals(true, partial.get("partial"));
+        assertEquals(false, partial.get("cached"));
+
         Map<String, Object> overview = service.getOverview(9L);
         Map<String, Object> summary = (Map<String, Object>) overview.get("summary");
+        ((Map<String, Object>) service.getOverview(9L).get("summary")).clear();
+        assertEquals(true, service.getOverview(9L).get("cached"));
         assertEquals(1, summary.get("vcnCount"));
         assertEquals(1, summary.get("subnetCount"));
         assertEquals(1, summary.get("publicIpCount"));
 
+        when(vcnClient.listSubnets(any(ListSubnetsRequest.class)))
+                .thenThrow(new IllegalStateException("detail timed out"))
+                .thenReturn(ListSubnetsResponse.builder().items(Collections.singletonList(sub)).build());
+        Map<String, Object> incompleteDetail = service.getVcnDetail(9L, vcn.getId(), null, true);
+        assertEquals(true, incompleteDetail.get("partial"));
+        assertEquals(false, incompleteDetail.get("cached"));
         Map<String, Object> detail = service.getVcnDetail(9L, vcn.getId(), null);
+        assertEquals(false, detail.get("cached"));
         List<Map<String, Object>> subnets = (List<Map<String, Object>>) detail.get("subnets");
         assertEquals(1, subnets.size());
         assertEquals("PUBLIC", subnets.get(0).get("accessType"));

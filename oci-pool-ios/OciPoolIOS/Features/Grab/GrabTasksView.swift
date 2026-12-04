@@ -15,6 +15,11 @@ struct GrabTasksView: View {
 
     @State private var selectedTab: TaskTab = .running
     @State private var showBatchActionsSheet: Bool = false
+    @State private var busyTaskIds: Set<Int64> = []
+
+    private var isInitialCoreLoading: Bool {
+        session.isInitialLoading(.core) && session.bootTasks.isEmpty
+    }
 
     private var filteredTasks: [BootTaskItem] {
         switch selectedTab {
@@ -141,21 +146,32 @@ struct GrabTasksView: View {
                     palette: palette
                 )
 
-                // 任务卡片列表
-                if filteredTasks.isEmpty {
-                    OciCard(palette: palette, padding: 20) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "bolt.slash")
-                                .font(.system(size: 24))
-                                .foregroundStyle(palette.textTertiary)
-                            Text(L("当前筛选下暂无抢机任务"))
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(palette.textPrimary)
-                            Text(L("可下拉刷新远程后端或点击右上角「新建」发起开机任务。"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.textSecondary)
+                // 任务卡片列表（首屏骨架态与真实空态分离）
+                if isInitialCoreLoading {
+                    OciSkeletonCardList(count: 3, lineCount: 3, showActionRow: true, palette: palette)
+                } else if filteredTasks.isEmpty {
+                    if session.bootTasks.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "bolt.slash",
+                            title: "暂无抢机任务",
+                            subtitle: "可下拉刷新远程后端，或点击下方按钮新建自动化开机任务。",
+                            actionTitle: "新建抢机任务",
+                            actionSystemImage: "plus",
+                            palette: palette
+                        ) {
+                            session.navigationPath.append(.bootCreate(session.tenants.first))
                         }
-                        .frame(maxWidth: .infinity)
+                    } else {
+                        OciEmptyStateCard(
+                            systemImage: "line.3.horizontal.decrease.circle",
+                            title: "当前筛选下暂无抢机任务",
+                            subtitle: "当前共有 \(session.bootTasks.count) 组预开任务，可切换至「全部」查看。",
+                            actionTitle: "查看全部任务",
+                            actionSystemImage: "list.bullet",
+                            palette: palette
+                        ) {
+                            selectedTab = .all
+                        }
                     }
                 } else {
                     ForEach(filteredTasks) { task in
@@ -321,32 +337,63 @@ struct GrabTasksView: View {
                     .minimumScaleFactor(0.85)
 
                 // 底部 4 个操作按钮
+                let isTaskBusy = busyTaskIds.contains(task.id)
                 HStack(spacing: 6) {
                     Button {
-                        Task { await session.toggleBootTask(task) }
+                        guard !isTaskBusy else { return }
+                        Task {
+                            busyTaskIds.insert(task.id)
+                            defer { busyTaskIds.remove(task.id) }
+                            await session.toggleBootTask(task)
+                        }
                     } label: {
-                        Label(L(task.isRunning ? "停止" : "启动"), systemImage: task.isRunning ? "pause.circle" : "play")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(task.isRunning ? palette.warning : palette.onSuccessSoft)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 31)
-                            .background(task.isRunning ? palette.warningSoft : palette.successSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        HStack(spacing: 5) {
+                            if isTaskBusy {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(task.isRunning ? palette.warning : palette.onSuccessSoft)
+                            } else {
+                                Image(systemName: task.isRunning ? "pause.circle" : "play")
+                            }
+                            Text(L(isTaskBusy ? "处理中" : (task.isRunning ? "停止" : "启动")))
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(task.isRunning ? palette.warning : palette.onSuccessSoft)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 31)
+                        .background(task.isRunning ? palette.warningSoft : palette.successSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .disabled(isTaskBusy)
 
                     Button {
-                        Task { await session.triggerManualBoot(task) }
+                        guard !isTaskBusy else { return }
+                        Task {
+                            busyTaskIds.insert(task.id)
+                            defer { busyTaskIds.remove(task.id) }
+                            await session.triggerManualBoot(task)
+                        }
                     } label: {
-                        Label(L("手动开机"), systemImage: "bolt")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 31)
-                            .background(palette.accentSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        HStack(spacing: 5) {
+                            if isTaskBusy {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(palette.accent)
+                            } else {
+                                Image(systemName: "bolt")
+                            }
+                            Text(L("手动开机"))
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 31)
+                        .background(palette.accentSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .disabled(isTaskBusy)
 
                     Button {
                         session.navigationPath.append(.bootEdit(task))

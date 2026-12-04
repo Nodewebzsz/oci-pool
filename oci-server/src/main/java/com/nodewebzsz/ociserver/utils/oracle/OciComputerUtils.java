@@ -55,7 +55,6 @@ import static com.nodewebzsz.ociserver.service.oracle.OracleCloudService.addInte
 import static com.nodewebzsz.ociserver.service.oracle.OracleCloudService.createInternetGateway;
 import static com.nodewebzsz.ociserver.service.oracle.OracleCloudService.createSubnet;
 import static com.nodewebzsz.ociserver.service.oracle.OracleCloudService.findRootCompartment;
-import static com.nodewebzsz.ociserver.service.oracle.OracleCloudService.getAvailabilityDomains;
 import static com.nodewebzsz.ociserver.utils.oracle.OciCliUtils.addNetworkSecurityGroupSecurityRules;
 import static com.nodewebzsz.ociserver.utils.oracle.OciCliUtils.createNetworkSecurityGroup;
 import static com.nodewebzsz.ociserver.utils.oracle.OciCliUtils.createVcn;
@@ -156,7 +155,7 @@ public class OciComputerUtils {
             VirtualNetworkClient virtualNetworkClient = VirtualNetworkClient.builder().clientConfigurator(ProxyContext.get()).configuration(ClientConfiguration.builder().build()).build(authenticationDetailsProvider)
             ) {
             String compartmentIdRoot = findRootCompartment(identityClient, compartmentId);
-            List<AvailabilityDomain> availabilityDomains = getAvailabilityDomains(identityClient, compartmentIdRoot);
+            List<AvailabilityDomain> availabilityDomains = OciLimitsUtils.listAvailabilityDomainsCached(tenant, identityClient, compartmentIdRoot, false);
             for (AvailabilityDomain availabilityDomain : availabilityDomains) {
                 OciComputerDto.AvailabilityDomainName domainName = new OciComputerDto.AvailabilityDomainName();
                 List<OciComputerDto.OciShape> ociShapeList = new ArrayList<>();
@@ -217,7 +216,7 @@ public class OciComputerUtils {
 
             String compartmentIdRoot = findRootCompartment(identityClient, compartmentId);
             ociComputerDto.setCompartmentIdRoot(compartmentIdRoot);
-            List<AvailabilityDomain> availabilityDomains = getAvailabilityDomains(identityClient, compartmentIdRoot);
+            List<AvailabilityDomain> availabilityDomains = OciLimitsUtils.listAvailabilityDomainsCached(tenant, identityClient, compartmentIdRoot, user.getRegion(), false);
             //获取有配额的可用性区域
             /*String architecture = user.getArchitecture();
             Integer freeResource = ArchitectureEnum.freeArmOrAmd(architecture);

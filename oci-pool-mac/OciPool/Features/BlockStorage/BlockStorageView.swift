@@ -36,7 +36,7 @@ struct BlockStorageView: View {
             model.consumePendingTenantJump()
         }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            Task { await model.reloadAll() }
+            Task { await model.reloadAll(refresh: true) }
         }
         .sheet(item: $model.activeSheet) { sheet in
             BlockStorageSheetHost(sheet: sheet, model: model)
@@ -52,7 +52,7 @@ struct BlockStorageView: View {
             .disabled(model.overview == nil || !model.canManage)
 
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.loading) {
-                Task { await model.reloadAll() }
+                Task { await model.reloadAll(refresh: true) }
             }
         }
     }

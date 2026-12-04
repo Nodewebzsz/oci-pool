@@ -2086,36 +2086,27 @@ public class OciUtils {
      * @Date: 5/03/25
      */
     public static List<String> getAllCompartmentIds(Tenant tenant) {
-        SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
-        List<String> compartmentIds = new ArrayList<>();
-
-        try (IdentityClient identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
-            // Add the tenant's root compartment ID
-            compartmentIds.add(provider.getTenantId());
-
-            // Get all compartments in the tenancy, including nested ones
-            ListCompartmentsRequest listCompartmentsRequest = ListCompartmentsRequest.builder()
-                    .compartmentId(provider.getTenantId())
-                    .accessLevel(ListCompartmentsRequest.AccessLevel.Accessible)
-                    .compartmentIdInSubtree(true)
-                    .lifecycleState(Compartment.LifecycleState.Active)
-                    .build();
-
-            ListCompartmentsResponse compartmentsResponse = identityClient.listCompartments(listCompartmentsRequest);
-
-            List<Compartment> items = compartmentsResponse.getItems();
-            for (Compartment item : items) {
-                log.info("Compartment Name: {}", item.getName());
-                compartmentIds.add(item.getId());
-            }
-
-            log.info("Retrieved {} compartment IDs for tenant {}", compartmentIds.size(), tenant.getId());
-
-        } catch (Exception e) {
-            log.warn("Failed to get compartment IDs fail reason: {}", e.getMessage());
+        try {
+            return getAllCompartmentIdsStrict(tenant);
+        } catch (RuntimeException e) {
+            log.warn("Failed to list compartments: {}", e.getMessage());
+            return new ArrayList<>(java.util.Collections.singletonList(tenant.getTenancy()));
         }
+    }
 
-        return compartmentIds;
+    public static List<String> getAllCompartmentIdsStrict(Tenant tenant) {
+        SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
+        try (IdentityClient client = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+            List<Compartment> compartments = com.nodewebzsz.ocicommon.utils.OciPages.all(
+                    page -> client.listCompartments(ListCompartmentsRequest.builder()
+                            .compartmentId(provider.getTenantId()).accessLevel(ListCompartmentsRequest.AccessLevel.Accessible)
+                            .compartmentIdInSubtree(true).lifecycleState(Compartment.LifecycleState.Active).page(page).build()),
+                    ListCompartmentsResponse::getItems, ListCompartmentsResponse::getOpcNextPage);
+            List<String> ids = new ArrayList<>();
+            ids.add(provider.getTenantId());
+            for (Compartment compartment : compartments) ids.add(compartment.getId());
+            return ids;
+        }
     }
 
     /**
@@ -2173,6 +2164,10 @@ public class OciUtils {
      * @return 返回包含操作结果的响应对象
      */
     public static Map<String, Object> deleteBootVolume(Tenant tenant, String bootVolumeId) {
+        return deleteBootVolume(tenant, bootVolumeId, () -> {});
+    }
+
+    public static Map<String, Object> deleteBootVolume(Tenant tenant, String bootVolumeId, Runnable onAccepted) {
         Map<String, Object> response = new HashMap<>();
         response.put("success", false);
 
@@ -2270,6 +2265,7 @@ public class OciUtils {
                         .build();
 
                 blockstorageClient.deleteBootVolume(deleteRequest);
+                onAccepted.run();
                 log.debug("已发送删除引导卷请求，ID: {}", bootVolumeId);
 
                 // 4. 等待删除完成

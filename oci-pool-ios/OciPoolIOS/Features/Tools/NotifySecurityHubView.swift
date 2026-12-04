@@ -116,15 +116,21 @@ struct NotifySecurityHubView: View {
 
     @ViewBuilder
     private var notifySection: some View {
-        OciSectionHeader(title: "推送渠道（抢机成功 / 告警 / 登录验证码）", trailingText: "● \(session.notifyChannels.filter(\.enabled).count) 路就绪", palette: palette)
-        if session.notifyChannels.isEmpty {
-            OciCard(palette: palette) {
-                Text(L("暂无已配置的消息通知渠道"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-            }
+        let isInitialNotifyLoading = (session.isInitialLoading(.notifySecurity) || (isLoadingDetails && !detailsLoaded && !session.isDemoMode)) && session.notifyChannels.isEmpty
+        OciSectionHeader(
+            title: "推送渠道（抢机成功 / 告警 / 登录验证码）",
+            trailingText: isInitialNotifyLoading ? "加载中…" : "● \(session.notifyChannels.filter(\.enabled).count) 路就绪",
+            palette: palette
+        )
+        if isInitialNotifyLoading {
+            OciSkeletonCardList(count: 3, lineCount: 2, palette: palette)
+        } else if session.notifyChannels.isEmpty {
+            OciEmptyStateCard(
+                systemImage: "bell.slash",
+                title: "暂无已配置的消息通知渠道",
+                subtitle: "下拉刷新可重新同步服务端 Telegram / Bark / 钉钉 / 飞书配置。",
+                palette: palette
+            )
         } else {
             ForEach(session.notifyChannels.indices, id: \.self) { idx in
                 let ch = session.notifyChannels[idx]

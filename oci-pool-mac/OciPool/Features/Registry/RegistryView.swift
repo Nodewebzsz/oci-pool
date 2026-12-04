@@ -42,7 +42,7 @@ struct RegistryView: View {
             model.consumePendingTenantJump()
         }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            Task { await model.reloadAll() }
+            Task { await model.reloadAll(refresh: true) }
         }
         .sheet(item: $model.activeSheet) { sheet in
             RegistrySheetHost(sheet: sheet, model: model)
@@ -65,7 +65,7 @@ struct RegistryView: View {
             .disabled(model.tenantIdValue == nil)
 
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.loading) {
-                Task { await model.reloadAll() }
+                Task { await model.reloadAll(refresh: true) }
             }
         }
     }
@@ -406,7 +406,7 @@ struct RegistryView: View {
                         .font(.system(size: 11.5))
                         .foregroundColor(AppTheme.textSecondary(dark))
                     AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.imagesLoading) {
-                        Task { await model.loadImages(for: repo) }
+                        Task { await model.loadImages(for: repo, refresh: true) }
                     }
                 }
                 .padding(.horizontal, 14)

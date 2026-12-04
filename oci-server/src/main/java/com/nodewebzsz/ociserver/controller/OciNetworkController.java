@@ -26,9 +26,11 @@ public class OciNetworkController extends BaseController {
     private OciNetworkService ociNetworkService;
 
     @GetMapping("/overview")
-    public ApiResponse getOverview(@RequestParam Long tenantId) {
+    public ApiResponse getOverview(
+            @RequestParam Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(ociNetworkService.getOverview(tenantId));
+            return ApiResponse.success(ociNetworkService.getOverview(tenantId, refresh));
         } catch (Exception e) {
             log.warn("查询网络总览失败 tenantId={}: {}", tenantId, e.getMessage());
             return ApiResponse.error(safeMessage(e, "查询网络总览失败"));
@@ -39,9 +41,10 @@ public class OciNetworkController extends BaseController {
     public ApiResponse getVcnDetail(
             @RequestParam Long tenantId,
             @RequestParam String vcnId,
-            @RequestParam(required = false) String compartmentId) {
+            @RequestParam(required = false) String compartmentId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(ociNetworkService.getVcnDetail(tenantId, vcnId, compartmentId));
+            return ApiResponse.success(ociNetworkService.getVcnDetail(tenantId, vcnId, compartmentId, refresh));
         } catch (Exception e) {
             log.warn("查询 VCN 详情失败 tenantId={} vcnId={}: {}", tenantId, vcnId, e.getMessage());
             return ApiResponse.error(safeMessage(e, "查询 VCN 详情失败"));
@@ -51,14 +54,16 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/vcn/create")
     public ApiResponse createVcn(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociNetworkService.createVcn(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociNetworkService.createVcn(
+                    tenantId,
                     readStr(body, "displayName"),
                     readStr(body, "cidrBlock"),
                     readStr(body, "dnsLabel"),
                     readBool(body, "isIpv6Enabled", false),
                     readBool(body, "quickSetup", true)
-            ));
+            );
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建 VCN 失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建 VCN 失败"));
@@ -68,7 +73,8 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/vcn/delete")
     public ApiResponse deleteVcn(@RequestBody Map<String, Object> body) {
         try {
-            ociNetworkService.deleteVcn(readLong(body, "tenantId"), readStr(body, "vcnId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociNetworkService.deleteVcn(tenantId, readStr(body, "vcnId"));
             return ApiResponse.success("已删除 VCN");
         } catch (Exception e) {
             log.warn("删除 VCN 失败: {}", e.getMessage());
@@ -79,8 +85,9 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/subnet/create")
     public ApiResponse createSubnet(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociNetworkService.createSubnet(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociNetworkService.createSubnet(
+                    tenantId,
                     readStr(body, "vcnId"),
                     readStr(body, "compartmentId"),
                     readStr(body, "displayName"),
@@ -89,7 +96,8 @@ public class OciNetworkController extends BaseController {
                     readStr(body, "routeTableId"),
                     readStr(body, "securityListId"),
                     readStr(body, "dnsLabel")
-            ));
+            );
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建子网失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建子网失败"));
@@ -99,7 +107,8 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/subnet/delete")
     public ApiResponse deleteSubnet(@RequestBody Map<String, Object> body) {
         try {
-            ociNetworkService.deleteSubnet(readLong(body, "tenantId"), readStr(body, "subnetId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociNetworkService.deleteSubnet(tenantId, readStr(body, "subnetId"));
             return ApiResponse.success("已删除子网");
         } catch (Exception e) {
             log.warn("删除子网失败: {}", e.getMessage());
@@ -110,8 +119,9 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/route-table/rules")
     public ApiResponse mutateRouteRule(@RequestBody Map<String, Object> body) {
         try {
+            Long tenantId = readLong(body, "tenantId");
             ociNetworkService.mutateRouteRule(
-                    readLong(body, "tenantId"),
+                    tenantId,
                     readStr(body, "routeTableId"),
                     readStr(body, "action"),
                     readStr(body, "destination"),
@@ -130,8 +140,9 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/security-list/rules")
     public ApiResponse mutateSecurityListRule(@RequestBody Map<String, Object> body) {
         try {
+            Long tenantId = readLong(body, "tenantId");
             ociNetworkService.mutateSecurityListRule(
-                    readLong(body, "tenantId"),
+                    tenantId,
                     readStr(body, "securityListId"),
                     readStr(body, "direction"),
                     readStr(body, "action"),
@@ -153,11 +164,12 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/internet-gateway/action")
     public ApiResponse mutateInternetGateway(@RequestBody Map<String, Object> body) {
         try {
+            Long tenantId = readLong(body, "tenantId");
             Boolean enabled = body != null && body.get("isEnabled") != null
                     ? Boolean.valueOf(String.valueOf(body.get("isEnabled")))
                     : null;
             ociNetworkService.mutateInternetGateway(
-                    readLong(body, "tenantId"),
+                    tenantId,
                     readStr(body, "vcnId"),
                     readStr(body, "compartmentId"),
                     readStr(body, "gatewayId"),
@@ -175,8 +187,9 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/nat-gateway/action")
     public ApiResponse mutateNatGateway(@RequestBody Map<String, Object> body) {
         try {
+            Long tenantId = readLong(body, "tenantId");
             ociNetworkService.mutateNatGateway(
-                    readLong(body, "tenantId"),
+                    tenantId,
                     readStr(body, "vcnId"),
                     readStr(body, "compartmentId"),
                     readStr(body, "gatewayId"),
@@ -193,12 +206,14 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/public-ip/create")
     public ApiResponse createReservedPublicIp(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociNetworkService.createReservedPublicIp(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociNetworkService.createReservedPublicIp(
+                    tenantId,
                     readStr(body, "compartmentId"),
                     readStr(body, "displayName"),
                     readStr(body, "privateIpId")
-            ));
+            );
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("创建保留公网 IP 失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "创建保留公网 IP 失败"));
@@ -208,13 +223,15 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/public-ip/update")
     public ApiResponse updateReservedPublicIp(@RequestBody Map<String, Object> body) {
         try {
-            return ApiResponse.success(ociNetworkService.updateReservedPublicIp(
-                    readLong(body, "tenantId"),
+            Long tenantId = readLong(body, "tenantId");
+            Map<String, Object> res = ociNetworkService.updateReservedPublicIp(
+                    tenantId,
                     readStr(body, "publicIpId"),
                     readStr(body, "displayName"),
                     readStr(body, "privateIpId"),
                     readBool(body, "unassign", false)
-            ));
+            );
+            return ApiResponse.success(res);
         } catch (Exception e) {
             log.warn("更新保留公网 IP 失败: {}", e.getMessage());
             return ApiResponse.error(safeMessage(e, "更新保留公网 IP 失败"));
@@ -224,7 +241,8 @@ public class OciNetworkController extends BaseController {
     @PostMapping("/public-ip/delete")
     public ApiResponse deleteReservedPublicIp(@RequestBody Map<String, Object> body) {
         try {
-            ociNetworkService.deleteReservedPublicIp(readLong(body, "tenantId"), readStr(body, "publicIpId"));
+            Long tenantId = readLong(body, "tenantId");
+            ociNetworkService.deleteReservedPublicIp(tenantId, readStr(body, "publicIpId"));
             return ApiResponse.success("已释放保留公网 IP");
         } catch (Exception e) {
             log.warn("释放保留公网 IP 失败: {}", e.getMessage());

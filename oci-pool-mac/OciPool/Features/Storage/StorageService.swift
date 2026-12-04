@@ -29,7 +29,7 @@ struct StorageService {
         throw APIError.serverMessage("获取命名空间失败")
     }
 
-    func listBuckets(tenantId: Int64, limit: Int = 5, pageToken: String?) async throws -> StorageBucketPage {
+    func listBuckets(tenantId: Int64, limit: Int = 5, pageToken: String?, refresh: Bool = false) async throws -> StorageBucketPage {
         var q: [String: String] = [
             "tenantId": "\(tenantId)",
             "limit": "\(limit)"
@@ -37,6 +37,7 @@ struct StorageService {
         if let pageToken = pageToken, !pageToken.isEmpty {
             q["pageToken"] = pageToken
         }
+        if refresh { q["refresh"] = "true" }
         let url = try client.makeURL(baseURL, path: "/oci/storage/buckets", query: q)
         let raw = try await client.getJSON(url)
         return try StorageJSON.parseBucketPage(raw)

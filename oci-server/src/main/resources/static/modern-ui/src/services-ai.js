@@ -15,7 +15,8 @@
   S.modelsByTenant = mark(input => {
     const id = input && input.tenantId;
     if (id === undefined || id === null || String(id).trim() === '') throw new Error('缺少tenantId');
-    return api.request('/system/ai/modelsByTenant?tenantId=' + encodeURIComponent(String(id)));
+    const refresh = input.refresh === true ? '&refresh=true' : '';
+    return api.request('/system/ai/modelsByTenant?tenantId=' + encodeURIComponent(String(id)) + refresh);
   }, 'GET', '/system/ai/modelsByTenant', 'query-string');
   S.save = mark(input => api.request('/system/updateTelegramAiConfig', json(input)), 'POST', '/system/updateTelegramAiConfig', 'application/json');
   S.batchToggle = mark(input => api.request('/system/batchToggleTelegramAiConfigs', json({ enabled: !!(input && input.enabled) })), 'POST', '/system/batchToggleTelegramAiConfigs', 'application/json');

@@ -7,6 +7,14 @@ struct MonitorDashboardView: View {
     let palette: AppPalette
     let density: DensityMode
 
+    private var isInitialCoreLoading: Bool {
+        session.isInitialLoading(.core)
+            && session.instances.isEmpty
+            && session.tenants.isEmpty
+            && session.dashboardStats.totalApiCalls == 0
+            && session.dashboardStats.totalBootInstances == 0
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: density.sectionSpacing) {
@@ -90,10 +98,13 @@ struct MonitorDashboardView: View {
                     .accessibilityLabel(L("更多与外观设置"))
                 }
 
-                // 态势标题区（按真实后端连通性与运行中任务数动态显示，不再写死“运行中”）
+                // 态势标题区（首屏加载态、离线态与正常运行态清晰分离）
                 VStack(alignment: .leading, spacing: 6) {
                     let runningTaskCount = session.bootTasks.filter(\.isRunning).count
                     let engineText: String = {
+                        if isInitialCoreLoading {
+                            return "正在同步远端总览…"
+                        }
                         if !session.isDemoMode && !session.endpointReachable {
                             return "远程后端 · 离线"
                         }
@@ -103,10 +114,18 @@ struct MonitorDashboardView: View {
                         return "抢机引擎 · 待命 (0 运行)"
                     }()
                     let engineTone: PillTone = {
+                        if isInitialCoreLoading { return .info }
                         if !session.isDemoMode && !session.endpointReachable { return .danger }
                         return runningTaskCount > 0 ? .success : .neutral
                     }()
-                    StatusPill(text: engineText, tone: engineTone, palette: palette, showDot: true)
+                    HStack(spacing: 8) {
+                        StatusPill(text: engineText, tone: engineTone, palette: palette, showDot: true)
+                        OciDelayedInlineSpinner(
+                            isActive: session.isDomainRefreshing(.core),
+                            text: "同步中",
+                            palette: palette
+                        )
+                    }
                     Text(L("集群运维态势"))
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
@@ -114,15 +133,26 @@ struct MonitorDashboardView: View {
                         Image(systemName: "cloud")
                             .font(.system(size: 12))
                             .foregroundStyle(palette.teal)
-                        let rttText = session.endpointLatencyMs > 0 ? "接口延迟 \(session.endpointLatencyMs)ms" : "实时同步中"
-                        let schedText = runningTaskCount > 0 ? " · \(runningTaskCount) 项任务调度中" : " · 共 \(session.bootTasks.count) 组预开配置"
-                        Text(L("多租户网关\(session.endpointReachable || session.isDemoMode ? "正常" : "异常") · \(rttText)\(schedText)"))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(palette.textSecondary)
+                        if isInitialCoreLoading {
+                            Text(L("正在连接远程控制面并拉取集群指标与遥测…"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.textSecondary)
+                        } else {
+                            let rttText = session.endpointLatencyMs > 0 ? "接口延迟 \(session.endpointLatencyMs)ms" : "实时同步中"
+                            let schedText = runningTaskCount > 0 ? " · \(runningTaskCount) 项任务调度中" : " · 共 \(session.bootTasks.count) 组预开配置"
+                            Text(L("多租户网关\(session.endpointReachable || session.isDemoMode ? "正常" : "异常") · \(rttText)\(schedText)"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.textSecondary)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                if isInitialCoreLoading {
+                    OciSkeletonKpiGrid(columns: 2, count: 4, palette: palette)
+                    OciSkeletonKpiGrid(columns: 3, count: 3, palette: palette)
+                    OciSkeletonQuotaRows(count: 3, headerHint: "正在拉取宿主机实时遥测与吞吐曲线…", palette: palette)
+                } else {
                 // 5 项真实 KPI（上 2 大卡 + 下 3 小卡）
                 HStack(spacing: 10) {
                     OciCard(palette: palette, padding: 13) {
@@ -334,6 +364,7 @@ struct MonitorDashboardView: View {
                         }
                     }
                 }
+                } // end if !isInitialCoreLoading
 
                 // 快捷运维动作
                 VStack(spacing: 9) {
@@ -382,29 +413,53 @@ struct MonitorDashboardView: View {
                             .buttonStyle(.plain)
                         }
 
-                        ForEach(session.openLogs.prefix(3)) { entry in
-                            OciRecessedBox(palette: palette, padding: 10) {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
-                                        StatusPill(
-                                            text: entry.level.rawValue,
-                                            tone: pillTone(for: entry.level),
-                                            palette: palette,
-                                            mono: true
-                                        )
-                                        Text(L(entry.source))
-                                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                            .foregroundStyle(palette.textPrimary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text(L(entry.timestamp))
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(palette.textTertiary)
+                        if isInitialCoreLoading && session.openLogs.isEmpty {
+                            VStack(spacing: 8) {
+                                ForEach(0..<2, id: \.self) { _ in
+                                    OciRecessedBox(palette: palette, padding: 10) {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            OciSkeletonBlock(width: 140, height: 11, palette: palette)
+                                            OciSkeletonBlock(height: 11, palette: palette)
+                                        }
                                     }
-                                    Text(L(entry.message))
+                                }
+                            }
+                        } else if session.openLogs.isEmpty {
+                            OciRecessedBox(palette: palette, padding: 12) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "text.alignleft")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(palette.textTertiary)
+                                    Text(L("暂无近期开机或任务捕获动态，发起抢机后将实时显示在这里。"))
                                         .font(.system(size: 12))
                                         .foregroundStyle(palette.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        } else {
+                            ForEach(session.openLogs.prefix(3)) { entry in
+                                OciRecessedBox(palette: palette, padding: 10) {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 6) {
+                                            StatusPill(
+                                                text: entry.level.rawValue,
+                                                tone: pillTone(for: entry.level),
+                                                palette: palette,
+                                                mono: true
+                                            )
+                                            Text(L(entry.source))
+                                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(palette.textPrimary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Text(L(entry.timestamp))
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(palette.textTertiary)
+                                        }
+                                        Text(L(entry.message))
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(palette.textSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
                             }
                         }

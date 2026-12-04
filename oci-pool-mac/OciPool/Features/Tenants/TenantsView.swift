@@ -84,23 +84,7 @@ struct TenantsView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { model.start() }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            if let p = model.userManageParent {
-                Task { await model.loadUsersAndGroups(p) }
-            } else if let p = model.regionSubParent {
-                Task { await model.refreshRegionSub(p) }
-            } else if model.detailParent != nil {
-                Task { await model.reloadDetail() }
-            } else if let t = model.trafficParent {
-                Task { await model.queryTraffic(t) }
-            } else if model.auditParent != nil {
-                model.reloadAudit()
-            } else if let t = model.costParent {
-                Task { await model.queryCost(t) }
-            } else if model.quotaParent != nil {
-                // 账号配额不自动查询，需用户点击「查询」
-            } else {
-                Task { await model.reload() }
-            }
+            refreshCurrentPage()
         }
         .sheet(item: $model.activeSheet) { sheet in
             TenantSheetHost(sheet: sheet, model: model)
@@ -108,6 +92,71 @@ struct TenantsView: View {
                 .environmentObject(session)
         }
         .environmentObject(appearance)
+    }
+
+    private func refreshCurrentPage() {
+        switch model.activeSheet {
+        case .users(let tenant):
+            refreshUserManagement(tenant)
+            return
+        case .regionSub(let tenant):
+            Task { await model.refreshRegionSub(tenant, refresh: true) }
+            return
+        case .securityRules(let tenant):
+            model.loadSecurityRules(tenant, refresh: true)
+            return
+        case .bootCreate(let tenant):
+            let tenantId = Int64(model.bootSelectedRegionTenantId) ?? tenant.id
+            Task { await model.loadBootImages(tenantId: tenantId, refresh: true) }
+            return
+        default:
+            break
+        }
+
+        if let tenant = model.bootPageParent {
+            let tenantId = Int64(model.bootSelectedRegionTenantId) ?? tenant.id
+            Task { await model.loadBootImages(tenantId: tenantId, refresh: true) }
+        } else if let tenant = model.userManageParent {
+            refreshUserManagement(tenant)
+        } else if let tenant = model.regionSubParent {
+            Task { await model.refreshRegionSub(tenant, refresh: true) }
+        } else if model.detailParent != nil {
+            Task { await model.reloadDetail() }
+        } else if let tenant = model.trafficParent {
+            Task { await model.queryTraffic(tenant) }
+        } else if model.auditParent != nil {
+            model.reloadAudit()
+        } else if let tenant = model.costParent {
+            Task { await model.queryCost(tenant, refresh: true) }
+        } else if model.quotaParent != nil {
+            Task { await model.queryQuota(page: model.quotaPage, refresh: true) }
+        } else {
+            Task { await model.reload() }
+        }
+    }
+
+    private func refreshUserManagement(_ tenant: TenantItem) {
+        switch model.userTab {
+        case .users:
+            if model.showPasswordPolicy {
+                model.openPasswordPolicy(for: tenant, refresh: true)
+            } else if let user = model.apiKeysUser {
+                Task {
+                    await model.loadUserApiKeys(for: tenant, user: user, refresh: true)
+                    if model.userManageParent != nil {
+                        await model.loadUserCredentials(for: tenant, user: user, refresh: true)
+                    }
+                }
+            } else {
+                Task { await model.loadUsersAndGroups(tenant, refresh: true) }
+            }
+        case .notifications:
+            Task { await model.loadNotifyEmails(tenant) }
+        case .mfa:
+            Task { await model.loadMfa(tenant, refresh: true) }
+        case .policies:
+            Task { await model.loadPoliciesAudit(for: tenant, refresh: true) }
+        }
     }
 
     private var listPage: some View {

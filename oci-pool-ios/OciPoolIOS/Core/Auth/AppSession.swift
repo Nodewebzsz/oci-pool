@@ -59,6 +59,19 @@ enum AuthStage: Equatable {
     case authenticated
 }
 
+/// 按需数据域枚举（用于严格区分首屏加载态、静默保鲜刷新态与真实空态）
+enum AppDataDomain: String, CaseIterable, Hashable {
+    case core           // 概览 + 实例 + 抢机任务 + 租户 + 未读数（refreshAll）
+    case bootLogs       // 实时开机日志历史（openLogs）
+    case aiTools        // AI 模型列表（aiModels）
+    case proxyRegions   // 代理池与区域测速（proxyNodes / regionHealths）
+    case networkVps     // 三网探针（networkProbes）
+    case storageMail    // 块存储与对象桶概览
+    case notifySecurity // 通知渠道与白名单摘要
+    case mfaMemo        // MFA 保险箱与备忘录
+    case apiTokenLogs   // OpenAPI 令牌与系统日志
+}
+
 /// 全局应用会话与数据仓库（支持 Mac 同款远程地址管理、30 天免登恢复、全量真实后端接口与离线演示模式隔离）
 @Observable
 final class AppSession {
@@ -92,6 +105,10 @@ final class AppSession {
     // MARK: - 全局业务数据状态（真实模式下严格由后端驱动，演示模式下由 DemoDataCatalog 填充）
     var isMasked: Bool = false
     var isRefreshing: Bool = false
+    /// 正在请求中的数据域集合
+    var loadingDomains: Set<AppDataDomain> = []
+    /// 已完成至少一次首屏拉取的数据域集合
+    var loadedDomains: Set<AppDataDomain> = []
     var isBootLogStreaming: Bool = false
     var isSystemLogStreaming: Bool = false
     var dashboardStats: DashboardStats = DashboardStats()
@@ -133,13 +150,37 @@ final class AppSession {
     init(
         apiClient: APIClient = .shared,
         serverStore: RemoteServerStore = .shared,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.apiClient = apiClient
         self.serverStore = serverStore
         self.serverURL = serverStore.activeServerURL
         self.savedServers = serverStore.savedServers
         self.username = defaults.string(forKey: "oci_username") ?? "admin"
+
+        // NOTE: 首帧渲染早于 SwiftUI .task 启动；若存在有效免登会话且未通过启动参数指定演示或固定页面，
+        // 预先置为恢复态以彻底消除冷启动时登录表单闪现 1 帧的问题。
+        let bypassRestore = launchArguments.contains("--demo")
+            || launchArguments.contains(where: { $0.hasPrefix("--screen=") })
+        let normalized = RemoteServerStore.normalizeURL(serverStore.activeServerURL)
+        if !bypassRestore,
+           !normalized.isEmpty,
+           serverStore.loadRememberedSession(for: normalized) != nil {
+            self.isRestoringSession = true
+        }
+    }
+
+    // MARK: - 三态加载查询（首屏骨架态 / 已有数据保鲜刷新态 / 真实空态）
+
+    /// 是否处于某数据域的首次加载阶段（演示模式下始终为 false）
+    func isInitialLoading(_ domain: AppDataDomain) -> Bool {
+        !isDemoMode && !loadedDomains.contains(domain)
+    }
+
+    /// 是否处于某数据域已有数据后的静默保鲜刷新阶段
+    func isDomainRefreshing(_ domain: AppDataDomain) -> Bool {
+        !isDemoMode && loadingDomains.contains(domain) && loadedDomains.contains(domain)
     }
 
     // MARK: - 远程地址管理（对齐 Mac 端远程接入方式）
@@ -162,10 +203,14 @@ final class AppSession {
 
     /// 启动时尝试恢复 30 天免登会话（对齐 Mac 端 `AppSession.bootstrap()`）
     func bootstrapIfNeeded() async {
-        guard authStage == .login, !isDemoMode else { return }
+        guard authStage == .login, !isDemoMode else {
+            isRestoringSession = false
+            return
+        }
         let targetURL = RemoteServerStore.normalizeURL(serverURL)
         guard !targetURL.isEmpty,
               let saved = serverStore.loadRememberedSession(for: targetURL) else {
+            isRestoringSession = false
             return
         }
         isRestoringSession = true
@@ -182,6 +227,7 @@ final class AppSession {
             endpointReachable = true
             isDemoMode = false
             resetToEmptyRealState()
+            loadingDomains.insert(.core)
             authStage = .authenticated
             await refreshAll()
             #if DEBUG
@@ -325,6 +371,7 @@ final class AppSession {
             isDemoMode = false
             endpointReachable = true
             resetToEmptyRealState()
+            loadingDomains.insert(.core)
             authStage = .authenticated
             await refreshAll()
             #if DEBUG
@@ -354,6 +401,8 @@ final class AppSession {
     // MARK: - 真实模式与演示模式严格数据隔离
 
     func resetToEmptyRealState() {
+        loadingDomains.removeAll()
+        loadedDomains.removeAll()
         dashboardStats = DashboardStats()
         systemMetrics = SystemMetrics(
             cpuUsage: 0, cpuPhysicalCount: 0, cpuModel: "等待遥测",
@@ -388,6 +437,8 @@ final class AppSession {
     }
 
     func loadDemoCatalog() {
+        loadingDomains.removeAll()
+        loadedDomains = Set(AppDataDomain.allCases)
         dashboardStats = DemoDataCatalog.dashboardStats
         systemMetrics = DemoDataCatalog.systemMetrics
         tenantPortrait = DemoDataCatalog.tenantPortrait
@@ -427,7 +478,14 @@ final class AppSession {
             return
         }
         isRefreshing = true
-        defer { isRefreshing = false }
+        loadingDomains.insert(.core)
+        defer {
+            isRefreshing = false
+            loadingDomains.remove(.core)
+            if !Task.isCancelled {
+                loadedDomains.insert(.core)
+            }
+        }
 
         let start = Date()
         let base = RemoteServerStore.normalizeURL(serverURL)
@@ -729,7 +787,7 @@ final class AppSession {
         toast.show(start ? "已批量启动全部抢机任务" : "已批量暂停全部抢机任务")
     }
 
-    func querySystemImages(tenantId: Int64, shape: ComputeShape) async -> [SystemImageOption] {
+    func querySystemImages(tenantId: Int64, shape: ComputeShape, refresh: Bool = false) async -> [SystemImageOption] {
         guard !isDemoMode else {
             return [
                 SystemImageOption(id: "demo-ubuntu-2404", displayName: "Canonical Ubuntu 24.04 Minimal", operatingSystem: "Canonical Ubuntu", operatingSystemVersion: "24.04"),
@@ -739,7 +797,7 @@ final class AppSession {
         }
         let svc = BootBackendService(baseURL: serverURL, client: apiClient)
         let shapeType = shape.isARM ? "ARM" : "AMD"
-        return (try? await svc.querySystemImages(tenantId: tenantId, shapeType: shapeType)) ?? []
+        return (try? await svc.querySystemImages(tenantId: tenantId, shapeType: shapeType, refresh: refresh)) ?? []
     }
 
     func submitNewBootTask(
@@ -860,7 +918,14 @@ final class AppSession {
     func startBootLogStream() {
         guard !isDemoMode else { isBootLogStreaming = true; return }
         let base = RemoteServerStore.normalizeURL(serverURL)
+        loadingDomains.insert(.bootLogs)
         Task {
+            defer {
+                loadingDomains.remove(.bootLogs)
+                if !Task.isCancelled {
+                    loadedDomains.insert(.bootLogs)
+                }
+            }
             let svc = DashboardBackendService(baseURL: base, client: apiClient)
             if let history = try? await svc.fetchOpenLogLines(lines: 300) {
                 openLogs = history
@@ -954,10 +1019,15 @@ final class AppSession {
 
     // MARK: - 二级工具页（13–20）按需加载真实后端数据
 
-    func loadAiToolsData() async {
+    func loadAiToolsData(refresh: Bool = false) async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.aiTools)
+        defer {
+            loadingDomains.remove(.aiTools)
+            if !Task.isCancelled { loadedDomains.insert(.aiTools) }
+        }
         let svc = AiBackendService(baseURL: serverURL, client: apiClient)
-        if let firstTenant = tenants.first, let models = try? await svc.fetchModels(tenantId: firstTenant.id), !models.isEmpty {
+        if let firstTenant = tenants.first, let models = try? await svc.fetchModels(tenantId: firstTenant.id, refresh: refresh), !models.isEmpty {
             aiModels = models
         } else if let configs = try? await svc.fetchTelegramAiConfigs() {
             aiModels = configs
@@ -966,6 +1036,11 @@ final class AppSession {
 
     func loadProxyRegionsData() async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.proxyRegions)
+        defer {
+            loadingDomains.remove(.proxyRegions)
+            if !Task.isCancelled { loadedDomains.insert(.proxyRegions) }
+        }
         let svc = ProxyRegionsBackendService(baseURL: serverURL, client: apiClient)
         async let proxies = try? svc.fetchProxies()
         async let regions = try? svc.fetchRegionHealths()
@@ -975,6 +1050,11 @@ final class AppSession {
 
     func loadNetworkVpsData() async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.networkVps)
+        defer {
+            loadingDomains.remove(.networkVps)
+            if !Task.isCancelled { loadedDomains.insert(.networkVps) }
+        }
         let svc = NetworkVpsBackendService(baseURL: serverURL, client: apiClient)
         if let probes = try? await svc.fetchOverview() {
             networkProbes = probes
@@ -1067,7 +1147,13 @@ final class AppSession {
     }
 
     func loadStorageRegistryMailData() async {
-        guard !isDemoMode, let firstTenant = tenants.first else { return }
+        guard !isDemoMode else { return }
+        loadingDomains.insert(.storageMail)
+        defer {
+            loadingDomains.remove(.storageMail)
+            if !Task.isCancelled { loadedDomains.insert(.storageMail) }
+        }
+        guard let firstTenant = tenants.first else { return }
         let svc = StorageRegistryMailBackendService(baseURL: serverURL, client: apiClient)
         async let vols = try? svc.fetchBlockVolumes(tenantId: firstTenant.id)
         async let buckets = try? svc.fetchBuckets(tenantId: firstTenant.id)
@@ -1077,6 +1163,11 @@ final class AppSession {
 
     func loadNotifySecurityData() async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.notifySecurity)
+        defer {
+            loadingDomains.remove(.notifySecurity)
+            if !Task.isCancelled { loadedDomains.insert(.notifySecurity) }
+        }
         let svc = NotifySecurityBackendService(baseURL: serverURL, client: apiClient)
         if let channels = try? await svc.fetchNotifyChannels() {
             notifyChannels = channels
@@ -1088,6 +1179,11 @@ final class AppSession {
 
     func loadMfaMemoMigrationData() async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.mfaMemo)
+        defer {
+            loadingDomains.remove(.mfaMemo)
+            if !Task.isCancelled { loadedDomains.insert(.mfaMemo) }
+        }
         let svc = MfaMemoMigrationBackendService(baseURL: serverURL, client: apiClient)
         async let keys = try? svc.fetchMfaKeys()
         async let memoList = try? svc.fetchMemos()
@@ -1097,6 +1193,11 @@ final class AppSession {
 
     func loadApiTokenSysLogsData() async {
         guard !isDemoMode else { return }
+        loadingDomains.insert(.apiTokenLogs)
+        defer {
+            loadingDomains.remove(.apiTokenLogs)
+            if !Task.isCancelled { loadedDomains.insert(.apiTokenLogs) }
+        }
         let svc = ApiTokenSysLogsBackendService(baseURL: serverURL, client: apiClient)
         async let tokens = try? svc.fetchApiTokens()
         async let logs = try? svc.fetchSystemLogs(lines: 200)
@@ -1140,6 +1241,7 @@ final class AppSession {
     func applyLaunchArguments(_ args: [String], appearance: AppearanceStore) {
         if args.contains("--demo") {
             isDemoMode = true
+            isRestoringSession = false
             endpointReachable = true
             endpointLatencyMs = 28
             loadDemoCatalog()
@@ -1161,6 +1263,7 @@ final class AppSession {
                 selectRemoteServer(String(arg.dropFirst(9)))
             }
             if arg.hasPrefix("--screen=") {
+                isRestoringSession = false
                 let code = String(arg.dropFirst(9))
                 applyScreenCode(code)
             }

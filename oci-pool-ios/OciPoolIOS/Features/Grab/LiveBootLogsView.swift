@@ -97,7 +97,32 @@ struct LiveBootLogsView: View {
                 .padding(.vertical, 10)
                 .background(palette.terminalHeaderBg)
 
-                if filteredLogs.isEmpty {
+                if session.isInitialLoading(.bootLogs) && session.openLogs.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(Color(hex: "4ae390"))
+                            Text(L("正在连接实时日志流并回填历史记录…"))
+                                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(palette.terminalText)
+                        }
+                        ForEach(0..<6, id: \.self) { idx in
+                            HStack(spacing: 8) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(width: 56, height: 11)
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(maxWidth: idx.isMultiple(of: 2) ? .infinity : 210, maxHeight: 11)
+                            }
+                            .ociSkeletonPulse()
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if filteredLogs.isEmpty {
                     VStack(spacing: 12) {
                         Spacer()
                         Image(systemName: session.openLogs.isEmpty ? "waveform.path.ecg" : "line.3.horizontal.decrease.circle")

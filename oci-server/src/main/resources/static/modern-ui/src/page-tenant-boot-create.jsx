@@ -256,6 +256,23 @@ function estimateBootMonthlyCost(input) {
     return Math.min(4, s);
   }
 
+  // 语义化版本倒序排序 (如 24.04 > 22.04 > 20.04，确保较新官方版本优先排在前面并默认选中)
+  const sortVersions = (arr) => {
+    return [...arr].sort((a, b) => {
+      const parse = s => (String(s).match(/\d+/g) || []).map(Number);
+      const pa = parse(a.operatingSystemVersion), pb = parse(b.operatingSystemVersion);
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const va = pa[i] || 0, vb = pb[i] || 0;
+        if (va !== vb) return vb - va; // 倒序
+      }
+      // 数字相同时完整版优先于 Minimal 等变体，保证默认选中完整版
+      const sa = String(a.operatingSystemVersion || '').trim(), sb = String(b.operatingSystemVersion || '').trim();
+      if (sa.length !== sb.length) return sa.length - sb.length;
+      return sa.localeCompare(sb);
+    });
+  };
+
   function TenantBootCreatePage({ density, ctx, navigate }) {
     const { t: tr, lang } = useT();
     const shell = useShell();
@@ -295,7 +312,7 @@ function estimateBootMonthlyCost(input) {
     const [images, setImages] = useState([]);
     const [loadingImages, setLoadingImages] = useState(false);
     const [imageError, setImageError] = useState('');
-    const [imageReloadKey, setImageReloadKey] = useState(0);
+    const imageRequestId = React.useRef(0);
     const [selectedOS, setSelectedOS] = useState('');
     const [selectedVersion, setSelectedVersion] = useState('');
     const [imageId, setImageId] = useState('');
@@ -342,78 +359,52 @@ function estimateBootMonthlyCost(input) {
       return () => { active = false; };
     }, [tenantDbId, initialRegionCode]);
 
-    // 语义化版本倒序排序 (如 24.04 > 22.04 > 20.04，确保较新官方版本优先排在前面并默认选中)
-    const sortVersions = (arr) => {
-      return [...arr].sort((a, b) => {
-        const parse = s => (String(s).match(/\d+/g) || []).map(Number);
-        const pa = parse(a.operatingSystemVersion), pb = parse(b.operatingSystemVersion);
-        const len = Math.max(pa.length, pb.length);
-        for (let i = 0; i < len; i++) {
-          const va = pa[i] || 0, vb = pb[i] || 0;
-          if (va !== vb) return vb - va; // 倒序
-        }
-        // 数字相同时完整版优先于 Minimal 等变体，保证默认选中完整版
-        const sa = String(a.operatingSystemVersion || '').trim(), sb = String(b.operatingSystemVersion || '').trim();
-        if (sa.length !== sb.length) return sa.length - sb.length;
-        return sa.localeCompare(sb);
-      });
-    };
-
     // 2. 真实探测系统镜像 (当租户/区域/架构切换时自动拉取真实可用镜像)
     const activeTenantId = selectedRegionTenantId || tenantDbId;
-    useEffect(() => {
-      let active = true;
+    const loadImages = useCallback(async (refresh = false) => {
       if (!activeTenantId) return;
+      const requestId = ++imageRequestId.current;
+      setLoadingImages(true);
+      setImageError('');
 
-      (async () => {
-        setLoadingImages(true);
-        setImageError('');
-        try {
-          const res = await window.ociApi.request('/tenants/querySystemImages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tenantId: String(activeTenantId), shapeType: architecture }),
-          });
-          if (res && res.success === false) throw new Error(res.message || '获取镜像失败');
-          const rawImgs = res?.data || res || [];
-          const list = Array.isArray(rawImgs) ? rawImgs : [];
-          if (active) {
-            setImages(list);
-            // 自动提取 OS 列表
-            const osSet = Array.from(new Set(list.map(x => x.operatingSystem).filter(Boolean)));
-            if (osSet.length > 0) {
-              // 优先选 Ubuntu，否则选首项
-              const prefOS = osSet.find(o => o.toLowerCase().includes('ubuntu')) || osSet[0];
-              setSelectedOS(prefOS);
+      try {
+        const res = await window.ociApi.request('/tenants/querySystemImages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: String(activeTenantId),
+            shapeType: architecture,
+            refresh: refresh ? true : undefined,
+          }),
+        });
+        if (requestId !== imageRequestId.current) return;
+        if (res && res.success === false) throw new Error(res.message || '获取镜像失败');
 
-              // 自动提取对应版本，按语义化版本倒序排列，优先默认选中较新版本
-              const versions = sortVersions(list.filter(x => x.operatingSystem === prefOS));
-              if (versions.length > 0) {
-                setSelectedVersion(versions[0].operatingSystemVersion || '');
-                setImageId(versions[0].imageId || '');
-              }
-            } else {
-              setSelectedOS('');
-              setSelectedVersion('');
-              setImageId('');
-            }
-          }
-        } catch (e) {
-          console.warn('拉取镜像失败:', e);
-          if (active) {
-            setImages([]);
-            setSelectedOS('');
-            setSelectedVersion('');
-            setImageId('');
-            setImageError(e?.message || '获取镜像失败，请稍后重试');
-          }
-        } finally {
-          if (active) setLoadingImages(false);
-        }
-      })();
+        const rawImages = res?.data || res || [];
+        const list = Array.isArray(rawImages) ? rawImages : [];
+        setImages(list);
+        const systems = Array.from(new Set(list.map(image => image.operatingSystem).filter(Boolean)));
+        const preferredOS = systems.find(os => os.toLowerCase().includes('ubuntu')) || systems[0] || '';
+        const imagesForOS = sortVersions(list.filter(image => image.operatingSystem === preferredOS));
+        setSelectedOS(preferredOS);
+        setSelectedVersion(imagesForOS[0]?.operatingSystemVersion || '');
+        setImageId(imagesForOS[0]?.imageId || '');
+      } catch (e) {
+        if (requestId !== imageRequestId.current) return;
+        setImages([]);
+        setSelectedOS('');
+        setSelectedVersion('');
+        setImageId('');
+        setImageError(e?.message || '获取镜像失败，请稍后重试');
+      } finally {
+        if (requestId === imageRequestId.current) setLoadingImages(false);
+      }
+    }, [activeTenantId, architecture]);
 
-      return () => { active = false; };
-    }, [activeTenantId, architecture, imageReloadKey]);
+    useEffect(() => {
+      loadImages();
+      return () => { imageRequestId.current++; };
+    }, [loadImages]);
 
     // 操作系统切换联动 (自动按倒序排列并默认选中首项新版本)
     const handleOSChange = (os) => {
@@ -1174,6 +1165,10 @@ function estimateBootMonthlyCost(input) {
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-0)' }}>系统镜像与安全凭据</div>
                     <div style={{ fontSize: 11, color: 'var(--fg-3)' }}>动态探测官方镜像与初始化 Root 密码</div>
                   </div>
+                  <Button type="button" variant="outline" size="sm" icon="refresh-cw" loading={loadingImages}
+                    disabled={!activeTenantId} onClick={() => loadImages(true)} style={{ marginLeft: 'auto' }}>
+                    刷新镜像
+                  </Button>
                 </div>
 
                 {/* 操作系统选择 (动态探测) */}
@@ -1199,7 +1194,7 @@ function estimateBootMonthlyCost(input) {
                       display: 'flex', alignItems: 'center', gap: 8,
                     }}>
                       <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>{imageError}</span>
-                      <Button type="button" variant="outline" size="sm" icon="rotate-cw" onClick={() => setImageReloadKey(k => k + 1)}>
+                      <Button type="button" variant="outline" size="sm" icon="rotate-cw" onClick={() => loadImages(true)}>
                         重试
                       </Button>
                     </div>

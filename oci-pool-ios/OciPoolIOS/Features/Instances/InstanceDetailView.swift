@@ -789,7 +789,7 @@ struct InstanceDetailView: View {
         }
         .refreshable {
             await session.refreshAll()
-            async let vnic: () = loadRealVnicData()
+            async let vnic: () = loadRealVnicData(forceRefresh: true)
             async let rep: () = loadIpReputation(refresh: false)
             async let probe: () = loadRealProbeData()
             _ = await (vnic, rep, probe)
@@ -980,7 +980,7 @@ struct InstanceDetailView: View {
         }
     }
 
-    private func loadRealVnicData() async {
+    private func loadRealVnicData(forceRefresh: Bool = false) async {
         if session.isDemoMode {
             vnicSummary = InstanceVnicSummary(
                 primaryName: "primary-vnic-0",
@@ -995,7 +995,7 @@ struct InstanceDetailView: View {
         isLoadingVnic = true
         defer { isLoadingVnic = false }
         let svc = NetworkVpsBackendService(baseURL: session.serverURL, client: session.apiClient)
-        if let summary = try? await svc.fetchInstanceVnicSummary(ociInstanceId: liveInstance.instanceId) {
+        if let summary = try? await svc.fetchInstanceVnicSummary(ociInstanceId: liveInstance.instanceId, refresh: forceRefresh) {
             vnicSummary = summary
         } else {
             vnicSummary.loaded = true

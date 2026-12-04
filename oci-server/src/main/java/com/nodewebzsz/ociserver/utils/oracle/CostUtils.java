@@ -4,6 +4,8 @@ import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ocicommon.utils.DateTimeUtils;
 import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
 import com.oracle.bmc.usageapi.UsageapiClient;
+import com.oracle.bmc.usageapi.Usageapi;
+import com.nodewebzsz.ocicommon.utils.OciPages;
 import com.oracle.bmc.usageapi.model.RequestSummarizedUsagesDetails;
 import com.oracle.bmc.usageapi.model.UsageSummary;
 import com.oracle.bmc.usageapi.requests.RequestSummarizedUsagesRequest;
@@ -72,22 +74,24 @@ public class CostUtils {
                             .groupBy(groupBy)
                             .build();
 
-            RequestSummarizedUsagesRequest request =
-                    RequestSummarizedUsagesRequest.builder()
-                            .requestSummarizedUsagesDetails(details)
-                            .build();
+            return queryPages(client, details);
+        }
+    }
 
-            RequestSummarizedUsagesResponse response = client.requestSummarizedUsages(request);
+    static List<UsageSummary> queryPages(Usageapi client, RequestSummarizedUsagesDetails details) {
+        return OciPages.all(page -> client.requestSummarizedUsages(RequestSummarizedUsagesRequest.builder()
+                        .requestSummarizedUsagesDetails(details).page(page).build()),
+                response -> response.getUsageAggregation().getItems(),
+                RequestSummarizedUsagesResponse::getOpcNextPage);
+    }
 
-            if (response == null ||
-                    response.getUsageAggregation() == null ||
-                    response.getUsageAggregation().getItems() == null) {
-                return Collections.emptyList();
-            }
-
-            return response.getUsageAggregation().getItems();
-        }catch (Exception e){
-            log.error("CostUtils queryCost query fail: {}", e.getMessage());
+    // Scheduled summaries historically continue to the next tenant when usage is unavailable.
+    private static List<UsageSummary> querySummaryCost(Tenant tenant, DateTimeUtils.DateRange range,
+            List<String> groupBy, RequestSummarizedUsagesDetails.Granularity granularity) {
+        try {
+            return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), groupBy, granularity);
+        } catch (RuntimeException e) {
+            log.warn("OCI usage summary unavailable for tenant {}", tenant.getId(), e);
             return Collections.emptyList();
         }
     }
@@ -95,30 +99,30 @@ public class CostUtils {
     /** 昨日总费用 */
     public static List<UsageSummary> queryYesterdayCost(Tenant tenant) {
         DateTimeUtils.DateRange range = DateTimeUtils.getYesterdayUtcRange();
-        return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), GROUP_BY_SKU,null);
+        return querySummaryCost(tenant, range, GROUP_BY_SKU,null);
     }
 
     /** 今日到当前费用 */
     public static List<UsageSummary> queryTodayCost(Tenant tenant) {
         DateTimeUtils.DateRange range = DateTimeUtils.getTodayUtcRange();
-        return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), GROUP_BY_SKU,null);
+        return querySummaryCost(tenant, range, GROUP_BY_SKU,null);
     }
 
     /** 本月费用（1号~今天） */
     public static List<UsageSummary> queryCurrentMonthCost(Tenant tenant) {
         DateTimeUtils.DateRange range = DateTimeUtils.getCurrentMonthUtcRange();
-        return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), GROUP_BY_SKU,RequestSummarizedUsagesDetails.Granularity.Monthly);
+        return querySummaryCost(tenant, range, GROUP_BY_SKU,RequestSummarizedUsagesDetails.Granularity.Monthly);
     }
 
     public static List<UsageSummary> queryCurrentMonthCostSimple(Tenant tenant) {
         DateTimeUtils.DateRange range = DateTimeUtils.getCurrentMonthUtcRange();
-        return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), GROUP_BY_SKU_DEFAULT,RequestSummarizedUsagesDetails.Granularity.Monthly);
+        return querySummaryCost(tenant, range, GROUP_BY_SKU_DEFAULT,RequestSummarizedUsagesDetails.Granularity.Monthly);
     }
 
     /** 上月费用（整月） */
     public static List<UsageSummary> queryLastMonthCost(Tenant tenant) {
         DateTimeUtils.DateRange range = DateTimeUtils.getLastMonthUtcRange();
-        return queryCost(tenant, range.getStartUtc(), range.getEndUtc(), GROUP_BY_SKU,RequestSummarizedUsagesDetails.Granularity.Monthly);
+        return querySummaryCost(tenant, range, GROUP_BY_SKU,RequestSummarizedUsagesDetails.Granularity.Monthly);
     }
 
     /** 自定义区间费用 */

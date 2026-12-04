@@ -31,4 +31,14 @@ public class CommonCacheAutoConfiguration {
     public CacheService cacheService(CacheManager cacheManager) {
         return new CacheService(cacheManager);
     }
+
+    /**
+     * 注册 OCI API 分级缓存管理器并同步绑定到静态桥接入口，供 Service 与 Oci*Utils 共享同一实例
+     */
+    @Bean
+    public OciApiCacheManager ociApiCacheManager() {
+        OciApiCacheManager manager = new OciApiCacheManager();
+        OciApiCacheManager.setGlobal(manager);
+        return manager;
+    }
 }

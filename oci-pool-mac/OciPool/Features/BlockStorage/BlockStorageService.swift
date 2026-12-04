@@ -11,8 +11,10 @@ struct BlockStorageService {
         return (try? JSONDecoder().decode([TenantRegionOption].self, from: raw)) ?? []
     }
 
-    func getOverview(tenantId: Int64) async throws -> BlockStorageOverview {
-        let url = try client.makeURL(baseURL, path: "/api/oci/block-storage/overview", query: ["tenantId": "\(tenantId)"])
+    func getOverview(tenantId: Int64, refresh: Bool = false) async throws -> BlockStorageOverview {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/api/oci/block-storage/overview", query: query)
         let raw = try await client.getJSON(url)
         let d = try unwrapDict(raw, fallback: "查询块存储与快照总览失败")
         return parseOverview(d)

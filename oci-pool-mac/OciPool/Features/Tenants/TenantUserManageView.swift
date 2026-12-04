@@ -66,7 +66,7 @@ struct TenantUserManageView: View {
             }
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
                 guard let t = tenant else { return }
-                Task { await model.loadUsersAndGroups(t) }
+                Task { await model.loadUsersAndGroups(t, refresh: true) }
             }
             Button(action: {
                 guard let t = tenant else { return }
@@ -122,7 +122,7 @@ struct TenantUserManageView: View {
             }
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
                 guard let t = tenant else { return }
-                Task { await model.loadMfa(t) }
+                Task { await model.loadMfa(t, refresh: true) }
             }
             if model.mfaLoading {
                 ProgressView().scaleEffect(0.7)
@@ -134,7 +134,7 @@ struct TenantUserManageView: View {
         HStack(spacing: 8) {
             AppButton(title: "刷新审计", systemImage: "arrow.clockwise", kind: .secondary) {
                 guard let t = tenant else { return }
-                Task { await model.loadPoliciesAudit(for: t) }
+                Task { await model.loadPoliciesAudit(for: t, refresh: true) }
             }
             if model.policiesLoading {
                 ProgressView().scaleEffect(0.7)
@@ -240,8 +240,8 @@ struct TenantUserManageView: View {
                 AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
                     guard let t = tenant else { return }
                     Task {
-                        await model.loadUserApiKeys(for: t, user: user)
-                        await model.loadUserCredentials(for: t, user: user)
+                        await model.loadUserApiKeys(for: t, user: user, refresh: true)
+                        await model.loadUserCredentials(for: t, user: user, refresh: true)
                     }
                 }
                 AppButton(title: "收起", systemImage: "xmark", kind: .secondary) {
@@ -873,6 +873,10 @@ struct TenantUserManageView: View {
             HStack {
                 Text(L("密码策略配置")).font(.system(size: 13, weight: .semibold)).foregroundColor(primaryText)
                 Spacer()
+                AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary, isLoading: model.policyLoading) {
+                    guard let t = tenant else { return }
+                    model.openPasswordPolicy(for: t, refresh: true)
+                }
                 Button(action: { model.showPasswordPolicy = false }) {
                     Image(systemName: "xmark").font(.system(size: 11)).foregroundColor(mutedText)
                 }

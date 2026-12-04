@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.ArrayList;
 
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.oracle.bmc.auth.AuthenticationDetailsProvider;
 import lombok.extern.slf4j.Slf4j;
 import com.oracle.bmc.objectstorage.ObjectStorageClient;
@@ -102,7 +106,8 @@ public class OciObjectStorageUtil {
                     .createBucketDetails(bucketDetails)
                     .build();
 
-            CreateBucketResponse response = client.createBucket(request);
+            client.createBucket(request);
+            evictBucketLists(tenant);
             log.info("成功创建存储桶: {}", BUCKET_NAME);
             return true;
         } catch (Exception e) {
@@ -253,21 +258,25 @@ public class OciObjectStorageUtil {
     }
 
     /**
-     * 获取命名空间
-     * @param tenant 身份验证提供程序
+     * 获取命名空间（接入 L1 24 小时缓存；失败返回 null）
+     * @param tenant 租户
      * @return 命名空间名称
      */
     public static String getNamespace(Tenant tenant) {
-        SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
-        try (ObjectStorageClient client = ObjectStorageClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
-            GetNamespaceRequest request = GetNamespaceRequest.builder().build();
-            String namespace = client.getNamespace(request).getValue();
-            log.info("获取到命名空间: {}", namespace);
-            return namespace;
+        try {
+            return getNamespaceOrThrow(tenant);
         } catch (Exception e) {
             log.error("获取命名空间失败: {}", e.getMessage(), e);
             return null;
         }
+    }
+
+    /**
+     * 获取命名空间（接入 L1 24 小时缓存；失败上抛异常以便调用方降级）
+     */
+    public static String getNamespaceOrThrow(Tenant tenant) {
+        SimpleAuthenticationDetailsProvider provider = getProvider(tenant);
+        return getNamespace(provider);
     }
 
     /**
@@ -384,6 +393,7 @@ public class OciObjectStorageUtil {
                     .build();
 
             client.createBucket(request);
+            evictBucketLists(tenant);
             log.info("成功创建存储桶: {}", bucketName);
             return true;
         } catch (Exception e) {
@@ -620,6 +630,7 @@ public class OciObjectStorageUtil {
 
                 try {
                     client.createBucket(createRequest);
+                    evictBucketLists(tenant);
                     log.info("成功创建存储桶: {}", BUCKET_NAME);
                     return true;
                 } catch (Exception createEx) {
@@ -637,14 +648,41 @@ public class OciObjectStorageUtil {
     }
 
 
+    public static void evictBucketLists(Tenant tenant) {
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String region = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciApiCacheManager.global().evictByTenancyAndRegion(tenancy, region, OciCacheDomain.OBJECT_STORAGE);
+    }
+
     private static String getNamespace(AuthenticationDetailsProvider provider) {
-        try(ObjectStorageClient client = ObjectStorageClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
-            // 创建获取命名空间的请求
+        String tenancy = provider instanceof SimpleAuthenticationDetailsProvider
+                ? ((SimpleAuthenticationDetailsProvider) provider).getTenantId()
+                : "";
+        if (tenancy == null || tenancy.trim().isEmpty()) {
+            return fetchNamespaceFromOci(provider);
+        }
+        OciCacheKey key = OciCacheKey.ofTenancy(OciCacheDomain.OBJECT_NAMESPACE, tenancy, "ns")
+                .withAuthorizationScope(provider.getKeyId());
+        try {
+            OciCacheResult<String> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.OBJECT_NAMESPACE,
+                    key,
+                    false,
+                    () -> fetchNamespaceFromOci(provider),
+                    ns -> ns != null && !ns.trim().isEmpty()
+            );
+            return res.getValue();
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("无法获取OCI命名空间", e);
+        }
+    }
+
+    private static String fetchNamespaceFromOci(AuthenticationDetailsProvider provider) {
+        try (ObjectStorageClient client = ObjectStorageClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
             GetNamespaceRequest request = GetNamespaceRequest.builder().build();
-
-            // 发送请求并获取响应
             String namespace = client.getNamespace(request).getValue();
-
             log.debug("成功获取OCI命名空间: {}", namespace);
             return namespace;
         } catch (Exception e) {
@@ -889,6 +927,7 @@ public class OciObjectStorageUtil {
                     .build();
 
             client.deleteBucket(request);
+            evictBucketLists(tenant);
             log.info("成功删除存储桶: {}", bucketName);
             return true;
         } catch (Exception e) {

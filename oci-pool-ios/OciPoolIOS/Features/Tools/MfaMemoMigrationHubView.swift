@@ -40,13 +40,18 @@ struct MfaMemoMigrationHubView: View {
                     switch tab {
                     case .mfa:
                         OciSectionHeader(title: "离线 MFA 令牌库（每 30 秒自动刷新）", systemImage: "iphone", trailingText: "\(remaining)s", palette: palette)
-                        if session.mfaVault.isEmpty {
-                            OciCard(palette: palette) {
-                                Text(L("暂无保存的 MFA 令牌，点击右上角「+ 密钥」可粘贴 otpauth:// 链接导入。"))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(palette.textSecondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 22)
+                        if session.isInitialLoading(.mfaMemo) && session.mfaVault.isEmpty {
+                            OciSkeletonCardList(count: 2, lineCount: 2, palette: palette)
+                        } else if session.mfaVault.isEmpty {
+                            OciEmptyStateCard(
+                                systemImage: "lock.shield",
+                                title: "暂无保存的 MFA 令牌",
+                                subtitle: "点击右上角「+ 密钥」可粘贴 otpauth:// 链接导入，支持离线 30 秒动态口令。",
+                                actionTitle: "添加 MFA 密钥",
+                                actionSystemImage: "plus",
+                                palette: palette
+                            ) {
+                                showAddMfaSheet = true
                             }
                         } else {
                             ForEach(session.mfaVault) { item in
@@ -121,13 +126,18 @@ struct MfaMemoMigrationHubView: View {
                         OciSectionHeader(title: "运维备忘录（\(session.memos.count) 篇加密笔记）", systemImage: "book", trailingText: "+ 新建", trailingAction: {
                             showCreateMemoSheet = true
                         }, palette: palette)
-                        if session.memos.isEmpty {
-                            OciCard(palette: palette) {
-                                Text(L("暂无运维备忘录，点击「+ 新建」添加加密运维笔记。"))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(palette.textSecondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 22)
+                        if session.isInitialLoading(.mfaMemo) && session.memos.isEmpty {
+                            OciSkeletonCardList(count: 2, lineCount: 2, palette: palette)
+                        } else if session.memos.isEmpty {
+                            OciEmptyStateCard(
+                                systemImage: "note.text",
+                                title: "暂无运维备忘录",
+                                subtitle: "点击下方按钮新建加密运维笔记，安全留存服务器信息与排查记录。",
+                                actionTitle: "新建备忘录",
+                                actionSystemImage: "plus",
+                                palette: palette
+                            ) {
+                                showCreateMemoSheet = true
                             }
                         } else {
                             ForEach(session.memos) { memo in

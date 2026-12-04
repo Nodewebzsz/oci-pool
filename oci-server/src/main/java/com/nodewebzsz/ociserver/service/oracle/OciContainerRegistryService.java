@@ -1,7 +1,12 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.RegionEnum;
 import com.nodewebzsz.ociserver.config.ProxyContext;
 import com.nodewebzsz.ociserver.config.TenantProxyBinder;
@@ -101,8 +106,52 @@ public class OciContainerRegistryService {
      * 获取租户 OCIR 仓库总览、容量统计与全局配置
      */
     public Map<String, Object> getOverview(Long tenantId) {
+        return getOverview(tenantId, false);
+    }
+
+    /**
+     * 获取租户 OCIR 仓库总览、容量统计与全局配置（权限校验前置，接入 L3 3 分钟缓存）
+     */
+    public Map<String, Object> getOverview(Long tenantId, boolean refresh) {
         Tenant tenant = requireTenant(tenantId, "BASIC_READ");
         String compartmentId = requireCompartmentId(tenant);
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(
+                OciCacheDomain.CONTAINER_REGISTRY,
+                tenancy,
+                regionCode,
+                "overview:" + tenant.getId()
+        ), tenant, compartmentId);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.CONTAINER_REGISTRY,
+                    cacheKey,
+                    refresh,
+                    () -> loadOverviewFromOci(tenantId, tenant, compartmentId),
+                    map -> map != null && map.get("summary") != null
+            );
+            Map<String, Object> copy = new LinkedHashMap<String, Object>(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private void evictRegistryCache(Tenant tenant) {
+        if (tenant == null) {
+            return;
+        }
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciApiCacheManager.global().evictByTenancyAndRegion(tenancy, regionCode, OciCacheDomain.CONTAINER_REGISTRY);
+    }
+
+    private Map<String, Object> loadOverviewFromOci(Long tenantId, Tenant tenant, String compartmentId) {
         String rawRegion = StringUtils.trimToEmpty(tenant.getRegion());
         String regionId = normalizeRegionId(rawRegion);
         String regionKey = resolveRegionKey(regionId);
@@ -254,8 +303,43 @@ public class OciContainerRegistryService {
      * 列出指定仓库（或整个租户）下的镜像标签与摘要
      */
     public Map<String, Object> listImages(Long tenantId, String repositoryId, String repositoryName, String namespace) {
+        return listImages(tenantId, repositoryId, repositoryName, namespace, false);
+    }
+
+    /**
+     * 列出指定仓库（或整个租户）下的镜像标签与摘要（权限校验前置，接入 L3 3 分钟缓存）
+     */
+    public Map<String, Object> listImages(Long tenantId, String repositoryId, String repositoryName, String namespace, boolean refresh) {
         Tenant tenant = requireTenant(tenantId, "BASIC_READ");
         String compartmentId = requireCompartmentId(tenant);
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        String subKey = "images:" + tenant.getId()
+                + ":" + StringUtils.trimToEmpty(repositoryId)
+                + ":" + StringUtils.trimToEmpty(repositoryName)
+                + ":" + StringUtils.trimToEmpty(namespace);
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.CONTAINER_REGISTRY, tenancy, regionCode, subKey), tenant, compartmentId);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.CONTAINER_REGISTRY,
+                    cacheKey,
+                    refresh,
+                    () -> loadImagesFromOci(tenant, compartmentId, repositoryId, repositoryName, namespace),
+                    map -> map != null && map.get("images") != null
+            );
+            Map<String, Object> copy = new LinkedHashMap<String, Object>(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private Map<String, Object> loadImagesFromOci(
+            Tenant tenant, String compartmentId, String repositoryId, String repositoryName, String namespace) {
         String regionKey = resolveRegionKey(tenant.getRegion());
         String registryEndpoint = StringUtils.isNotBlank(regionKey) ? regionKey + ".ocir.io" : "";
         String repoId = StringUtils.trimToNull(repositoryId);
@@ -409,7 +493,9 @@ public class OciContainerRegistryService {
                             .createContainerRepositoryDetails(details.build())
                             .build()
             );
-            return serializeRepository(resp.getContainerRepository(), resolveRegionKey(tenant.getRegion()));
+            Map<String, Object> res = serializeRepository(resp.getContainerRepository(), resolveRegionKey(tenant.getRegion()));
+            evictRegistryCache(tenant);
+            return res;
         });
     }
 
@@ -453,7 +539,9 @@ public class OciContainerRegistryService {
                             .updateContainerRepositoryDetails(details.build())
                             .build()
             );
-            return serializeRepository(resp.getContainerRepository(), resolveRegionKey(tenant.getRegion()));
+            Map<String, Object> res = serializeRepository(resp.getContainerRepository(), resolveRegionKey(tenant.getRegion()));
+            evictRegistryCache(tenant);
+            return res;
         });
     }
 
@@ -469,6 +557,7 @@ public class OciContainerRegistryService {
                     .build());
             return null;
         });
+        evictRegistryCache(tenant);
     }
 
     /**
@@ -483,6 +572,7 @@ public class OciContainerRegistryService {
                     .build());
             return null;
         });
+        evictRegistryCache(tenant);
     }
 
     /**
@@ -508,6 +598,7 @@ public class OciContainerRegistryService {
             result.put("namespace", cfg != null ? cfg.getNamespace() : null);
             result.put("isRepositoryCreatedOnFirstPush",
                     cfg != null && Boolean.TRUE.equals(cfg.getIsRepositoryCreatedOnFirstPush()));
+            evictRegistryCache(tenant);
             return result;
         });
     }

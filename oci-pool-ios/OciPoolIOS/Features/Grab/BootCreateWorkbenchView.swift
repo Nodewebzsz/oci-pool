@@ -65,6 +65,9 @@ struct BootCreateWorkbenchView: View {
     @State private var loopSeconds: Int
     @State private var isSubmitting: Bool = false
     @State private var systemImages: [SystemImageOption] = []
+    @State private var systemImagesRequest: UUID?
+    @State private var isLoadingImages: Bool = false
+    @State private var didLoadImagesOnce: Bool = false
     @State private var selectedImage: SystemImageOption? = nil
     @State private var rootPasswordDraft: String
     @State private var didApplyInitialTenant: Bool = false
@@ -523,11 +526,59 @@ struct BootCreateWorkbenchView: View {
                                             .foregroundStyle(palette.textSecondary)
                                     }
                                 }
-                            } else if !systemImages.isEmpty {
-                                VStack(alignment: .leading, spacing: 5) {
+                            } else if !session.isDemoMode && systemImages.isEmpty && (isLoadingImages || !didLoadImagesOnce) {
+                                VStack(alignment: .leading, spacing: 6) {
                                     Text(L("系统镜像 (OS Image)"))
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
+                                    HStack(spacing: 10) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(palette.accent)
+                                        Text(L("正在拉取 \(shape.isARM ? "ARM64" : "AMD x86") 官方系统镜像…"))
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(palette.textSecondary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 46)
+                                    .background(palette.tile)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .stroke(palette.border, lineWidth: 1)
+                                    )
+                                }
+                            } else if !systemImages.isEmpty {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack {
+                                        Text(L("系统镜像 (OS Image)"))
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(palette.textSecondary)
+                                        Spacer()
+                                        if !session.isDemoMode {
+                                            Button {
+                                                Task { await loadSystemImages(forceRefresh: true) }
+                                            } label: {
+                                                HStack(spacing: 4) {
+                                                    if isLoadingImages {
+                                                        ProgressView()
+                                                            .controlSize(.mini)
+                                                            .tint(palette.accent)
+                                                    } else {
+                                                        Image(systemName: "arrow.clockwise")
+                                                            .font(.system(size: 10.5, weight: .semibold))
+                                                    }
+                                                    Text(L(isLoadingImages ? "刷新中…" : "刷新镜像"))
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                }
+                                                .foregroundStyle(palette.accent)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(isLoadingImages)
+                                        }
+                                    }
                                     OciSelectField(
                                         title: "选择系统镜像",
                                         selectedValue: selectedImage?.id ?? systemImages.first?.id ?? "",
@@ -800,6 +851,18 @@ struct BootCreateWorkbenchView: View {
         .background(palette.canvas.ignoresSafeArea())
         .navigationTitle(L(isEditing ? "编辑抢机配置 #\(editingTask?.id ?? 0)" : "新建开机工作台"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isEditing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await loadSystemImages(forceRefresh: true) }
+                    } label: {
+                        Label(L("刷新"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(systemImagesRequest != nil)
+                }
+            }
+        }
         .onAppear {
             if !didApplyInitialTenant {
                 didApplyInitialTenant = true
@@ -811,13 +874,31 @@ struct BootCreateWorkbenchView: View {
             }
         }
         .task(id: "\(activeTenant.id)-\(shape.rawValue)") {
-            guard !isEditing else { return }
-            let imgs = await session.querySystemImages(tenantId: activeTenant.id, shape: shape)
-            systemImages = imgs
-            if selectedImage == nil || !imgs.contains(where: { $0.id == selectedImage?.id }) {
-                selectedImage = imgs.first
+            await loadSystemImages()
+        }
+    }
+
+    private func loadSystemImages(forceRefresh: Bool = false) async {
+        guard !isEditing else { return }
+        let tenantID = activeTenant.id
+        let targetShape = shape
+        let request = UUID()
+        systemImagesRequest = request
+        isLoadingImages = true
+        defer {
+            if systemImagesRequest == request {
+                systemImagesRequest = nil
+                isLoadingImages = false
+                if !Task.isCancelled {
+                    didLoadImagesOnce = true
+                }
             }
         }
+
+        let images = await session.querySystemImages(tenantId: tenantID, shape: targetShape, refresh: forceRefresh)
+        guard !Task.isCancelled, systemImagesRequest == request, activeTenant.id == tenantID, shape == targetShape else { return }
+        systemImages = images
+        selectedImage = images.first(where: { $0.id == selectedImage?.id }) ?? images.first
     }
 
     private func stepperBox(

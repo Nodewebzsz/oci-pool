@@ -66,7 +66,7 @@ final class AiChatViewModel: ObservableObject {
         }
     }
 
-    func loadTenants() async {
+    func loadTenants(refreshModels: Bool = false) async {
         isLoadingTenants = true
         errorText = nil
         defer { isLoadingTenants = false }
@@ -74,11 +74,15 @@ final class AiChatViewModel: ObservableObject {
             tenants = try await service.listTenants()
             // 优先：导航预选 → 已选 → 列表第一项
             if let pending = NavigationState.shared.takePendingAiChatTenantId(), pending > 0 {
-                selectTenant(pending, force: true)
+                selectTenant(pending, force: true, refresh: refreshModels)
             } else if let cur = selectedTenantId, tenants.contains(where: { $0.id == cur }) {
-                selectTenant(cur, force: selectedModelId.isEmpty)
+                if refreshModels {
+                    await loadModels(tenantId: cur, refresh: true)
+                } else {
+                    selectTenant(cur, force: selectedModelId.isEmpty)
+                }
             } else if let first = tenants.first {
-                selectTenant(first.id, force: true)
+                selectTenant(first.id, force: true, refresh: refreshModels)
             }
         } catch {
             errorText = error.localizedDescription
@@ -86,7 +90,7 @@ final class AiChatViewModel: ObservableObject {
         }
     }
 
-    func selectTenant(_ id: Int64, force: Bool = false) {
+    func selectTenant(_ id: Int64, force: Bool = false, refresh: Bool = false) {
         if !force, selectedTenantId == id, isConnected || isLoadingModels { return }
         selectedTenantId = id
         currentTenantId = id
@@ -95,18 +99,24 @@ final class AiChatViewModel: ObservableObject {
         clearChat(keepWelcome: true)
         disconnect()
         statusText = "加载模型…"
-        Task { await loadModels(tenantId: id) }
+        Task { await loadModels(tenantId: id, refresh: refresh) }
     }
 
-    func loadModels(tenantId: Int64) async {
+    func loadModels(tenantId: Int64, refresh: Bool = false) async {
         isLoadingModels = true
         defer { isLoadingModels = false }
         do {
-            models = try await service.models(tenantId: tenantId)
-            selectedModelId = models.first?.id ?? ""
+            let availableModels = try await service.models(tenantId: tenantId, refresh: refresh)
+            guard selectedTenantId == tenantId else { return }
+            let previousModelId = selectedModelId
+            models = availableModels
+            if !models.contains(where: { $0.id == previousModelId }) {
+                selectedModelId = models.first?.id ?? ""
+            }
             if models.isEmpty {
+                disconnect()
                 statusText = "该租户暂无可用模型"
-            } else {
+            } else if selectedModelId != previousModelId || !isConnected {
                 connect()
             }
         } catch {

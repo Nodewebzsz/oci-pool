@@ -1,5 +1,6 @@
 package com.nodewebzsz.ociserver.service.impl;
 
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
 import com.nodewebzsz.dao.entity.CloudSshConn;
 import com.nodewebzsz.dao.entity.InstanceDetails;
 import com.nodewebzsz.dao.entity.Tenant;
@@ -50,6 +51,9 @@ public class QuickDdServiceImpl implements QuickDdService {
 
     @Resource
     MessageFactory messageFactory;
+
+    @javax.annotation.Resource
+    private OciCacheInvalidator ociCacheInvalidator;
 
     @Override
     @Transactional
@@ -111,6 +115,8 @@ public class QuickDdServiceImpl implements QuickDdService {
 
                 return ApiResponse.error("执行DD脚本失败：");
             }
+
+            ociCacheInvalidator.evictForInstanceVnic(instance.getInstanceId(), tenant.getId());
 
             // 更新SSH连接密码
             cloudSshConn.setPassword(ddPassword);
@@ -198,6 +204,8 @@ public class QuickDdServiceImpl implements QuickDdService {
 
                 //使用支持实时输出推送的 DD 执行函数
                 JschUtils.executeDDScriptWithSse(publicIp, username, password, port, command, emitter);
+
+                ociCacheInvalidator.evictForInstanceVnic(instance.getInstanceId(), tenant.getId());
 
                 // 重装成功（SSH 断线前执行）
                 //cloudSshConn.setPassword(ddPassword);

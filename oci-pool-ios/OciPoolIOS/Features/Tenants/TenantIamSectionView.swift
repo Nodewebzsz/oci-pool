@@ -10,6 +10,7 @@ struct TenantIamSectionView: View {
     @State private var users: [OciIamUserRecord] = []
     @State private var isLoading: Bool = false
     @State private var isOperating: Bool = false
+    @State private var isLoadingCredentials: Bool = false
 
     // 弹窗与二次确认状态（敏感一次性凭据仅暂存内存状态，关闭即清空，绝不落盘或打印日志）
     @State private var showCreateUserSheet: Bool = false
@@ -73,23 +74,24 @@ struct TenantIamSectionView: View {
             }
 
             // 2. 用户列表
-            OciSectionHeader(
-                title: "OCI IAM 用户清单",
-                trailingText: isLoading ? "拉取中…" : "当前面板凭据受防误删保护",
-                palette: palette
-            )
+            HStack {
+                OciSectionHeader(
+                    title: "OCI IAM 用户清单",
+                    trailingText: isLoading ? "拉取中…" : "当前面板凭据受防误删保护",
+                    palette: palette
+                )
+                Button {
+                    Task { await loadUsers(forceRefresh: true) }
+                } label: {
+                    Label(L("刷新"), systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                }
+                .foregroundStyle(palette.accent)
+                .disabled(isLoading || isOperating)
+            }
 
             if isLoading && users.isEmpty {
-                OciCard(palette: palette) {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text(L("正在从 OCI Identity 拉取租户 IAM 用户…"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-                }
+                OciSkeletonQuotaRows(count: 3, headerHint: "正在从 OCI Identity 拉取租户 IAM 用户…", palette: palette)
             } else if users.isEmpty {
                 OciCard(palette: palette) {
                     Text(L("暂未拉取到 IAM 用户数据（请确认该租户 API 密钥具备 Identity 读取权限）。"))
@@ -159,6 +161,14 @@ struct TenantIamSectionView: View {
                     .navigationTitle(L("用户凭据概览"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                Task { await inspectCredentials(info.user, forceRefresh: true) }
+                            } label: {
+                                Label(L("刷新"), systemImage: "arrow.clockwise")
+                            }
+                            .disabled(isLoadingCredentials)
+                        }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button(L("完成")) { credentialsSheetInfo = nil }
                         }
@@ -429,7 +439,7 @@ struct TenantIamSectionView: View {
 
     // MARK: - 接口动作
 
-    private func loadUsers() async {
+    private func loadUsers(forceRefresh: Bool = false) async {
         if session.isDemoMode {
             if users.isEmpty { users = DemoDataCatalog.iamUsers }
             return
@@ -438,7 +448,7 @@ struct TenantIamSectionView: View {
         defer { isLoading = false }
         let svc = TenantGovernanceBackendService(baseURL: session.serverURL, client: session.apiClient)
         do {
-            users = try await svc.fetchOracleUsers(tenantId: tenant.id, panelUserOcid: tenant.apiUserOcid)
+            users = try await svc.fetchOracleUsers(tenantId: tenant.id, panelUserOcid: tenant.apiUserOcid, refresh: forceRefresh)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }
@@ -524,7 +534,8 @@ struct TenantIamSectionView: View {
         }
     }
 
-    private func inspectCredentials(_ user: OciIamUserRecord) async {
+    private func inspectCredentials(_ user: OciIamUserRecord, forceRefresh: Bool = false) async {
+        guard !isLoadingCredentials else { return }
         if session.isDemoMode {
             credentialsSheetInfo = (
                 user,
@@ -538,9 +549,12 @@ struct TenantIamSectionView: View {
             )
             return
         }
+        isLoadingCredentials = true
+        defer { isLoadingCredentials = false }
         let svc = TenantGovernanceBackendService(baseURL: session.serverURL, client: session.apiClient)
         do {
-            let snap = try await svc.fetchUserCredentialsSummary(tenantId: tenant.id, userId: user.id)
+            let snap = try await svc.fetchUserCredentialsSummary(tenantId: tenant.id, userId: user.id, refresh: forceRefresh)
+            if forceRefresh && credentialsSheetInfo?.user.id != user.id { return }
             credentialsSheetInfo = (user, snap)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
@@ -709,7 +723,7 @@ private struct IamUserApiKeysSheet: View {
                                     .font(.system(size: 12))
                                     .foregroundStyle(palette.textSecondary)
                                 Button(L("重新拉取")) {
-                                    Task { await loadKeys() }
+                                    Task { await loadKeys(forceRefresh: true) }
                                 }
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.accent)
@@ -793,6 +807,14 @@ private struct IamUserApiKeysSheet: View {
             .navigationTitle(L("API 密钥管理"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task { await loadKeys(forceRefresh: true) }
+                    } label: {
+                        Label(L("刷新"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isLoading || isOperating)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L("完成")) {
                         generatedKeyResult = nil
@@ -824,7 +846,7 @@ private struct IamUserApiKeysSheet: View {
         .presentationDetents([.large])
     }
 
-    private func loadKeys() async {
+    private func loadKeys(forceRefresh: Bool = false) async {
         loadError = nil
         if session.isDemoMode {
             keys = DemoDataCatalog.iamApiKeys
@@ -834,7 +856,7 @@ private struct IamUserApiKeysSheet: View {
         defer { isLoading = false }
         let svc = TenantGovernanceBackendService(baseURL: session.serverURL, client: session.apiClient)
         do {
-            keys = try await svc.fetchUserApiKeys(tenantId: tenant.id, userId: user.id)
+            keys = try await svc.fetchUserApiKeys(tenantId: tenant.id, userId: user.id, refresh: forceRefresh)
             loadError = nil
         } catch {
             loadError = error.localizedDescription

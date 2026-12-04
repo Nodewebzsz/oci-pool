@@ -1,5 +1,6 @@
 package com.nodewebzsz.ociserver.service.permissions;
 
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
 import cn.hutool.core.util.IdUtil;
 import com.alibaba.fastjson2.JSON;
 import com.nodewebzsz.dao.entity.CloudTenancy;
@@ -310,6 +311,8 @@ public class ManagedTenantImportService {
             ct.setDefName(customAlias);
             cloudTenancyRepository.save(ct);
         }
+        Set<String> previousTenancies = rows.stream().map(Tenant::getTenancy)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
         for (Tenant row : rows) {
             row.setCloudType(1);
             row.setTenantId(result.getTargetUserId());
@@ -332,7 +335,11 @@ public class ManagedTenantImportService {
             row.setManagedDomainGrantsJson(result.getDomainGrantsJson());
             row.setActive(true);
         }
-        return tenantRepository.saveAll(rows);
+        List<Tenant> saved = tenantRepository.saveAll(rows);
+        previousTenancies.add(tenancyId);
+        OciCacheInvalidator.afterCommit(() -> previousTenancies.forEach(tenancy ->
+                com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().evictByTenancy(tenancy)));
+        return saved;
     }
 
     private List<Tenant> loadMigrationRows(Long tenantId, boolean forUpdate) {
@@ -551,7 +558,9 @@ public class ManagedTenantImportService {
             child.setCreatedAt(LocalDateTime.now());
             rows.add(child);
         }
-        return tenantRepository.saveAll(rows);
+        List<Tenant> saved = tenantRepository.saveAll(rows);
+        OciCacheInvalidator.evictTenantAfterCommit(parent);
+        return saved;
     }
 
     private Tenant validateExistingRows(List<Tenant> rows) {

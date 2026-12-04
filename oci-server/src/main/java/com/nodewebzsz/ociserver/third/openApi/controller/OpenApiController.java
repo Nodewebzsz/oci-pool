@@ -1,6 +1,13 @@
 package com.nodewebzsz.ociserver.third.openApi.controller;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ociai.chat.ChatAiService;
 import com.nodewebzsz.ocicommon.param.OpenAIChatRequest;
 import com.nodewebzsz.ocicommon.param.OpenAIChatResponse;
@@ -102,21 +109,37 @@ public class OpenApiController {
      */
     @GetMapping("/storage/buckets")
     @RequireApiToken
-    public ApiResponse listBuckets(@RequestParam Long tenantId) {
+    public ApiResponse listBuckets(
+            @RequestParam Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
             Tenant tenant = tenantService.getById(tenantId);
             if (tenant == null) {
                 return ApiResponse.error("租户不存在");
             }
-            List<BucketSummary> buckets = OciObjectStorageUtil.listBuckets(tenant);
-            List<BucketVO> result = buckets.stream().map(b -> BucketVO.builder()
-                    .name(b.getName())
-                    .namespace(b.getNamespace())
-                    .timeCreated(b.getTimeCreated() != null ? b.getTimeCreated().toString() : null)
-                    .publicAccess(b.getFreeformTags() != null ? b.getFreeformTags().getOrDefault("accessType", "NoPublicAccess") : "NoPublicAccess")
-                    .build()
-            ).collect(Collectors.toList());
-            return ApiResponse.success(result);
+            OciPermissions.require(tenant, "BASIC_READ");
+            String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+            String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+            OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.OBJECT_STORAGE, tenancy, regionCode, "openapi-buckets"), tenant);
+            OciCacheResult<List<BucketVO>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.OBJECT_STORAGE,
+                    cacheKey,
+                    refresh,
+                    () -> {
+                        List<BucketSummary> buckets = OciObjectStorageUtil.listBuckets(tenant);
+                        return buckets.stream().map(b -> BucketVO.builder()
+                                .name(b.getName())
+                                .namespace(b.getNamespace())
+                                .timeCreated(b.getTimeCreated() != null ? b.getTimeCreated().toString() : null)
+                                .publicAccess(b.getFreeformTags() != null ? b.getFreeformTags().getOrDefault("accessType", "NoPublicAccess") : "NoPublicAccess")
+                                .build()
+                        ).collect(Collectors.toList());
+                    },
+                    list -> list != null
+            );
+            return ApiResponse.success(new java.util.ArrayList<BucketVO>(res.getValue()));
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("[OpenAPI] 获取存储桶列表失败, tenantId={}", tenantId, e);
             return ApiResponse.error("获取存储桶列表失败: " + e.getMessage());

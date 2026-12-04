@@ -41,7 +41,7 @@ struct StorageView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { model.start() }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            Task { await model.reloadAll() }
+            Task { await model.reloadAll(refresh: true) }
         }
         .sheet(item: $model.activeSheet) { sheet in
             StorageSheetHost(sheet: sheet, model: model)
@@ -55,7 +55,7 @@ struct StorageView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
-                Task { await model.reloadAll() }
+                Task { await model.reloadAll(refresh: true) }
             }
         }
     }
@@ -80,7 +80,7 @@ struct StorageView: View {
             )
             Spacer()
             AppButton(title: "刷新桶", systemImage: "arrow.clockwise", kind: .secondary) {
-                model.refreshBuckets()
+                model.refreshBuckets(refresh: true)
             }
         }
         .padding(.horizontal, 16)

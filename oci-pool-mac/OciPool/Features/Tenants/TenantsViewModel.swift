@@ -166,6 +166,8 @@ final class TenantsViewModel: ObservableObject {
     @Published var quotaError = ""
     @Published var quotaLoading = false
     @Published var quotaHasLoadedOnce = false
+    private var quotaPresentation: UUID?
+    private var quotaSummaryRequest: UUID?
     @Published var costHasLoadedOnce = false
 
     // Boot volumes
@@ -1205,12 +1207,12 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func loadUserCredentials(for item: TenantItem, user: TenantOracleUser) async {
+    func loadUserCredentials(for item: TenantItem, user: TenantOracleUser, refresh: Bool = false) async {
         credLoading = true
         credError = nil
         defer { credLoading = false }
         do {
-            let summary = try await service.getUserCredentials(tenantId: item.id, userId: user.id)
+            let summary = try await service.getUserCredentials(tenantId: item.id, userId: user.id, refresh: refresh)
             credSummary = summary
             capDraft = summary.capabilities
         } catch {
@@ -1369,25 +1371,25 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func loadPoliciesAudit(for item: TenantItem) async {
+    func loadPoliciesAudit(for item: TenantItem, refresh: Bool = false) async {
         policiesLoading = true
         policiesError = nil
         defer { policiesLoading = false }
         do {
-            policiesAudit = try await service.listPoliciesAudit(tenantId: item.id)
+            policiesAudit = try await service.listPoliciesAudit(tenantId: item.id, refresh: refresh)
         } catch {
             policiesAudit = nil
             policiesError = error.localizedDescription
         }
     }
 
-    func loadUserApiKeys(for item: TenantItem, user: TenantOracleUser) async {
+    func loadUserApiKeys(for item: TenantItem, user: TenantOracleUser, refresh: Bool = false) async {
         apiKeysUser = user
         apiKeysLoading = true
         apiKeysError = nil
         defer { apiKeysLoading = false }
         do {
-            apiKeys = try await service.listUserApiKeys(tenantId: item.id, userId: user.id)
+            apiKeys = try await service.listUserApiKeys(tenantId: item.id, userId: user.id, refresh: refresh)
         } catch {
             apiKeys = []
             apiKeysError = error.localizedDescription
@@ -1419,11 +1421,11 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func loadUsersAndGroups(_ item: TenantItem) async {
+    func loadUsersAndGroups(_ item: TenantItem, refresh: Bool = false) async {
         userManageLoading = true
         defer { userManageLoading = false }
         do {
-            async let u = service.listUsers(tenantId: item.id)
+            async let u = service.listUsers(tenantId: item.id, refresh: refresh)
             async let g = service.groups(tenantId: item.id)
             users = try await u
             groups = try await g
@@ -1521,7 +1523,7 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func openPasswordPolicy(for item: TenantItem) {
+    func openPasswordPolicy(for item: TenantItem, refresh: Bool = false) {
         showPasswordPolicy = true
         policyEnableExpiry = false
         policyExpiryDays = "120"
@@ -1530,7 +1532,7 @@ final class TenantsViewModel: ObservableObject {
         policyLoading = true
         Task {
             do {
-                let list = try await service.getPasswordPolicy(tenantId: item.id)
+                let list = try await service.getPasswordPolicy(tenantId: item.id, refresh: refresh)
                 policyList = list.sorted { ($0.priority ?? 999) < ($1.priority ?? 999) }
                 // 以可修改的 Custom 策略同步开关与天数（与 Web 聚合口径一致）
                 let customList = list.filter { $0.passwordStrength.lowercased() == "custom" }
@@ -1627,13 +1629,13 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func loadMfa(_ item: TenantItem) async {
+    func loadMfa(_ item: TenantItem, refresh: Bool = false) async {
         mfaLoading = true
         mfaStatusText = "加载中…"
         mfaDetailLines = []
         defer { mfaLoading = false }
         do {
-            let raw = try await service.mfaStatus(tenantId: item.id)
+            let raw = try await service.mfaStatus(tenantId: item.id, refresh: refresh)
             if let ok = raw["success"] as? Bool, ok {
                 let data = (raw["data"] as? [String: Any]) ?? raw
                 mfaEmailEnabled = (data["emailEnabled"] as? Bool)
@@ -2048,6 +2050,8 @@ final class TenantsViewModel: ObservableObject {
     }
 
     func openQuota(_ item: TenantItem) {
+        let presentation = UUID()
+        quotaPresentation = presentation
         quotaParent = item
         quotaPage = 0
         quotaPageSize = 20
@@ -2056,7 +2060,8 @@ final class TenantsViewModel: ObservableObject {
         quotaError = ""
         quotaRegionLabel = ""
         quotaHasNext = false
-        quotaLoading = false
+        quotaLoading = true
+        quotaHasLoadedOnce = false
         quotaTenantId = "\(item.id)"
         quotaRegions = []
         quotaSummary = nil
@@ -2064,23 +2069,17 @@ final class TenantsViewModel: ObservableObject {
         quotaSummaryError = ""
         quotaSummaryTenantId = ""
         Task {
-            do {
-                let regs = try await service.listRegions(parentId: item.id)
-                if regs.isEmpty {
-                    quotaRegions = []
-                    quotaTenantId = "\(item.id)"
-                } else {
-                    quotaRegions = regs
-                    quotaTenantId = regs[0].id
-                }
-            } catch {
-                quotaRegions = []
-            }
-            // 不自动查询，需用户点击「查询」按钮
+            let regions = (try? await service.listRegions(parentId: item.id)) ?? []
+            guard quotaPresentation == presentation else { return }
+            quotaRegions = regions.filter { Int64($0.id) != nil }
+            quotaTenantId = quotaRegions.first?.id ?? "\(item.id)"
+            quotaLoading = false
+            await queryQuota(page: 0)
         }
     }
 
     func closeQuota() {
+        quotaPresentation = nil
         quotaParent = nil
         quotaRegions = []
         quotaItems = []
@@ -2097,53 +2096,70 @@ final class TenantsViewModel: ObservableObject {
     }
 
     /// 独立刷新 Always Free 汇总（仅在首次查询、切换租户或显式刷新时触发；分页与切服务类型绝不覆盖）
-    func loadQuotaAlwaysFreeSummary(force: Bool = false) async {
-        guard let tid = Int64(quotaTenantId) else { return }
+    private func loadQuotaAlwaysFreeSummary(tenantId tid: Int64, presentation: UUID, reload: Bool, refresh: Bool) async {
         let tidStr = "\(tid)"
-        if !force, quotaSummaryTenantId == tidStr, quotaSummary != nil, quotaSummaryError.isEmpty {
+        guard quotaPresentation == presentation, quotaTenantId == tidStr else { return }
+        if !reload, quotaSummaryTenantId == tidStr, quotaSummary != nil, quotaSummaryError.isEmpty {
             return
         }
+        let request = UUID()
+        quotaSummaryRequest = request
         quotaSummaryLoading = true
         quotaSummaryError = ""
         if quotaSummaryTenantId != tidStr {
             quotaSummary = nil
         }
-        defer { quotaSummaryLoading = false }
+        defer {
+            if quotaPresentation == presentation, quotaSummaryRequest == request {
+                quotaSummaryLoading = false
+            }
+        }
         do {
-            let summary = try await service.alwaysFreeQuotaSummary(tenantId: tid)
+            let summary = try await service.alwaysFreeQuotaSummary(tenantId: tid, refresh: refresh)
+            guard quotaPresentation == presentation, quotaSummaryRequest == request else { return }
             quotaSummary = summary
             quotaSummaryTenantId = tidStr
         } catch {
+            guard quotaPresentation == presentation, quotaSummaryRequest == request else { return }
             quotaSummary = nil
             quotaSummaryTenantId = tidStr
             quotaSummaryError = error.localizedDescription
         }
     }
 
-    func queryQuota(page: Int? = nil, refreshSummary: Bool = false) async {
-        if let page = page { quotaPage = page }
+    func queryQuota(page: Int? = nil, refreshSummary: Bool = false, refresh: Bool = false) async {
+        guard !quotaLoading, let presentation = quotaPresentation else { return }
         guard let tid = Int64(quotaTenantId) else {
             ToastCenter.shared.error("请选择租户")
             return
         }
+        if let page = page { quotaPage = page }
         // 首次查询、切换租户或显式刷新时并行刷新独立 Always Free 汇总；翻页/改每页条数不改动汇总
-        let needSummary = refreshSummary || quotaSummaryTenantId != "\(tid)" || quotaSummary == nil
+        let needSummary = refreshSummary || refresh || quotaSummaryTenantId != "\(tid)" || quotaSummary == nil
         if needSummary {
-            Task { await loadQuotaAlwaysFreeSummary(force: refreshSummary) }
+            Task {
+                await loadQuotaAlwaysFreeSummary(
+                    tenantId: tid, presentation: presentation, reload: refreshSummary || refresh, refresh: refresh
+                )
+            }
         }
         quotaLoading = true
         quotaError = ""
         defer {
-            quotaLoading = false
-            quotaHasLoadedOnce = true
+            if quotaPresentation == presentation {
+                quotaLoading = false
+                quotaHasLoadedOnce = true
+            }
         }
         do {
             let r = try await service.quota(
                 tenantId: tid,
                 service: quotaService,
                 page: quotaPage,
-                pageSize: quotaPageSize
+                pageSize: quotaPageSize,
+                refresh: refresh
             )
+            guard quotaPresentation == presentation else { return }
             if let err = r["error"] as? String {
                 quotaError = err
                 quotaItems = []
@@ -2155,6 +2171,7 @@ final class TenantsViewModel: ObservableObject {
             quotaHasNext = parsed.hasNext
             quotaRegionLabel = parsed.region
         } catch {
+            guard quotaPresentation == presentation else { return }
             quotaError = error.localizedDescription
             quotaItems = []
             ToastCenter.shared.error(error.localizedDescription)
@@ -2395,18 +2412,21 @@ final class TenantsViewModel: ObservableObject {
         bootImages = []; bootOSList = []; bootVersions = []
     }
 
-    func loadBootImages(tenantId: Int64) async {
+    func loadBootImages(tenantId: Int64, refresh: Bool = false) async {
         bootImagesLoading = true
         bootImagesError = nil
         defer { bootImagesLoading = false }
         do {
-            let imgs = try await service.querySystemImages(tenantId: tenantId, shapeType: bootArchitecture)
+            let imgs = try await service.querySystemImages(tenantId: tenantId, shapeType: bootArchitecture, refresh: refresh)
             bootImages = imgs
             let oss = Array(Set(imgs.map(\.operatingSystem))).sorted()
             bootOSList = oss
-            if let first = oss.first {
-                bootSelectedOS = first
-                applyBootOS(first)
+            let previousOS = bootSelectedOS
+            let previousVersion = bootSelectedVersion
+            let nextOS = refresh && oss.contains(previousOS) ? previousOS : (oss.first ?? "")
+            applyBootOS(nextOS)
+            if refresh, nextOS == previousOS, bootVersions.contains(where: { $0.operatingSystemVersion == previousVersion }) {
+                applyBootVersion(previousVersion)
             }
         } catch {
             bootImages = []; bootOSList = []; bootSelectedOS = ""
@@ -2819,12 +2839,12 @@ final class TenantsViewModel: ObservableObject {
         loadSecurityRules(item)
     }
 
-    func loadSecurityRules(_ item: TenantItem) {
+    func loadSecurityRules(_ item: TenantItem, refresh: Bool = false) {
         rulesLoading = true
         let tid = item.id
         Task {
-            async let a = service.securityRules(tenantId: tid, type: "ingress")
-            async let e = service.securityRules(tenantId: tid, type: "egress")
+            async let a = service.securityRules(tenantId: tid, type: "ingress", refresh: refresh)
+            async let e = service.securityRules(tenantId: tid, type: "egress", refresh: refresh)
             do {
                 let (ingress, egress) = try await (a, e)
                 await MainActor.run {
@@ -3176,13 +3196,13 @@ final class TenantsViewModel: ObservableObject {
         selectedUnsubKeys = []
     }
 
-    func refreshRegionSub(_ item: TenantItem) async {
+    func refreshRegionSub(_ item: TenantItem, refresh: Bool = false) async {
         regionSubLoading = true
         defer { regionSubLoading = false }
         do {
-            async let sum = service.regionSummary(tenantId: item.id)
-            async let sub = service.subscribedRegions(tenantId: item.id)
-            async let unsub = service.unsubscribedRegions(tenantId: item.id)
+            async let sum = service.regionSummary(tenantId: item.id, refresh: refresh)
+            async let sub = service.subscribedRegions(tenantId: item.id, refresh: refresh)
+            async let unsub = service.unsubscribedRegions(tenantId: item.id, refresh: refresh)
             let s = try await sum
             subscribedRegions = try await sub
             unsubscribedRegions = try await unsub
@@ -3287,7 +3307,7 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
-    func queryCost(_ item: TenantItem) async {
+    func queryCost(_ item: TenantItem, refresh: Bool = false) async {
         let start = costStart.trimmingCharacters(in: .whitespacesAndNewlines)
         let end = costEnd.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !start.isEmpty, !end.isEmpty else {
@@ -3305,7 +3325,7 @@ final class TenantsViewModel: ObservableObject {
             costHasLoadedOnce = true
         }
         do {
-            costItems = try await service.queryCost(tenantId: item.id, start: start, end: end)
+            costItems = try await service.queryCost(tenantId: item.id, start: start, end: end, refresh: refresh)
             costPageState.page = 0
             syncCostPagination()
         } catch {

@@ -10,8 +10,10 @@ struct AiModelsService {
         return AiModelsJSON.parseTenants(raw)
     }
 
-    func listModels(tenantId: String) async throws -> [AiAvailableModel] {
-        let url = try client.makeURL(baseURL, path: "/system/ai/modelsByTenant", query: ["tenantId": tenantId])
+    func listModels(tenantId: String, refresh: Bool = false) async throws -> [AiAvailableModel] {
+        var query = ["tenantId": tenantId]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/system/ai/modelsByTenant", query: query)
         let raw = try await client.getJSON(url)
         return AiModelsJSON.parseModels(raw)
     }

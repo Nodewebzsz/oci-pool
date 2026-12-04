@@ -300,8 +300,17 @@ struct MoreSettingsView: View {
 
                 // 底部快捷操作与版本签名
                 HStack(spacing: 14) {
-                    Button(L(isCheckingUpdate ? "检查中…" : "检查更新")) {
+                    Button {
                         Task { await checkVersion() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isCheckingUpdate {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(palette.accent)
+                            }
+                            Text(L(isCheckingUpdate ? "正在检查…" : "检查更新"))
+                        }
                     }
                     .disabled(isCheckingUpdate)
                     .foregroundStyle(palette.textSecondary)

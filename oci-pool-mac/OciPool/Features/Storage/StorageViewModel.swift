@@ -108,11 +108,11 @@ final class StorageViewModel: ObservableObject {
         Task { await loadTenants() }
     }
 
-    func reloadAll() async {
+    func reloadAll(refresh: Bool = false) async {
         errorText = nil
         await loadTenants()
         if !selectedTenantId.isEmpty {
-            await loadBuckets(reset: true)
+            await loadBuckets(reset: true, refresh: refresh)
             if selectedBucket != nil {
                 await loadObjects(reset: true)
             }
@@ -161,7 +161,7 @@ final class StorageViewModel: ObservableObject {
 
     // MARK: - Buckets
 
-    func loadBuckets(reset: Bool) async {
+    func loadBuckets(reset: Bool, refresh: Bool = false) async {
         guard let tenantId = tenantIdValue else { return }
         if reset {
             bucketsLoading = true
@@ -173,7 +173,8 @@ final class StorageViewModel: ObservableObject {
             let page = try await service.listBuckets(
                 tenantId: tenantId,
                 limit: 20,
-                pageToken: reset ? nil : bucketNextToken
+                pageToken: reset ? nil : bucketNextToken,
+                refresh: refresh
             )
             errorText = nil
             if reset {
@@ -202,13 +203,13 @@ final class StorageViewModel: ObservableObject {
         }
     }
 
-    func refreshBuckets() {
+    func refreshBuckets(refresh: Bool = false) {
         guard tenantIdValue != nil else {
             ToastCenter.shared.error("请先选择租户")
             return
         }
         errorText = nil
-        Task { await loadBuckets(reset: true) }
+        Task { await loadBuckets(reset: true, refresh: refresh) }
     }
 
     func loadMoreBuckets() {

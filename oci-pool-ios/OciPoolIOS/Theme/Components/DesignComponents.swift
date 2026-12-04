@@ -378,3 +378,266 @@ struct OciToastOverlay: View {
         }
     }
 }
+
+// MARK: - 统一骨架屏、延迟微加载与标准空状态组件（适配 Claude / Classic 深浅四套主题）
+
+/// 柔和呼吸脉动修饰器：延迟 120ms 启动呼吸动画（命中后端缓存秒回时零闪烁），并遵循系统减弱动态效果偏好
+private struct OciSkeletonPulseModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dimmed: Bool = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion ? 0.72 : (dimmed ? 0.45 : 0.92))
+            .task {
+                guard !reduceMotion else { return }
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                    dimmed = true
+                }
+            }
+    }
+}
+
+extension View {
+    /// 启用统一柔和呼吸骨架动效
+    func ociSkeletonPulse() -> some View {
+        modifier(OciSkeletonPulseModifier())
+    }
+}
+
+/// 基础圆角骨架条
+struct OciSkeletonBlock: View {
+    var width: CGFloat? = nil
+    var height: CGFloat = 13
+    var cornerRadius: CGFloat = 6
+    let palette: AppPalette
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(palette.isDark ? palette.tileHover : palette.tile)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .ociSkeletonPulse()
+    }
+}
+
+/// KPI 网格等高骨架占位（用于概览四宫格、代理池三格统计卡等）
+struct OciSkeletonKpiGrid: View {
+    var columns: Int = 2
+    var count: Int = 4
+    let palette: AppPalette
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 10), count: max(1, columns))
+    }
+
+    var body: some View {
+        LazyVGrid(columns: gridColumns, spacing: 10) {
+            ForEach(0..<max(1, count), id: \.self) { _ in
+                OciCard(palette: palette, padding: 13) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack {
+                            OciSkeletonBlock(width: 58, height: 11, cornerRadius: 5, palette: palette)
+                            Spacer()
+                            OciSkeletonBlock(width: 22, height: 22, cornerRadius: 7, palette: palette)
+                        }
+                        OciSkeletonBlock(width: 82, height: 24, cornerRadius: 7, palette: palette)
+                        OciSkeletonBlock(width: 96, height: 10, cornerRadius: 5, palette: palette)
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 列表卡片等高骨架占位（贴合实例卡、租户卡、抢机任务卡、通知/探针卡高度）
+struct OciSkeletonCardList: View {
+    var count: Int = 3
+    var lineCount: Int = 3
+    var showActionRow: Bool = false
+    let palette: AppPalette
+
+    var body: some View {
+        VStack(spacing: 11) {
+            ForEach(0..<max(1, count), id: \.self) { idx in
+                OciCard(palette: palette, padding: 14) {
+                    VStack(alignment: .leading, spacing: 11) {
+                        HStack(spacing: 10) {
+                            OciSkeletonBlock(width: 34, height: 34, cornerRadius: 10, palette: palette)
+                            VStack(alignment: .leading, spacing: 6) {
+                                OciSkeletonBlock(width: idx.isMultiple(of: 2) ? 148 : 124, height: 14, palette: palette)
+                                OciSkeletonBlock(width: idx.isMultiple(of: 2) ? 104 : 132, height: 10.5, palette: palette)
+                            }
+                            Spacer()
+                            OciSkeletonBlock(width: 54, height: 22, cornerRadius: 11, palette: palette)
+                        }
+
+                        if lineCount > 0 {
+                            OciRecessedBox(palette: palette, padding: 10) {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    ForEach(0..<lineCount, id: \.self) { lineIdx in
+                                        OciSkeletonBlock(
+                                            width: lineIdx == lineCount - 1 ? 140 : nil,
+                                            height: 11,
+                                            cornerRadius: 5,
+                                            palette: palette
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if showActionRow {
+                            HStack(spacing: 8) {
+                                OciSkeletonBlock(height: 32, cornerRadius: 9, palette: palette)
+                                OciSkeletonBlock(height: 32, cornerRadius: 9, palette: palette)
+                                OciSkeletonBlock(width: 72, height: 32, cornerRadius: 9, palette: palette)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 列表行/进度条等高骨架卡（用于配额、账单、审计、日志、区域热度、DNS 记录等，消除卡片高度抖动）
+struct OciSkeletonQuotaRows: View {
+    var count: Int = 4
+    var headerHint: String? = nil
+    let palette: AppPalette
+
+    var body: some View {
+        OciCard(palette: palette, padding: 14) {
+            VStack(alignment: .leading, spacing: 13) {
+                if let hint = headerHint, !hint.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(palette.accent)
+                        Text(L(hint))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    Divider().overlay(palette.border)
+                }
+
+                ForEach(0..<max(1, count), id: \.self) { idx in
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            OciSkeletonBlock(width: idx.isMultiple(of: 2) ? 136 : 112, height: 12.5, palette: palette)
+                            Spacer()
+                            OciSkeletonBlock(width: 56, height: 12, palette: palette)
+                        }
+                        OciSkeletonBlock(height: 6, cornerRadius: 3, palette: palette)
+                    }
+                    if idx < max(1, count) - 1 {
+                        Divider().overlay(palette.border.opacity(0.65))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 延迟显现内联微加载指示器（用于已有数据时的静默保鲜刷新，快请求 < delayMs 时完全不闪烁）
+struct OciDelayedInlineSpinner: View {
+    let isActive: Bool
+    var text: String? = nil
+    var delayMs: Int = 120
+    let palette: AppPalette
+
+    @State private var visible: Bool = false
+
+    var body: some View {
+        Group {
+            if visible {
+                HStack(spacing: 5) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(palette.accent)
+                    if let text, !text.isEmpty {
+                        Text(L(text))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: visible)
+        .task(id: isActive) {
+            if !isActive {
+                visible = false
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(max(0, delayMs)))
+            guard !Task.isCancelled, isActive else { return }
+            visible = true
+        }
+    }
+}
+
+/// 统一标准空状态卡片（清晰区分于首屏骨架态，支持可选主操作按钮）
+struct OciEmptyStateCard: View {
+    let systemImage: String
+    let title: String
+    let subtitle: String
+    var actionTitle: String? = nil
+    var actionSystemImage: String? = nil
+    let palette: AppPalette
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        OciCard(palette: palette, padding: 22) {
+            VStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(palette.textTertiary)
+                    .frame(width: 46, height: 46)
+                    .background(palette.tile)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                Text(L(title))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .multilineTextAlignment(.center)
+
+                Text(L(subtitle))
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+
+                if let actionTitle, let action {
+                    Button(action: action) {
+                        HStack(spacing: 6) {
+                            if let icon = actionSystemImage {
+                                Image(systemName: icon)
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            Text(L(actionTitle))
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(palette.onAccentSoft)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(palette.accentSoft)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(palette.accentBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+}

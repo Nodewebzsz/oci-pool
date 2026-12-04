@@ -11,15 +11,18 @@ struct NetworkService {
         return (try? JSONDecoder().decode([TenantRegionOption].self, from: raw)) ?? []
     }
 
-    func getOverview(tenantId: Int64) async throws -> NetworkOverview {
-        let url = try client.makeURL(baseURL, path: "/api/oci/network/overview", query: ["tenantId": "\(tenantId)"])
+    func getOverview(tenantId: Int64, refresh: Bool = false) async throws -> NetworkOverview {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/api/oci/network/overview", query: query)
         let raw = try await client.getJSON(url)
         return parseOverview(try unwrapDict(raw, fallback: "查询网络总览失败"))
     }
 
-    func getVcnDetail(tenantId: Int64, vcnId: String, compartmentId: String?) async throws -> NetworkVcnDetail {
+    func getVcnDetail(tenantId: Int64, vcnId: String, compartmentId: String?, refresh: Bool = false) async throws -> NetworkVcnDetail {
         var q: [String: String] = ["tenantId": "\(tenantId)", "vcnId": vcnId]
         if let cid = compartmentId, !cid.isEmpty { q["compartmentId"] = cid }
+        if refresh { q["refresh"] = "true" }
         let url = try client.makeURL(baseURL, path: "/api/oci/network/vcn-detail", query: q)
         let raw = try await client.getJSON(url)
         return parseVcnDetail(try unwrapDict(raw, fallback: "查询 VCN 详情失败"))

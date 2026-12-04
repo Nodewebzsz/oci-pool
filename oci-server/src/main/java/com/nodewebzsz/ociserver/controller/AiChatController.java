@@ -1,5 +1,7 @@
 package com.nodewebzsz.ociserver.controller;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ociai.chat.ChatAiService;
 import com.nodewebzsz.ociai.utils.OciAiChatUtils;
@@ -81,7 +83,9 @@ public class AiChatController  extends BaseController{
      */
     @GetMapping("/models")
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> getAvailableModels(@RequestParam("tenantId") Long tenantId) {
+    public ResponseEntity<Map<String, Object>> getAvailableModels(
+            @RequestParam("tenantId") Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         Map<String, Object> response = new HashMap<>();
 
         try {
@@ -93,8 +97,9 @@ public class AiChatController  extends BaseController{
                 return ResponseEntity.badRequest().body(response);
             }
 
-            // 获取可用的模型列表
-            List<ModelSummary> availableModels = ociAiChatUtils.getAllAvailableModels(tenant);
+            OciPermissions.require(tenant, "BASIC_READ");
+            // 获取可用的模型列表（默认走 L1 12 小时缓存，refresh=true 时强制刷新）
+            List<ModelSummary> availableModels = ociAiChatUtils.getAllAvailableModels(tenant, refresh);
 
             // 转换为简单的Map列表，避免Jackson序列化问题
             List<Map<String, Object>> modelList = new ArrayList<>();
@@ -116,6 +121,8 @@ public class AiChatController  extends BaseController{
 
             return ResponseEntity.ok(response);
 
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("获取可用模型失败 - 租户ID: {}, 错误: {}", tenantId, e.getMessage(), e);
             // 模拟数据：OCI AI 调用失败且开关开启时返回 demo 模型
