@@ -3015,11 +3015,13 @@ function showSecurityModal(shell, tenant, row) {
     ports: r.ports || '',
   });
   const apiType = () => state.tab === 'ingress' ? 'ingress' : 'egress';
-  const loadRules = async () => {
+  const loadRules = async (refresh = false) => {
     state.loading = true; render();
     try {
-      const ingress = await window.ociApi.request('/tenants/security-rules?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + '&type=ingress');
-      const egress = await window.ociApi.request('/tenants/security-rules?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + '&type=egress');
+      const path = '/tenants/security-rules?tenantId=' + encodeURIComponent(getTenantDbId(tenant));
+      const suffix = refresh ? '&refresh=true' : '';
+      const ingress = await window.ociApi.request(path + '&type=ingress' + suffix);
+      const egress = await window.ociApi.request(path + '&type=egress' + suffix);
       state.ingress = (Array.isArray(ingress) ? ingress : []).map(normRule);
       state.egress = (Array.isArray(egress) ? egress : []).map(normRule);
     } catch (e) {
@@ -3702,7 +3704,7 @@ function showSecurityModal(shell, tenant, row) {
       footer: (
         <>
           <Button variant="ghost" size="md" onClick={shell.closeModal}>{tr('tenant.b15d91')}</Button>
-          <Button variant="primary" size="md" icon="refresh-cw" onClick={() => loadRules()}>{tr('tenant.9fa8cc')}</Button>
+          <Button variant="primary" size="md" icon="refresh-cw" onClick={() => loadRules(true)}>{tr('tenant.9fa8cc')}</Button>
         </>
       ),
     });
@@ -4466,11 +4468,11 @@ function showStorageModal(shell, tenant, row) {
     } catch (e) { return str; }
   };
 
-  const loadBuckets = async () => {
+  const loadBuckets = async (refresh = false) => {
     state.loadingBuckets = true; state.errorBuckets = '';
     renderList();
     try {
-      const r = await window.ociApi.request('/oci/storage/buckets?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + '&limit=100');
+      const r = await window.ociServices.storage.buckets({ tenantId: getTenantDbId(tenant), limit: 100, refresh: refresh ? true : undefined });
       if (!(r && r.success)) { state.errorBuckets = (r && r.message) || tr('tenant.5e7c71'); }
       const items = (r && r.data && Array.isArray(r.data.items)) ? r.data.items : [];
       state.buckets = items.map(normBucket);
@@ -4723,7 +4725,8 @@ function showStorageModal(shell, tenant, row) {
               ><Icon name="plus" size={12} /></button>
               <button
                 type="button"
-                onClick={() => { shell.showToast(tr('tenant.74b293'), { kind: 'info' }); renderList(); }}
+                onClick={() => loadBuckets(true)}
+                disabled={state.loadingBuckets}
                 title={tr('tenant.694fc5')}
                 style={{
                   width: 22, height: 22, borderRadius: 4,
@@ -5163,10 +5166,11 @@ function useUserManageModal() {
       };
     };
 
-    const loadUsers = async () => {
+    const loadUsers = async (refresh = false) => {
       state.loading = true; render();
       try {
-        const list = await window.ociApi.request('/tenants/oracle-users?tenantId=' + encodeURIComponent(getTenantDbId(tenant)));
+        const suffix = refresh ? '&refresh=true' : '';
+        const list = await window.ociApi.request('/tenants/oracle-users?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + suffix);
         state.users = (Array.isArray(list) ? list.map(normUser) : []);
       } catch (e) {
         state.users = [];
@@ -5174,7 +5178,7 @@ function useUserManageModal() {
       state.loading = false; render();
     };
 
-    const loadUserCredentials = async (user) => {
+    const loadUserCredentials = async (user, refresh = false) => {
       if (!user) return;
       state.credLoading = true;
       state.credError = '';
@@ -5182,7 +5186,8 @@ function useUserManageModal() {
       try {
         const url = '/tenants/oracle-users/credentials?tenantId='
           + encodeURIComponent(getTenantDbId(tenant))
-          + '&userId=' + encodeURIComponent(user.id);
+          + '&userId=' + encodeURIComponent(user.id)
+          + (refresh ? '&refresh=true' : '');
         const r = await window.ociApi.request(url);
         if (r && r.success === false) {
           throw new Error(r.message || tr('cred.loadFail'));
@@ -5199,7 +5204,7 @@ function useUserManageModal() {
       render();
     };
 
-    const loadUserApiKeys = async (user) => {
+    const loadUserApiKeys = async (user, refresh = false) => {
       if (!user) return;
       const isNewUser = !state.apiKeysUser || state.apiKeysUser.id !== user.id;
       state.apiKeysUser = user;
@@ -5216,7 +5221,8 @@ function useUserManageModal() {
       try {
         const url = '/tenants/oracle-users/api-keys?tenantId='
           + encodeURIComponent(getTenantDbId(tenant))
-          + '&userId=' + encodeURIComponent(user.id);
+          + '&userId=' + encodeURIComponent(user.id)
+          + (refresh ? '&refresh=true' : '');
         const r = await window.ociApi.request(url);
         if (r && r.success === false) {
           throw new Error(r.message || tr('tenantApiKey.loadError'));
@@ -5228,15 +5234,16 @@ function useUserManageModal() {
       }
       state.apiKeysLoading = false;
       render();
-      loadUserCredentials(user);
+      loadUserCredentials(user, refresh);
     };
 
-    const loadPoliciesAudit = async () => {
+    const loadPoliciesAudit = async (refresh = false) => {
       state.policiesLoading = true;
       state.policiesError = '';
       render();
       try {
-        const r = await window.ociApi.request('/tenants/oracle-policies?tenantId=' + encodeURIComponent(getTenantDbId(tenant)));
+        const suffix = refresh ? '&refresh=true' : '';
+        const r = await window.ociApi.request('/tenants/oracle-policies?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + suffix);
         if (r && r.success === false) {
           throw new Error(r.message || tr('cred.auditLoadFail'));
         }
@@ -5552,9 +5559,10 @@ function useUserManageModal() {
       }
     };
 
-    const loadMfaStatus = async () => {
+    const loadMfaStatus = async (refresh = false) => {
       try {
-        const r = await window.ociApi.request('/tenants/mfa/status?tenantId=' + encodeURIComponent(getTenantDbId(tenant)));
+        const suffix = refresh ? '&refresh=true' : '';
+        const r = await window.ociApi.request('/tenants/mfa/status?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + suffix);
         if (r && r.success && r.data) {
           state.mfaStatus = r.data;
           state.mfaEnabled = !!r.data.emailEnabled;
@@ -5563,12 +5571,14 @@ function useUserManageModal() {
         state.mfaStatus = null;
         state.mfaEnabled = false;
       }
+      render();
     };
 
-    const loadPasswordPolicy = async () => {
+    const loadPasswordPolicy = async (refresh = false) => {
       try {
         const r = await window.ociApi.request('/tenants/oracle-users/getPasspolicy', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenantId: getTenantDbId(tenant) }),
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tenantId: getTenantDbId(tenant), refresh: refresh ? true : undefined }),
         });
         const list = (r && r.success && Array.isArray(r.data)) ? r.data : [];
         state.ppList = list;
@@ -5590,14 +5600,14 @@ function useUserManageModal() {
     };
 
     // ── 密码策略浮层弹窗（层级高于用户管理） ─────────
-    const openPasswordPolicy = async () => {
+    const openPasswordPolicy = async (refresh = false) => {
       // 先把弹窗与骨架展示出来，避免策略列表异步加载后才“闪现”
       state.ppLoading = true;
       state.ppList = [];
       state.ppDraft = { active: false, expireDays: 120 };
       state.showPasswordPolicyModal = true;
       render();
-      await loadPasswordPolicy();
+      await loadPasswordPolicy(refresh);
       const draft = { ...state.passwordPolicy };
       if (!draft.expireDays || draft.expireDays === 0) {
         draft.expireDays = 120;
@@ -5716,9 +5726,9 @@ function useUserManageModal() {
                     onClick={() => { state.formMode = 'add'; state.editingId = null; render(); }}
                   >{tr('tenant.49a51f')}</Button>
                   <Button size="sm" variant="cyan" icon="refresh-cw"
-                    onClick={() => { loadUsers(); }}
+                    onClick={() => loadUsers(true)}
                   >{tr('tenant.93bc1f')}</Button>
-                  <Button size="sm" variant="orange" icon="key" onClick={openPasswordPolicy}>{tr('tenant.e081de')}</Button>
+                  <Button size="sm" variant="orange" icon="key" onClick={() => openPasswordPolicy()}>{tr('tenant.e081de')}</Button>
                 </div>
 
                 {/* 添加用户表单 · 3 个字段(对齐原项目 createUser) */}
@@ -5928,7 +5938,7 @@ function useUserManageModal() {
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                           <Button size="sm" variant="ghost" icon="refresh-cw"
                             disabled={state.apiKeysLoading || state.credLoading}
-                            onClick={() => loadUserApiKeys(state.apiKeysUser)}
+                            onClick={() => loadUserApiKeys(state.apiKeysUser, true)}
                           >{tr('tenantApiKey.refresh')}</Button>
                           <Button size="sm" variant="ghost" icon="x"
                             onClick={() => { state.apiKeysUser = null; state.apiKeys = []; state.credSummary = null; state.capDraft = null; state.apiKeysError = ''; render(); }}
@@ -6529,7 +6539,7 @@ function useUserManageModal() {
                     })}
                   >{tr('tenant.7c2e77')}</Button>
                   <Button size="sm" variant="cyan" icon="refresh-cw"
-                    onClick={() => { loadMfaStatus(); }}
+                    onClick={() => loadMfaStatus(true)}
                   >{tr('tenant.4f8d48')}</Button>
                 </div>
 
@@ -6599,7 +6609,7 @@ function useUserManageModal() {
                     <SearchInput value={state.policySearch} onChange={v => { state.policySearch = v; render(); }}
                       placeholder={tr('cred.auditSearchPh')} width={260} />
                     <div style={{ flex: 1 }} />
-                    <Button size="sm" variant="cyan" icon="refresh-cw" disabled={state.policiesLoading} onClick={loadPoliciesAudit}>
+                    <Button size="sm" variant="cyan" icon="refresh-cw" disabled={state.policiesLoading} onClick={() => loadPoliciesAudit(true)}>
                       {tr('cred.auditRefresh')}
                     </Button>
                   </div>
@@ -6709,7 +6719,12 @@ function useUserManageModal() {
                         </div>
                       </div>
                     </div>
-                    <IconButton icon="x" onClick={() => { state.showPasswordPolicyModal = false; render(); }} size={28} style={{ border: '1px solid var(--border)' }} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Button size="sm" variant="outline" icon="refresh-cw" loading={state.ppLoading}
+                        disabled={state.savingPP} onClick={() => openPasswordPolicy(true)}
+                      >{tr('common.refresh')}</Button>
+                      <IconButton icon="x" onClick={() => { state.showPasswordPolicyModal = false; render(); }} size={28} style={{ border: '1px solid var(--border)' }} />
+                    </div>
                   </div>
 
                   {/* Body (对齐图2) */}
@@ -6864,6 +6879,7 @@ function useUserManageModal() {
                           if (res.ok && j && j.success === true) {
                             state.passwordPolicy = clean;
                             state.showPasswordPolicyModal = false;
+                            await loadPasswordPolicy();
                             shell.showToast(clean.active ? `✓ 密码过期策略已启用: ${clean.expireDays} 天` : '✓ 密码策略已更新: 从不强制过期', { kind: 'success' });
                           } else {
                             shell.showToast(tr('tenant.40f902') + ((j && j.message) || `HTTP ${res.status}`), { kind: 'error' });
@@ -6910,13 +6926,14 @@ function useRegionSubscribeModal() {
 
     const mainRegion = getTenantRegion(tenant);
 
-    const loadRegions = async () => {
+    const loadRegions = async (forceRefresh = false) => {
       state.loading = true;
       render();
       try {
+        const suffix = forceRefresh ? '&refresh=true' : '';
         const [subList, unsubList] = await Promise.all([
-          window.ociApi.request('/tenants/subscribed-regions-data?tenantId=' + encodeURIComponent(getTenantDbId(tenant))).catch(() => []),
-          window.ociApi.request('/tenants/unsubscribed-regions?tenantId=' + encodeURIComponent(getTenantDbId(tenant))).catch(() => []),
+          window.ociApi.request('/tenants/subscribed-regions-data?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + suffix).catch(() => []),
+          window.ociApi.request('/tenants/unsubscribed-regions?tenantId=' + encodeURIComponent(getTenantDbId(tenant)) + suffix).catch(() => []),
         ]);
 
         let subs = Array.isArray(subList) ? subList : [];
@@ -7285,7 +7302,7 @@ function useRegionSubscribeModal() {
             <Button
               variant="secondary"
               size="md"
-              onClick={loadRegions}
+              onClick={() => loadRegions(true)}
               disabled={state.loading || state.subscribingBatch}
             >
               <Icon name="refresh-cw" size={13} style={{ marginRight: 6 }} />

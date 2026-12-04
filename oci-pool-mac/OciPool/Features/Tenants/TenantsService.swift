@@ -129,8 +129,10 @@ struct TenantsService {
 
     // MARK: - Users
 
-    func listUsers(tenantId: Int64) async throws -> [TenantOracleUser] {
-        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users", query: ["tenantId": "\(tenantId)"])
+    func listUsers(tenantId: Int64, refresh: Bool = false) async throws -> [TenantOracleUser] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONDecoder().decode([TenantOracleUser].self, from: raw)) ?? []
     }
@@ -174,11 +176,10 @@ struct TenantsService {
         try throwIfApiFailed(raw)
     }
 
-    func listUserApiKeys(tenantId: Int64, userId: String) async throws -> [TenantOciUserApiKey] {
-        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/api-keys", query: [
-            "tenantId": "\(tenantId)",
-            "userId": userId
-        ])
+    func listUserApiKeys(tenantId: Int64, userId: String, refresh: Bool = false) async throws -> [TenantOciUserApiKey] {
+        var query = ["tenantId": "\(tenantId)", "userId": userId]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/api-keys", query: query)
         let raw = try await client.getJSON(url)
         try throwIfApiFailed(raw)
         if let env = try? JSONDecoder().decode(TenantApiEnvelope.self, from: raw),
@@ -210,11 +211,10 @@ struct TenantsService {
         return parseEnvelopeDict(raw)
     }
 
-    func getUserCredentials(tenantId: Int64, userId: String) async throws -> TenantUserCredentialsSummary {
-        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/credentials", query: [
-            "tenantId": "\(tenantId)",
-            "userId": userId
-        ])
+    func getUserCredentials(tenantId: Int64, userId: String, refresh: Bool = false) async throws -> TenantUserCredentialsSummary {
+        var query = ["tenantId": "\(tenantId)", "userId": userId]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/credentials", query: query)
         let raw = try await client.getJSON(url)
         try throwIfApiFailed(raw)
         let d = parseEnvelopeDict(raw)
@@ -317,8 +317,10 @@ struct TenantsService {
         try throwIfApiFailed(raw)
     }
 
-    func listPoliciesAudit(tenantId: Int64) async throws -> TenantPoliciesAuditResult {
-        let url = try client.makeURL(baseURL, path: "/tenants/oracle-policies", query: ["tenantId": "\(tenantId)"])
+    func listPoliciesAudit(tenantId: Int64, refresh: Bool = false) async throws -> TenantPoliciesAuditResult {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/oracle-policies", query: query)
         let raw = try await client.getJSON(url)
         try throwIfApiFailed(raw)
         let d = parseEnvelopeDict(raw)
@@ -370,9 +372,12 @@ struct TenantsService {
         return s.isEmpty ? "—" : s
     }
 
-    func getPasswordPolicy(tenantId: Int64) async throws -> [TenantPasswordPolicy] {
+    func getPasswordPolicy(tenantId: Int64, refresh: Bool = false) async throws -> [TenantPasswordPolicy] {
         let url = try client.makeURL(baseURL, path: "/tenants/oracle-users/getPasspolicy")
-        let raw = try await client.postJSON(url, body: ["tenantId": tenantId])
+        var body: [String: Any] = ["tenantId": tenantId]
+        if refresh { body["refresh"] = true }
+        let raw = try await client.postJSON(url, body: body)
+        try throwIfApiFailed(raw)
         if let env = try? JSONDecoder().decode(TenantApiEnvelope.self, from: raw),
            let data = env.data {
             let listData = try JSONSerialization.data(withJSONObject: jsonObject(data))
@@ -396,8 +401,10 @@ struct TenantsService {
 
     // MARK: - MFA / Notification
 
-    func mfaStatus(tenantId: Int64) async throws -> [String: Any] {
-        let url = try client.makeURL(baseURL, path: "/tenants/mfa/status", query: ["tenantId": "\(tenantId)"])
+    func mfaStatus(tenantId: Int64, refresh: Bool = false) async throws -> [String: Any] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/mfa/status", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) ?? [:]
     }
@@ -635,11 +642,10 @@ struct TenantsService {
 
     // MARK: - Security rules / MySQL（租户详情页）
 
-    func securityRules(tenantId: Int64, type: String) async throws -> [TenantSecurityRule] {
-        let url = try client.makeURL(baseURL, path: "/tenants/security-rules", query: [
-            "tenantId": "\(tenantId)",
-            "type": type
-        ])
+    func securityRules(tenantId: Int64, type: String, refresh: Bool = false) async throws -> [TenantSecurityRule] {
+        var query = ["tenantId": "\(tenantId)", "type": type]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/security-rules", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONDecoder().decode([TenantSecurityRule].self, from: raw)) ?? []
     }
@@ -750,22 +756,24 @@ struct TenantsService {
         }
     }
 
-    func quota(tenantId: Int64, service: String, page: Int, pageSize: Int) async throws -> [String: Any] {
-        let url = try client.makeURL(baseURL, path: "/tenants/quota", query: [
+    func quota(tenantId: Int64, service: String, page: Int, pageSize: Int, refresh: Bool = false) async throws -> [String: Any] {
+        var query: [String: String] = [
             "tenantId": "\(tenantId)",
             "serviceName": service,
             "page": "\(page)",
             "pageSize": "\(pageSize)"
-        ])
+        ]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/quota", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) ?? [:]
     }
 
     /// 独立汇总 Always Free 核心占用（ARM A1 + 块存储），不随明细分页改变
-    func alwaysFreeQuotaSummary(tenantId: Int64) async throws -> TenantAlwaysFreeSummary {
-        let url = try client.makeURL(baseURL, path: "/tenants/quota/always-free-summary", query: [
-            "tenantId": "\(tenantId)"
-        ])
+    func alwaysFreeQuotaSummary(tenantId: Int64, refresh: Bool = false) async throws -> TenantAlwaysFreeSummary {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/quota/always-free-summary", query: query)
         let raw = try await client.getJSON(url)
         guard let dict = (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) else {
             throw APIError.serverMessage("配额汇总响应无效")
@@ -813,20 +821,26 @@ struct TenantsService {
 
     // MARK: - Region detail / subscribe / boot / cost / traffic / AI
 
-    func regionSummary(tenantId: Int64) async throws -> [String: Any] {
-        let url = try client.makeURL(baseURL, path: "/tenants/region-summary", query: ["tenantId": "\(tenantId)"])
+    func regionSummary(tenantId: Int64, refresh: Bool = false) async throws -> [String: Any] {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/region-summary", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) ?? [:]
     }
 
-    func subscribedRegions(tenantId: Int64) async throws -> [TenantSubscribedRegion] {
-        let url = try client.makeURL(baseURL, path: "/tenants/subscribed-regions-data", query: ["tenantId": "\(tenantId)"])
+    func subscribedRegions(tenantId: Int64, refresh: Bool = false) async throws -> [TenantSubscribedRegion] {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/subscribed-regions-data", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONDecoder().decode([TenantSubscribedRegion].self, from: raw)) ?? []
     }
 
-    func unsubscribedRegions(tenantId: Int64) async throws -> [TenantUnsubscribedRegion] {
-        let url = try client.makeURL(baseURL, path: "/tenants/unsubscribed-regions", query: ["tenantId": "\(tenantId)"])
+    func unsubscribedRegions(tenantId: Int64, refresh: Bool = false) async throws -> [TenantUnsubscribedRegion] {
+        var query: [String: String] = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/tenants/unsubscribed-regions", query: query)
         let raw = try await client.getJSON(url)
         return (try? JSONDecoder().decode([TenantUnsubscribedRegion].self, from: raw)) ?? []
     }
@@ -843,9 +857,11 @@ struct TenantsService {
         return "订阅完成"
     }
 
-    func querySystemImages(tenantId: Int64, shapeType: String) async throws -> [TenantImageInfo] {
+    func querySystemImages(tenantId: Int64, shapeType: String, refresh: Bool = false) async throws -> [TenantImageInfo] {
         let url = try client.makeURL(baseURL, path: "/tenants/querySystemImages")
-        let raw = try await client.postJSON(url, body: ["tenantId": "\(tenantId)", "shapeType": shapeType], longTimeout: true)
+        var body: [String: Any] = ["tenantId": "\(tenantId)", "shapeType": shapeType]
+        if refresh { body["refresh"] = true }
+        let raw = try await client.postJSON(url, body: body, longTimeout: true)
         if let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
            let ok = obj["success"] as? Bool, !ok {
             throw APIError.serverMessage((obj["message"] as? String) ?? "获取镜像失败")
@@ -867,13 +883,15 @@ struct TenantsService {
     }
 
     /// Web: `POST /cost/query` → `ApiResponse.data` = `[CloudCostItem]`
-    func queryCost(tenantId: Int64, start: String, end: String) async throws -> [TenantCostItem] {
+    func queryCost(tenantId: Int64, start: String, end: String, refresh: Bool = false) async throws -> [TenantCostItem] {
         let url = try client.makeURL(baseURL, path: "/cost/query")
-        let raw = try await client.postJSON(url, body: [
+        var body: [String: Any] = [
             "tenantId": "\(tenantId)",
             "startDate": start,
             "endDate": end
-        ])
+        ]
+        if refresh { body["refresh"] = true }
+        let raw = try await client.postJSON(url, body: body)
         if let env = try? JSONDecoder().decode(TenantApiEnvelope.self, from: raw) {
             if !env.ok, env.success == false {
                 throw APIError.serverMessage(env.text.isEmpty ? "费用查询失败" : env.text)

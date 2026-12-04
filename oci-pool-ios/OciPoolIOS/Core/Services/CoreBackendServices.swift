@@ -405,11 +405,13 @@ struct BootBackendService {
         return try JSONParse.ensureSuccess(raw, fallback: "已批量停止抢机任务")
     }
 
-    func querySystemImages(tenantId: Int64, shapeType: String) async throws -> [SystemImageOption] {
+    func querySystemImages(tenantId: Int64, shapeType: String, refresh: Bool = false) async throws -> [SystemImageOption] {
+        var body: [String: Any] = ["tenantId": "\(tenantId)", "shapeType": shapeType]
+        if refresh { body["refresh"] = true }
         let raw = try await client.postJSON(
             baseURL,
             path: "/tenants/querySystemImages",
-            body: ["tenantId": "\(tenantId)", "shapeType": shapeType],
+            body: body,
             longTimeout: true
         )
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "查询系统镜像失败")
@@ -578,13 +580,15 @@ struct TenantsBackendService {
         return try JSONParse.ensureSuccess(raw, fallback: "租户 API 密钥已导入并校验通过")
     }
 
-    func fetchQuota(tenantId: Int64, service: String = "compute") async throws -> [TenantQuotaRecord] {
-        let raw = try await client.getJSON(baseURL, path: "/tenants/quota", query: [
+    func fetchQuota(tenantId: Int64, service: String = "compute", refresh: Bool = false) async throws -> [TenantQuotaRecord] {
+        var query: [String: String] = [
             "tenantId": "\(tenantId)",
-            "service": service,
-            "page": "1",
+            "serviceName": service,
+            "page": "0",
             "pageSize": "50"
-        ], longTimeout: true)
+        ]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/tenants/quota", query: query, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "查询配额失败")
         let items: [[String: Any]]
         if let obj = JSONParse.object(inner) {
@@ -596,7 +600,7 @@ struct TenantsBackendService {
             items = JSONParse.array(inner) ?? []
         }
         return items.enumerated().map { idx, m in
-            let limit = JSONParse.double(m["limitValue"] ?? m["value"] ?? m["limit"])
+            let limit = JSONParse.double(m["total"] ?? m["limitValue"] ?? m["value"] ?? m["limit"])
             let used = JSONParse.double(m["used"])
             let avail = JSONParse.double(m["available"])
             return TenantQuotaRecord(
@@ -610,12 +614,14 @@ struct TenantsBackendService {
         }
     }
 
-    func fetchCost(tenantId: Int64, startDate: String, endDate: String) async throws -> [TenantCostRecord] {
-        let raw = try await client.postJSON(baseURL, path: "/cost/query", body: [
+    func fetchCost(tenantId: Int64, startDate: String, endDate: String, refresh: Bool = false) async throws -> [TenantCostRecord] {
+        var body: [String: Any] = [
             "tenantId": "\(tenantId)",
             "startDate": startDate,
             "endDate": endDate
-        ], longTimeout: true)
+        ]
+        if refresh { body["refresh"] = true }
+        let raw = try await client.postJSON(baseURL, path: "/cost/query", body: body, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "费用查询失败")
         let arr = JSONParse.array(inner) ?? []
         return arr.enumerated().map { idx, m in

@@ -1,6 +1,13 @@
 package com.nodewebzsz.ociserver.utils.oracle;
 
+import org.springframework.beans.BeanUtils;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.CloudTypeEnum;
 import com.nodewebzsz.ociserver.pojo.enums.ArchitectureEnum;
 import com.nodewebzsz.ociserver.pojo.response.ImageInfoRes;
@@ -61,8 +68,50 @@ public class OciImageUtils {
      * @throws IllegalStateException 查询失败时抛出，消息可直接展示给用户
      */
     public static List<ImageInfoRes> listSupportedLinuxImages(Tenant tenant, String shape, String arch) {
+        return listSupportedLinuxImages(tenant, shape, arch, false);
+    }
+
+    /**
+     * 获取指定 Shape 可用的官方 Linux 平台镜像（接入 L1 12 小时跨租户共享缓存）
+     *
+     * @param tenant  当前租户（调用前需已完成租户存在性与权限校验）
+     * @param shape   OCI 机型 Shape
+     * @param arch    架构标识
+     * @param refresh 是否强制绕过缓存刷新
+     * @return 官方平台镜像列表拷贝
+     */
+    public static List<ImageInfoRes> listSupportedLinuxImages(Tenant tenant, String shape, String arch, boolean refresh) {
+        OciPermissions.require(tenant, "BASIC_READ");
+        String region = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        String realm = OciCacheKey.realmOf(tenant.getTenancy());
+        String shapeKey = shape + ":" + arch;
+        OciCacheKey cacheKey = region.isEmpty()
+                ? OciCredentialScope.key(OciCacheKey.ofTenancy(OciCacheDomain.SYSTEM_IMAGES,
+                        OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId()), shapeKey), tenant)
+                : OciCacheKey.ofGlobal(OciCacheDomain.SYSTEM_IMAGES, realm + ":" + region + ":" + shapeKey);
+        try {
+            OciCacheResult<List<ImageInfoRes>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.SYSTEM_IMAGES,
+                    cacheKey,
+                    refresh,
+                    () -> fetchSupportedPlatformImagesFromOci(tenant, shape, arch),
+                    list -> list != null && !list.isEmpty()
+            );
+            return res.getValue().stream().map(image -> {
+                ImageInfoRes copy = new ImageInfoRes();
+                BeanUtils.copyProperties(image, copy);
+                return copy;
+            }).collect(java.util.stream.Collectors.toList());
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(describeFailure(e), e);
+        }
+    }
+
+    static List<ImageInfoRes> fetchSupportedPlatformImagesFromOci(Tenant tenant, String shape, String arch) {
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        Map<String, Image> latest = new HashMap<>();
+        Map<String, Image> latest = new HashMap<String, Image>();
 
         try (ComputeClient computeClient = ComputeClient.builder()
                 .configuration(IMAGE_CLIENT_CONFIG)
@@ -80,6 +129,10 @@ public class OciImageUtils {
             int total = 0;
             for (Image img : computeClient.getPaginators().listImagesRecordIterator(request)) {
                 total++;
+                // NOTE: 严格只保留 Oracle 官方平台镜像（compartmentId 为空），杜绝跨租户泄漏私有自定义镜像 OCID
+                if (img.getCompartmentId() != null && !img.getCompartmentId().trim().isEmpty()) {
+                    continue;
+                }
                 if (img.getOperatingSystem() == null || img.getOperatingSystemVersion() == null) continue;
                 String os = img.getOperatingSystem().trim();
                 String version = img.getOperatingSystemVersion().trim();
@@ -92,13 +145,13 @@ public class OciImageUtils {
                     latest.put(key, img);
                 }
             }
-            log.info("镜像查询完成 shape={} 共 {} 个镜像，保留 {} 个系统版本", shape, total, latest.size());
+            log.info("镜像查询完成 shape={} 共 {} 个镜像，保留 {} 个官方系统版本", shape, total, latest.size());
         } catch (Exception e) {
             log.error("获取镜像系统列表失败 shape={}: {}", shape, e.getMessage(), e);
             throw new IllegalStateException(describeFailure(e), e);
         }
 
-        List<ImageInfoRes> result = new ArrayList<>();
+        List<ImageInfoRes> result = new ArrayList<ImageInfoRes>();
         for (Image img : latest.values()) {
             ImageInfoRes info = new ImageInfoRes();
             info.setImageId(img.getId());
@@ -180,6 +233,13 @@ public class OciImageUtils {
      * @return 对应的镜像列表（已自动匹配架构）
      */
     public static List<ImageInfoRes> listImagesByShape(Tenant tenant, String shapeType) {
+        return listImagesByShape(tenant, shapeType, false);
+    }
+
+    /**
+     * 根据 Shape 自动筛选对应的镜像（ARM / AMD），支持强制刷新
+     */
+    public static List<ImageInfoRes> listImagesByShape(Tenant tenant, String shapeType, boolean refresh) {
         // 根据 shape 获取枚举
         ArchitectureEnum archEnum = ArchitectureEnum.getType(shapeType);
         if (archEnum == null) {
@@ -187,7 +247,7 @@ public class OciImageUtils {
             return Collections.emptyList();
         }
 
-        return listSupportedLinuxImages(tenant, archEnum.getShapeDetail(), archEnum.getBackUpName());
+        return listSupportedLinuxImages(tenant, archEnum.getShapeDetail(), archEnum.getBackUpName(), refresh);
     }
 
 }

@@ -16,6 +16,10 @@ public interface SecurityRuleService {
      */
     public List<SecurityRuleDTO> getSecurityRules(String tenantId, String type);
 
+    default List<SecurityRuleDTO> getSecurityRules(String tenantId, String type, boolean refresh) {
+        return getSecurityRules(tenantId, type);
+    }
+
 
     /**
      * 添加规则

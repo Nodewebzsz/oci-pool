@@ -68,7 +68,7 @@ struct TenantSecurityRulesSectionView: View {
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
                         Button {
-                            Task { await loadRules() }
+                            Task { await loadRules(forceRefresh: true) }
                         } label: {
                             HStack(spacing: 3) {
                                 if isLoading {
@@ -155,16 +155,7 @@ struct TenantSecurityRulesSectionView: View {
             )
 
             if isLoading && rules.isEmpty {
-                OciCard(palette: palette) {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text(L("正在从 OCI Security List 拉取安全规则…"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-                }
+                OciSkeletonQuotaRows(count: 4, headerHint: "正在从 OCI Security List 拉取安全规则…", palette: palette)
             } else if let err = loadError, rules.isEmpty {
                 OciCard(palette: palette, borderColor: palette.dangerBorder) {
                     VStack(spacing: 10) {
@@ -181,7 +172,7 @@ struct TenantSecurityRulesSectionView: View {
                             .foregroundStyle(palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button {
-                            Task { await loadRules() }
+                            Task { await loadRules(forceRefresh: true) }
                         } label: {
                             Label(L("重新查询安全规则"), systemImage: "arrow.clockwise")
                                 .font(.system(size: 12.5, weight: .semibold))
@@ -454,7 +445,7 @@ struct TenantSecurityRulesSectionView: View {
         return false
     }
 
-    private func loadRules() async {
+    private func loadRules(forceRefresh: Bool = false) async {
         loadError = nil
         if session.isDemoMode {
             if rules.isEmpty {
@@ -467,8 +458,8 @@ struct TenantSecurityRulesSectionView: View {
         let svc = TenantGovernanceBackendService(baseURL: session.serverURL, client: session.apiClient)
         do {
             // 后端 /tenants/security-rules 必填 type 参数，并行拉取 ingress 与 egress
-            async let ingressTask = svc.fetchSecurityRules(tenantId: tenant.id, type: "ingress")
-            async let egressTask = svc.fetchSecurityRules(tenantId: tenant.id, type: "egress")
+            async let ingressTask = svc.fetchSecurityRules(tenantId: tenant.id, type: "ingress", refresh: forceRefresh)
+            async let egressTask = svc.fetchSecurityRules(tenantId: tenant.id, type: "egress", refresh: forceRefresh)
             let (ingress, egress) = try await (ingressTask, egressTask)
             rules = ingress + egress
             loadError = nil

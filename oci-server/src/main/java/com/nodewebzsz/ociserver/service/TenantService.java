@@ -113,6 +113,8 @@ public interface TenantService {
 
     List<RegionSubscription> regionSub(long tenantId);
 
+    List<RegionSubscription> regionSub(long tenantId, boolean refresh);
+
     /**
     * 修改自定义名称
     */

@@ -1,5 +1,6 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import com.nodewebzsz.ociserver.utils.oracle.OciObjectStorageUtil;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
 import com.nodewebzsz.ociserver.config.ProxyContext;
@@ -135,6 +136,7 @@ public class OciObjectStorageParService {
                     .bucketName(bucket)
                     .updateBucketDetails(details.build())
                     .build());
+            OciObjectStorageUtil.evictBucketLists(tenant);
             return serializeBucket(response.getBucket());
         });
     }

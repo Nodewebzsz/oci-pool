@@ -109,7 +109,7 @@ struct StorageRegistryMailHubView: View {
                                 .foregroundStyle(palette.danger)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button(L("重试")) {
-                                Task { await loadForCurrentTab() }
+                                Task { await loadForCurrentTab(forceRefresh: true) }
                             }
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.accent)
@@ -138,10 +138,9 @@ struct StorageRegistryMailHubView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task { await loadForCurrentTab() }
+                    Task { await loadForCurrentTab(forceRefresh: true) }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13.5, weight: .semibold))
+                    Label(L("刷新"), systemImage: "arrow.clockwise")
                 }
                 .disabled(isLoading)
             }
@@ -188,7 +187,7 @@ struct StorageRegistryMailHubView: View {
             await loadForCurrentTab()
         }
         .refreshable {
-            await loadForCurrentTab()
+            await loadForCurrentTab(forceRefresh: true)
         }
     }
 
@@ -487,7 +486,7 @@ struct StorageRegistryMailHubView: View {
         selectedRepo = nil
     }
 
-    private func loadForCurrentTab() async {
+    private func loadForCurrentTab(forceRefresh: Bool = false) async {
         loadError = nil
         guard !session.isDemoMode else {
             isLoading = false
@@ -513,14 +512,14 @@ struct StorageRegistryMailHubView: View {
             switch targetTab {
             case .block:
                 guard targetTid > 0 else { return }
-                let vols = try await svc.fetchBlockVolumes(tenantId: targetTid)
+                let vols = try await svc.fetchBlockVolumes(tenantId: targetTid, refresh: forceRefresh)
                 guard !Task.isCancelled, reqSerial == loadSerial, (activeTenant?.id ?? 0) == targetTid else { return }
                 session.storageVolumes = vols
                 loadedVolumesTenantId = targetTid
             case .object:
                 guard targetTid > 0 else { return }
                 async let ns = try? svc.fetchNamespace(tenantId: targetTid)
-                let buckets = try await svc.fetchBuckets(tenantId: targetTid)
+                let buckets = try await svc.fetchBuckets(tenantId: targetTid, refresh: forceRefresh)
                 let resolvedNS = (await ns) ?? ""
                 guard !Task.isCancelled, reqSerial == loadSerial, (activeTenant?.id ?? 0) == targetTid else { return }
                 storageNamespace = resolvedNS
@@ -528,7 +527,7 @@ struct StorageRegistryMailHubView: View {
                 loadedBucketsTenantId = targetTid
             case .registry:
                 guard targetTid > 0 else { return }
-                let ov = try await svc.fetchRegistryOverview(tenantId: targetTid)
+                let ov = try await svc.fetchRegistryOverview(tenantId: targetTid, refresh: forceRefresh)
                 guard !Task.isCancelled, reqSerial == loadSerial, (activeTenant?.id ?? 0) == targetTid else { return }
                 registryOverview = ov
                 loadedRegistryTenantId = targetTid
@@ -553,16 +552,7 @@ struct StorageRegistryMailHubView: View {
     }
 
     private func loadingCard(_ text: String) -> some View {
-        OciCard(palette: palette) {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text(L(text))
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 22)
-        }
+        OciSkeletonQuotaRows(count: 3, headerHint: text, palette: palette)
     }
 
     private func emptyCard(_ text: String) -> some View {
@@ -825,21 +815,31 @@ private struct RegistryRepoImagesSheet: View {
                 }
             }
             .task {
-                guard !session.isDemoMode else { isLoading = false; return }
-                let svc = StorageRegistryMailBackendService(baseURL: session.serverURL, client: session.apiClient)
-                do {
-                    images = try await svc.listRegistryImages(
-                        tenantId: tenantId,
-                        repositoryId: repo.id,
-                        repositoryName: repo.displayName,
-                        namespace: repo.namespace
-                    )
-                } catch {
-                    errorMsg = error.localizedDescription
-                }
-                isLoading = false
+                await loadImages()
+            }
+            .refreshable {
+                await loadImages(forceRefresh: true)
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func loadImages(forceRefresh: Bool = false) async {
+        guard !session.isDemoMode else { isLoading = false; return }
+        isLoading = true
+        errorMsg = nil
+        defer { isLoading = false }
+        let svc = StorageRegistryMailBackendService(baseURL: session.serverURL, client: session.apiClient)
+        do {
+            images = try await svc.listRegistryImages(
+                tenantId: tenantId,
+                repositoryId: repo.id,
+                repositoryName: repo.displayName,
+                namespace: repo.namespace,
+                refresh: forceRefresh
+            )
+        } catch {
+            errorMsg = error.localizedDescription
+        }
     }
 }

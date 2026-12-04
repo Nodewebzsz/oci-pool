@@ -1,7 +1,12 @@
 package com.nodewebzsz.ociserver.service.oracle;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.RegionEnum;
 import com.nodewebzsz.ociserver.config.ProxyContext;
 import com.nodewebzsz.ociserver.config.TenantProxyBinder;
@@ -27,6 +32,18 @@ import com.oracle.bmc.core.model.UpdateVolumeDetails;
 import com.oracle.bmc.core.model.Volume;
 import com.oracle.bmc.core.model.VolumeAttachment;
 import com.oracle.bmc.core.model.VolumeBackup;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
+import com.oracle.bmc.model.BmcException;
+import com.oracle.bmc.core.responses.CopyBootVolumeBackupResponse;
+import com.oracle.bmc.core.responses.CopyVolumeBackupResponse;
+import com.oracle.bmc.workrequests.WorkRequestClient;
+import com.oracle.bmc.workrequests.model.WorkRequest;
+import com.oracle.bmc.workrequests.requests.GetWorkRequestRequest;
+import com.oracle.bmc.core.requests.GetVolumeRequest;
+import com.oracle.bmc.core.requests.GetBootVolumeRequest;
+import com.oracle.bmc.core.requests.GetVolumeBackupRequest;
+import com.oracle.bmc.core.requests.GetBootVolumeBackupRequest;
+import com.oracle.bmc.core.requests.GetVolumeAttachmentRequest;
 import com.oracle.bmc.core.requests.AttachVolumeRequest;
 import com.oracle.bmc.core.requests.CopyBootVolumeBackupRequest;
 import com.oracle.bmc.core.requests.CopyVolumeBackupRequest;
@@ -58,6 +75,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.nodewebzsz.ocicommon.utils.OciPages;
+import com.nodewebzsz.ociserver.service.cache.OciResponseCopies;
+import com.nodewebzsz.ociserver.utils.oracle.OciLimitsUtils;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -72,6 +92,7 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.BooleanSupplier;
 
 /**
  * OCI 块存储与快照服务（Always Free 优先）：
@@ -91,6 +112,7 @@ public class OciBlockStorageService {
     private static final long MAX_VOLUME_SIZE_GB = 32768L;
     private static final long MAX_VPUS_PER_GB = 120L;
 
+    private final OciMutationMonitor mutationMonitor;
     private final TenantRepository tenantRepository;
     private final Function<Tenant, SimpleAuthenticationDetailsProvider> providerFactory;
     private final Function<SimpleAuthenticationDetailsProvider, Blockstorage> blockstorageClientFactory;
@@ -99,7 +121,7 @@ public class OciBlockStorageService {
     private final BiFunction<Tenant, String, List<String>> compartmentIdsResolver;
 
     @Autowired
-    public OciBlockStorageService(TenantRepository tenantRepository) {
+    public OciBlockStorageService(TenantRepository tenantRepository, OciMutationMonitor mutationMonitor) {
         this(
                 tenantRepository,
                 OciUtils::getProvider,
@@ -112,7 +134,7 @@ public class OciBlockStorageService {
                 provider -> IdentityClient.builder()
                         .clientConfigurator(ProxyContext.get())
                         .build(provider),
-                OciBlockStorageService::defaultResolveCompartmentIds
+                (tenant, root) -> OciUtils.getAllCompartmentIdsStrict(tenant), mutationMonitor
         );
     }
 
@@ -123,7 +145,8 @@ public class OciBlockStorageService {
             Function<SimpleAuthenticationDetailsProvider, Blockstorage> blockstorageClientFactory,
             Function<SimpleAuthenticationDetailsProvider, Compute> computeClientFactory,
             Function<SimpleAuthenticationDetailsProvider, Identity> identityClientFactory,
-            BiFunction<Tenant, String, List<String>> compartmentIdsResolver) {
+            BiFunction<Tenant, String, List<String>> compartmentIdsResolver, OciMutationMonitor mutationMonitor) {
+        this.mutationMonitor = mutationMonitor;
         this.tenantRepository = tenantRepository;
         this.providerFactory = providerFactory;
         this.blockstorageClientFactory = blockstorageClientFactory;
@@ -133,15 +156,99 @@ public class OciBlockStorageService {
     }
 
     public Map<String, Object> getOverview(Long tenantId) {
+        return getOverview(tenantId, false);
+    }
+
+    /**
+     * 获取块存储与快照总览（权限校验前置，接入 L3 3 分钟缓存，支持 refresh 强刷）
+     */
+    public Map<String, Object> getOverview(Long tenantId, boolean refresh) {
         final Tenant tenant = loadOciTenant(tenantId);
         OciPermissions.require(tenant, "BASIC_READ");
         final boolean canManage = OciPermissions.allows(tenant, "VOLUME_MANAGE");
         final boolean canDeleteBootVolume = OciPermissions.allows(tenant, "BOOT_VOLUME_DELETE");
 
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(
+                OciCacheDomain.BLOCK_STORAGE,
+                tenancy,
+                regionCode,
+                "overview:" + tenant.getId() + ":" + canManage + ":" + canDeleteBootVolume
+        ), tenant);
+        try {
+            OciCacheResult<Map<String, Object>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.BLOCK_STORAGE,
+                    cacheKey,
+                    refresh,
+                    () -> loadOverviewFromOci(tenant, canManage, canDeleteBootVolume),
+                    map -> map != null && map.get("summary") != null && !Boolean.TRUE.equals(map.get("partial"))
+                            && !Boolean.TRUE.equals(map.get("transitioning"))
+            );
+            Map<String, Object> copy = OciResponseCopies.map(res.getValue());
+            copy.put("cached", res.isCached());
+            copy.put("cachedAt", res.getCachedAtMs());
+            return copy;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private void watchBlockWrite(Tenant tenant, String destination, boolean deleting, Function<Blockstorage, Boolean> check) {
+        String region = destination == null
+                ? OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion())
+                : OciCacheKey.normalizeRegion(destination, null);
+        watchWrite(tenant, region, deleting, () -> withBlockstorage(providerFactory.apply(tenant), client -> {
+            if (destination != null) client.setRegion(region);
+            return check.apply(client);
+        }));
+    }
+
+    private void watchWrite(Tenant tenant, String region, boolean deleting, BooleanSupplier check) {
+        mutationMonitor.watch(tenant, region, () -> {
+            try {
+                return check.getAsBoolean();
+            } catch (BmcException e) {
+                if (deleting && e.getStatusCode() == 404) return true;
+                throw e;
+            }
+        }, OciCacheDomain.BLOCK_STORAGE, OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
+    }
+
+    private boolean copyRequestSettled(Tenant tenant, String requestId) {
+        if (StringUtils.isBlank(requestId)) return false;
+        try (WorkRequestClient client = WorkRequestClient.builder().clientConfigurator(ProxyContext.get())
+                .build(providerFactory.apply(tenant))) {
+            WorkRequest.Status status = client.getWorkRequest(GetWorkRequestRequest.builder()
+                    .workRequestId(requestId).build()).getWorkRequest().getStatus();
+            return status == WorkRequest.Status.Succeeded || status == WorkRequest.Status.Failed
+                    || status == WorkRequest.Status.Canceled;
+        }
+    }
+
+    private static boolean settledVolume(String state, Long actualSize, Long size, Long actualVpus, Long vpus,
+                                         String actualName, String name) {
+        return "FAULTY".equals(state) || "TERMINATED".equals(state)
+                || ("AVAILABLE".equals(state) && (size == null || (actualSize != null && actualSize >= size))
+                && (vpus == null || vpus.equals(actualVpus))
+                && (StringUtils.isBlank(name) || name.trim().equals(actualName)));
+    }
+
+    private static boolean settledStorageState(String state) {
+        return "AVAILABLE".equals(state) || "FAULTY".equals(state) || "TERMINATED".equals(state);
+    }
+
+    private Map<String, Object> loadOverviewFromOci(Tenant tenant, boolean canManage, boolean canDeleteBootVolume) {
         return TenantProxyBinder.callWithTenant(tenant, () -> {
+            OciAggregateRead read = new OciAggregateRead();
+            boolean transitioning = false;
             SimpleAuthenticationDetailsProvider provider = providerFactory.apply(tenant);
             String rootCompartmentId = provider.getTenantId();
-            List<String> compartmentIds = compartmentIdsResolver.apply(tenant, rootCompartmentId);
+            List<String> compartmentIds = new ArrayList<>(read.list("listCompartments",
+                    () -> compartmentIdsResolver.apply(tenant, rootCompartmentId)));
+            if (!compartmentIds.contains(rootCompartmentId)) compartmentIds.add(rootCompartmentId);
             String region = resolveRegionCode(tenant, provider);
 
             List<String> availabilityDomains = new ArrayList<>();
@@ -152,12 +259,12 @@ public class OciBlockStorageService {
             Map<String, BootVolumeAttachment> activeBootAttachmentByVolumeId = new HashMap<>();
 
             try (Identity identityClient = identityClientFactory.apply(provider)) {
-                for (AvailabilityDomain ad : safeListAvailabilityDomains(identityClient, rootCompartmentId)) {
+                for (AvailabilityDomain ad : safeListAvailabilityDomains(read, tenant, identityClient, rootCompartmentId, region)) {
                     if (ad != null && StringUtils.isNotBlank(ad.getName())) {
                         availabilityDomains.add(ad.getName());
                     }
                 }
-                for (RegionSubscription sub : safeListRegionSubscriptions(identityClient, rootCompartmentId)) {
+                for (RegionSubscription sub : safeListRegionSubscriptions(read, identityClient, rootCompartmentId)) {
                     if (sub == null || StringUtils.isBlank(sub.getRegionName())) {
                         continue;
                     }
@@ -169,13 +276,13 @@ public class OciBlockStorageService {
                     subscribedRegions.add(regionItem);
                 }
             } catch (Exception e) {
-                log.debug("Identity metadata query warning for tenant {}: {}", tenant.getId(), e.getMessage());
+                read.failed("identity metadata", e);
             }
 
             try (Compute computeClient = computeClientFactory.apply(provider)) {
                 Set<String> seenInstanceIds = new LinkedHashSet<>();
                 for (String compartmentId : compartmentIds) {
-                    for (Instance inst : safeListInstances(computeClient, compartmentId)) {
+                    for (Instance inst : safeListInstances(read, computeClient, compartmentId)) {
                         if (inst == null || !seenInstanceIds.add(inst.getId())) {
                             continue;
                         }
@@ -198,11 +305,12 @@ public class OciBlockStorageService {
                         instanceItems.add(instMap);
                     }
 
-                    for (VolumeAttachment att : safeListVolumeAttachments(computeClient, compartmentId)) {
+                    for (VolumeAttachment att : safeListVolumeAttachments(read, computeClient, compartmentId)) {
                         if (att == null || StringUtils.isBlank(att.getVolumeId())) {
                             continue;
                         }
                         VolumeAttachment.LifecycleState state = att.getLifecycleState();
+                        transitioning |= state != VolumeAttachment.LifecycleState.Attached && state != VolumeAttachment.LifecycleState.Detached;
                         if (state == VolumeAttachment.LifecycleState.Attached
                                 || state == VolumeAttachment.LifecycleState.Attaching
                                 || state == VolumeAttachment.LifecycleState.Detaching) {
@@ -211,11 +319,12 @@ public class OciBlockStorageService {
                     }
 
                     for (String ad : availabilityDomains) {
-                        for (BootVolumeAttachment att : safeListBootVolumeAttachments(computeClient, compartmentId, ad)) {
+                        for (BootVolumeAttachment att : safeListBootVolumeAttachments(read, computeClient, compartmentId, ad)) {
                             if (att == null || StringUtils.isBlank(att.getBootVolumeId())) {
                                 continue;
                             }
                             BootVolumeAttachment.LifecycleState state = att.getLifecycleState();
+                            transitioning |= state != BootVolumeAttachment.LifecycleState.Attached && state != BootVolumeAttachment.LifecycleState.Detached;
                             if (state == BootVolumeAttachment.LifecycleState.Attached
                                     || state == BootVolumeAttachment.LifecycleState.Attaching
                                     || state == BootVolumeAttachment.LifecycleState.Detaching) {
@@ -225,7 +334,7 @@ public class OciBlockStorageService {
                     }
                 }
             } catch (Exception e) {
-                log.debug("Compute attachment query warning for tenant {}: {}", tenant.getId(), e.getMessage());
+                read.failed("compute attachments", e);
             }
 
             List<Map<String, Object>> blockVolumeItems = new ArrayList<>();
@@ -249,11 +358,12 @@ public class OciBlockStorageService {
                 Set<String> seenVolBackupIds = new LinkedHashSet<>();
 
                 for (String compartmentId : compartmentIds) {
-                    for (Volume vol : safeListVolumes(blockClient, compartmentId)) {
+                    for (Volume vol : safeListVolumes(read, blockClient, compartmentId)) {
                         if (vol == null || !seenVolIds.add(vol.getId())) {
                             continue;
                         }
                         String state = vol.getLifecycleState() != null ? vol.getLifecycleState().getValue() : "";
+                        transitioning |= !settledStorageState(state);
                         if ("TERMINATED".equalsIgnoreCase(state)) {
                             continue;
                         }
@@ -272,12 +382,13 @@ public class OciBlockStorageService {
                         blockVolumeItems.add(serializeBlockVolume(vol, att, instanceById));
                     }
 
-                    List<BootVolume> compartmentBootVolumes = collectBootVolumes(blockClient, compartmentId, availabilityDomains);
+                    List<BootVolume> compartmentBootVolumes = collectBootVolumes(read, blockClient, compartmentId, availabilityDomains);
                     for (BootVolume bv : compartmentBootVolumes) {
                         if (bv == null || !seenBootVolIds.add(bv.getId())) {
                             continue;
                         }
                         String state = bv.getLifecycleState() != null ? bv.getLifecycleState().getValue() : "";
+                        transitioning |= !settledStorageState(state);
                         if ("TERMINATED".equalsIgnoreCase(state)) {
                             continue;
                         }
@@ -292,11 +403,12 @@ public class OciBlockStorageService {
                         bootVolumeItems.add(serializeBootVolume(bv, att, instanceById));
                     }
 
-                    for (BootVolumeBackup backup : safeListBootVolumeBackups(blockClient, compartmentId)) {
+                    for (BootVolumeBackup backup : safeListBootVolumeBackups(read, blockClient, compartmentId)) {
                         if (backup == null || !seenBootBackupIds.add(backup.getId())) {
                             continue;
                         }
                         String state = backup.getLifecycleState() != null ? backup.getLifecycleState().getValue() : "";
+                        transitioning |= !settledStorageState(state);
                         if ("TERMINATED".equalsIgnoreCase(state)) {
                             continue;
                         }
@@ -306,11 +418,12 @@ public class OciBlockStorageService {
                         bootBackupItems.add(serializeBootVolumeBackup(backup, bootVolumeNameById));
                     }
 
-                    for (VolumeBackup backup : safeListVolumeBackups(blockClient, compartmentId)) {
+                    for (VolumeBackup backup : safeListVolumeBackups(read, blockClient, compartmentId)) {
                         if (backup == null || !seenVolBackupIds.add(backup.getId())) {
                             continue;
                         }
                         String state = backup.getLifecycleState() != null ? backup.getLifecycleState().getValue() : "";
+                        transitioning |= !settledStorageState(state);
                         if ("TERMINATED".equalsIgnoreCase(state)) {
                             continue;
                         }
@@ -340,6 +453,8 @@ public class OciBlockStorageService {
             summary.put("totalBackupUniqueGb", totalBackupUniqueGb);
 
             Map<String, Object> result = new LinkedHashMap<>();
+            read.annotate(result);
+            if (transitioning) result.put("transitioning", true);
             result.put("tenantId", tenant.getId());
             result.put("tenantName", resolveTenantDisplayName(tenant));
             result.put("region", region);
@@ -400,6 +515,13 @@ public class OciBlockStorageService {
                 Volume created = blockClient.createVolume(CreateVolumeRequest.builder()
                         .createVolumeDetails(details.build())
                         .build()).getVolume();
+                watchBlockWrite(tenant, null, false, client -> {
+                    Volume current = client.getVolume(GetVolumeRequest.builder()
+                            .volumeId(created.getId()).build()).getVolume();
+                    if (current == null || current.getLifecycleState() == null) return false;
+                    return settledVolume(current.getLifecycleState().getValue(), current.getSizeInGBs(), targetSize,
+                            current.getVpusPerGB(), targetVpus, current.getDisplayName(), displayName);
+                });
                 return serializeBlockVolume(created, null, Collections.emptyMap());
             });
         });
@@ -447,6 +569,13 @@ public class OciBlockStorageService {
                         .volumeId(volumeId.trim())
                         .updateVolumeDetails(details.build())
                         .build()).getVolume();
+                watchBlockWrite(tenant, null, false, client -> {
+                    Volume current = client.getVolume(GetVolumeRequest.builder()
+                            .volumeId(volumeId.trim()).build()).getVolume();
+                    if (current == null || current.getLifecycleState() == null) return false;
+                    return settledVolume(current.getLifecycleState().getValue(), current.getSizeInGBs(), sizeInGBs,
+                            current.getVpusPerGB(), vpusPerGB, current.getDisplayName(), displayName);
+                });
                 return serializeBlockVolume(updated, null, Collections.emptyMap());
             });
         });
@@ -464,6 +593,11 @@ public class OciBlockStorageService {
                 blockClient.deleteVolume(DeleteVolumeRequest.builder()
                         .volumeId(volumeId.trim())
                         .build());
+                watchBlockWrite(tenant, null, true, client -> {
+                    Volume current = client.getVolume(GetVolumeRequest.builder()
+                            .volumeId(volumeId.trim()).build()).getVolume();
+                    return current != null && current.getLifecycleState() == Volume.LifecycleState.Terminated;
+                });
                 return null;
             });
         });
@@ -509,6 +643,13 @@ public class OciBlockStorageService {
                     item.put("lifecycleState", att.getLifecycleState() != null ? att.getLifecycleState().getValue() : "");
                     item.put("isReadOnly", Boolean.TRUE.equals(att.getIsReadOnly()));
                 }
+                watchWrite(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()), false,
+                        () -> withCompute(providerFactory.apply(tenant), client -> {
+                            VolumeAttachment current = client.getVolumeAttachment(GetVolumeAttachmentRequest.builder()
+                                    .volumeAttachmentId(att.getId()).build()).getVolumeAttachment();
+                            return current != null && (current.getLifecycleState() == VolumeAttachment.LifecycleState.Detached
+                                    || current.getLifecycleState() == VolumeAttachment.LifecycleState.Attached);
+                        }));
                 return item;
             });
         });
@@ -526,6 +667,12 @@ public class OciBlockStorageService {
                 computeClient.detachVolume(DetachVolumeRequest.builder()
                         .volumeAttachmentId(attachmentId.trim())
                         .build());
+                watchWrite(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()), true,
+                        () -> withCompute(providerFactory.apply(tenant), client -> {
+                            VolumeAttachment current = client.getVolumeAttachment(GetVolumeAttachmentRequest.builder()
+                                    .volumeAttachmentId(attachmentId.trim()).build()).getVolumeAttachment();
+                            return current != null && current.getLifecycleState() == VolumeAttachment.LifecycleState.Detached;
+                        }));
                 return null;
             });
         });
@@ -559,6 +706,12 @@ public class OciBlockStorageService {
                 VolumeBackup created = blockClient.createVolumeBackup(CreateVolumeBackupRequest.builder()
                         .createVolumeBackupDetails(details)
                         .build()).getVolumeBackup();
+                watchBlockWrite(tenant, null, false, client -> {
+                    VolumeBackup current = client.getVolumeBackup(GetVolumeBackupRequest.builder()
+                            .volumeBackupId(created.getId()).build()).getVolumeBackup();
+                    if (current == null || current.getLifecycleState() == null) return false;
+                    return settledStorageState(current.getLifecycleState().getValue());
+                });
                 return serializeVolumeBackup(created, Collections.emptyMap());
             });
         });
@@ -576,6 +729,11 @@ public class OciBlockStorageService {
                 blockClient.deleteVolumeBackup(DeleteVolumeBackupRequest.builder()
                         .volumeBackupId(backupId.trim())
                         .build());
+                watchBlockWrite(tenant, null, true, client -> {
+                    VolumeBackup current = client.getVolumeBackup(GetVolumeBackupRequest.builder()
+                            .volumeBackupId(backupId.trim()).build()).getVolumeBackup();
+                    return current != null && current.getLifecycleState() == VolumeBackup.LifecycleState.Terminated;
+                });
                 return null;
             });
         });
@@ -603,10 +761,23 @@ public class OciBlockStorageService {
                 details.displayName(displayName.trim());
             }
             return withBlockstorage(provider, blockClient -> {
-                VolumeBackup copied = blockClient.copyVolumeBackup(CopyVolumeBackupRequest.builder()
+                CopyVolumeBackupResponse accepted = blockClient.copyVolumeBackup(CopyVolumeBackupRequest.builder()
                         .volumeBackupId(backupId.trim())
                         .copyVolumeBackupDetails(details.build())
-                        .build()).getVolumeBackup();
+                        .build());
+                VolumeBackup copied = accepted.getVolumeBackup();
+                if (copied == null || StringUtils.isBlank(copied.getId())) {
+                    String requestId = accepted.getOpcWorkRequestId();
+                    watchWrite(tenant, OciCacheKey.normalizeRegion(destinationRegion, null), false,
+                            () -> copyRequestSettled(tenant, requestId));
+                } else {
+                    watchBlockWrite(tenant, destinationRegion, false, client -> {
+                        VolumeBackup current = client.getVolumeBackup(GetVolumeBackupRequest.builder()
+                                .volumeBackupId(copied.getId()).build()).getVolumeBackup();
+                        if (current == null || current.getLifecycleState() == null) return false;
+                        return settledStorageState(current.getLifecycleState().getValue());
+                    });
+                }
                 return serializeVolumeBackup(copied, Collections.emptyMap());
             });
         });
@@ -654,6 +825,13 @@ public class OciBlockStorageService {
                         .bootVolumeId(bootVolumeId.trim())
                         .updateBootVolumeDetails(details.build())
                         .build()).getBootVolume();
+                watchBlockWrite(tenant, null, false, client -> {
+                    BootVolume current = client.getBootVolume(GetBootVolumeRequest.builder()
+                            .bootVolumeId(bootVolumeId.trim()).build()).getBootVolume();
+                    if (current == null || current.getLifecycleState() == null) return false;
+                    return settledVolume(current.getLifecycleState().getValue(), current.getSizeInGBs(), sizeInGBs,
+                            current.getVpusPerGB(), vpusPerGB, current.getDisplayName(), displayName);
+                });
                 return serializeBootVolume(updated, null, Collections.emptyMap());
             });
         });
@@ -671,6 +849,11 @@ public class OciBlockStorageService {
                 blockClient.deleteBootVolume(DeleteBootVolumeRequest.builder()
                         .bootVolumeId(bootVolumeId.trim())
                         .build());
+                watchBlockWrite(tenant, null, true, client -> {
+                    BootVolume current = client.getBootVolume(GetBootVolumeRequest.builder()
+                            .bootVolumeId(bootVolumeId.trim()).build()).getBootVolume();
+                    return current != null && current.getLifecycleState() == BootVolume.LifecycleState.Terminated;
+                });
                 return null;
             });
         });
@@ -704,6 +887,12 @@ public class OciBlockStorageService {
                 BootVolumeBackup created = blockClient.createBootVolumeBackup(CreateBootVolumeBackupRequest.builder()
                         .createBootVolumeBackupDetails(details)
                         .build()).getBootVolumeBackup();
+                watchBlockWrite(tenant, null, false, client -> {
+                    BootVolumeBackup current = client.getBootVolumeBackup(GetBootVolumeBackupRequest.builder()
+                            .bootVolumeBackupId(created.getId()).build()).getBootVolumeBackup();
+                    if (current == null || current.getLifecycleState() == null) return false;
+                    return settledStorageState(current.getLifecycleState().getValue());
+                });
                 return serializeBootVolumeBackup(created, Collections.emptyMap());
             });
         });
@@ -721,6 +910,11 @@ public class OciBlockStorageService {
                 blockClient.deleteBootVolumeBackup(DeleteBootVolumeBackupRequest.builder()
                         .bootVolumeBackupId(backupId.trim())
                         .build());
+                watchBlockWrite(tenant, null, true, client -> {
+                    BootVolumeBackup current = client.getBootVolumeBackup(GetBootVolumeBackupRequest.builder()
+                            .bootVolumeBackupId(backupId.trim()).build()).getBootVolumeBackup();
+                    return current != null && current.getLifecycleState() == BootVolumeBackup.LifecycleState.Terminated;
+                });
                 return null;
             });
         });
@@ -748,10 +942,23 @@ public class OciBlockStorageService {
                 details.displayName(displayName.trim());
             }
             return withBlockstorage(provider, blockClient -> {
-                BootVolumeBackup copied = blockClient.copyBootVolumeBackup(CopyBootVolumeBackupRequest.builder()
+                CopyBootVolumeBackupResponse accepted = blockClient.copyBootVolumeBackup(CopyBootVolumeBackupRequest.builder()
                         .bootVolumeBackupId(backupId.trim())
                         .copyBootVolumeBackupDetails(details.build())
-                        .build()).getBootVolumeBackup();
+                        .build());
+                BootVolumeBackup copied = accepted.getBootVolumeBackup();
+                if (copied == null || StringUtils.isBlank(copied.getId())) {
+                    String requestId = accepted.getOpcWorkRequestId();
+                    watchWrite(tenant, OciCacheKey.normalizeRegion(destinationRegion, null), false,
+                            () -> copyRequestSettled(tenant, requestId));
+                } else {
+                    watchBlockWrite(tenant, destinationRegion, false, client -> {
+                        BootVolumeBackup current = client.getBootVolumeBackup(GetBootVolumeBackupRequest.builder()
+                                .bootVolumeBackupId(copied.getId()).build()).getBootVolumeBackup();
+                        if (current == null || current.getLifecycleState() == null) return false;
+                        return settledStorageState(current.getLifecycleState().getValue());
+                    });
+                }
                 return serializeBootVolumeBackup(copied, Collections.emptyMap());
             });
         });
@@ -778,125 +985,75 @@ public class OciBlockStorageService {
     }
 
     private List<BootVolume> collectBootVolumes(
-            Blockstorage client,
+            OciAggregateRead read, Blockstorage client,
             String compartmentId,
             List<String> availabilityDomains) {
         if (availabilityDomains == null || availabilityDomains.isEmpty()) {
-            return safeListBootVolumes(client, compartmentId, null);
+            return safeListBootVolumes(read, client, compartmentId, null);
         }
         List<BootVolume> all = new ArrayList<>();
         for (String ad : availabilityDomains) {
-            all.addAll(safeListBootVolumes(client, compartmentId, ad));
+            all.addAll(safeListBootVolumes(read, client, compartmentId, ad));
         }
         return all;
     }
 
-    private List<AvailabilityDomain> safeListAvailabilityDomains(Identity client, String compartmentId) {
-        try {
-            List<AvailabilityDomain> items = client.listAvailabilityDomains(
-                    ListAvailabilityDomainsRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listAvailabilityDomains failed: {}", e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<AvailabilityDomain> safeListAvailabilityDomains(OciAggregateRead read, Tenant tenant,
+            Identity client, String compartmentId, String region) {
+        return read.list("listAvailabilityDomains", () ->
+                OciLimitsUtils.listAvailabilityDomainsCached(tenant, client, compartmentId, region, false));
     }
 
-    private List<RegionSubscription> safeListRegionSubscriptions(Identity client, String tenancyId) {
-        try {
-            List<RegionSubscription> items = client.listRegionSubscriptions(
-                    ListRegionSubscriptionsRequest.builder().tenancyId(tenancyId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listRegionSubscriptions failed: {}", e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<RegionSubscription> safeListRegionSubscriptions(OciAggregateRead read, Identity client, String tenancyId) {
+        return read.list("listRegionSubscriptions", () -> client.listRegionSubscriptions(ListRegionSubscriptionsRequest.builder().tenancyId(tenancyId).build()).getItems());
     }
 
-    private List<Instance> safeListInstances(Compute client, String compartmentId) {
-        try {
-            List<Instance> items = client.listInstances(
-                    ListInstancesRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listInstances failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<Instance> safeListInstances(OciAggregateRead read, Compute client, String compartmentId) {
+        return read.list("listInstances", () -> OciPages.all(
+                page -> client.listInstances(ListInstancesRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<VolumeAttachment> safeListVolumeAttachments(Compute client, String compartmentId) {
-        try {
-            List<VolumeAttachment> items = client.listVolumeAttachments(
-                    ListVolumeAttachmentsRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listVolumeAttachments failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<VolumeAttachment> safeListVolumeAttachments(OciAggregateRead read, Compute client, String compartmentId) {
+        return read.list("listVolumeAttachments", () -> OciPages.all(
+                page -> client.listVolumeAttachments(ListVolumeAttachmentsRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<BootVolumeAttachment> safeListBootVolumeAttachments(
-            Compute client,
+    private List<BootVolumeAttachment> safeListBootVolumeAttachments(OciAggregateRead read, Compute client,
             String compartmentId,
             String availabilityDomain) {
-        try {
-            List<BootVolumeAttachment> items = client.listBootVolumeAttachments(
-                    ListBootVolumeAttachmentsRequest.builder()
+        return read.list("listBootVolumeAttachments", () -> OciPages.all(
+                page -> client.listBootVolumeAttachments(ListBootVolumeAttachmentsRequest.builder()
                             .compartmentId(compartmentId)
                             .availabilityDomain(availabilityDomain)
-                            .build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listBootVolumeAttachments failed ad={}: {}", availabilityDomain, e.getMessage());
-            return Collections.emptyList();
-        }
+                            .page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<Volume> safeListVolumes(Blockstorage client, String compartmentId) {
-        try {
-            List<Volume> items = client.listVolumes(
-                    ListVolumesRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listVolumes failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<Volume> safeListVolumes(OciAggregateRead read, Blockstorage client, String compartmentId) {
+        return read.list("listVolumes", () -> OciPages.all(
+                page -> client.listVolumes(ListVolumesRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<BootVolume> safeListBootVolumes(Blockstorage client, String compartmentId, String availabilityDomain) {
-        try {
-            ListBootVolumesRequest.Builder req = ListBootVolumesRequest.builder().compartmentId(compartmentId);
-            if (StringUtils.isNotBlank(availabilityDomain)) {
-                req.availabilityDomain(availabilityDomain);
-            }
-            List<BootVolume> items = client.listBootVolumes(req.build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listBootVolumes failed compartment={} ad={}: {}", compartmentId, availabilityDomain, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<BootVolume> safeListBootVolumes(OciAggregateRead read, Blockstorage client, String compartmentId, String availabilityDomain) {
+        return read.list("listBootVolumes", () -> OciPages.all(
+                page -> client.listBootVolumes(ListBootVolumesRequest.builder().compartmentId(compartmentId)
+                        .availabilityDomain(availabilityDomain).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<BootVolumeBackup> safeListBootVolumeBackups(Blockstorage client, String compartmentId) {
-        try {
-            List<BootVolumeBackup> items = client.listBootVolumeBackups(
-                    ListBootVolumeBackupsRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listBootVolumeBackups failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<BootVolumeBackup> safeListBootVolumeBackups(OciAggregateRead read, Blockstorage client, String compartmentId) {
+        return read.list("listBootVolumeBackups", () -> OciPages.all(
+                page -> client.listBootVolumeBackups(ListBootVolumeBackupsRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
-    private List<VolumeBackup> safeListVolumeBackups(Blockstorage client, String compartmentId) {
-        try {
-            List<VolumeBackup> items = client.listVolumeBackups(
-                    ListVolumeBackupsRequest.builder().compartmentId(compartmentId).build()).getItems();
-            return items != null ? items : Collections.emptyList();
-        } catch (Exception e) {
-            log.debug("listVolumeBackups failed compartment={}: {}", compartmentId, e.getMessage());
-            return Collections.emptyList();
-        }
+    private List<VolumeBackup> safeListVolumeBackups(OciAggregateRead read, Blockstorage client, String compartmentId) {
+        return read.list("listVolumeBackups", () -> OciPages.all(
+                page -> client.listVolumeBackups(ListVolumeBackupsRequest.builder().compartmentId(compartmentId).page(page).build()),
+                response -> response.getItems(), response -> response.getOpcNextPage()));
     }
 
     private Map<String, Object> serializeBlockVolume(
@@ -1026,25 +1183,6 @@ public class OciBlockStorageService {
         return tenant;
     }
 
-    private static List<String> defaultResolveCompartmentIds(Tenant tenant, String rootCompartmentId) {
-        Set<String> ids = new LinkedHashSet<>();
-        if (StringUtils.isNotBlank(rootCompartmentId)) {
-            ids.add(rootCompartmentId);
-        }
-        try {
-            List<String> all = OciUtils.getAllCompartmentIds(tenant);
-            if (all != null) {
-                for (String cid : all) {
-                    if (StringUtils.isNotBlank(cid)) {
-                        ids.add(cid);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            log.debug("getAllCompartmentIds fallback to root compartment for tenant {}: {}", tenant.getId(), e.getMessage());
-        }
-        return new ArrayList<>(ids);
-    }
 
     private static String resolveRegionCode(Tenant tenant, SimpleAuthenticationDetailsProvider provider) {
         if (provider != null && provider.getRegion() != null && StringUtils.isNotBlank(provider.getRegion().getRegionId())) {

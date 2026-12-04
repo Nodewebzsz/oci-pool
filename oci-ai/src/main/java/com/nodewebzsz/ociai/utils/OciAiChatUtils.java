@@ -1,13 +1,23 @@
 package com.nodewebzsz.ociai.utils;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.param.AiChatResp;
 import com.nodewebzsz.ocicommon.param.ChatMessage;
 import com.nodewebzsz.ocicommon.param.OpenAIChatRequest;
 import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
+import com.oracle.bmc.generativeai.GenerativeAi;
 import com.oracle.bmc.generativeai.GenerativeAiClient;
+import com.nodewebzsz.ocicommon.utils.OciPages;
+import com.oracle.bmc.generativeai.responses.ListModelsResponse;
+import com.oracle.bmc.http.client.Serializer;
+import com.oracle.bmc.generativeai.model.ModelSummary;
 import com.oracle.bmc.generativeai.model.Model;
 import com.oracle.bmc.generativeai.model.ModelCapability;
 import com.oracle.bmc.generativeai.requests.ListModelsRequest;
@@ -399,22 +409,66 @@ public class OciAiChatUtils {
         clientManager.removeClient(tenant);
     }
 
-    //获取所有可用的模型
+    /**
+     * 获取所有可用的模型（默认走 L1 12 小时缓存）
+     */
     public List<com.oracle.bmc.generativeai.model.ModelSummary> getAllAvailableModels(Tenant tenant) {
-        // server 注入的 applier：绑定代理后把 configurator 穿进 GenerativeAiClient
-        SimpleAuthenticationDetailsProvider provider = OciAiClientManager.buildAuthProvider(tenant);
-        GenerativeAiClient client = GenerativeAiClient.builder()
-                .clientConfigurator(clientManager.resolveProxy(tenant))
-                .build(provider);
+        return getAllAvailableModels(tenant, false);
+    }
 
-        ListModelsRequest request = com.oracle.bmc.generativeai.requests.ListModelsRequest.builder()
-                .compartmentId(provider.getTenantId())
-                .lifecycleState(Model.LifecycleState.Active)
-                .build();
+    /**
+     * 获取所有可用的模型（接入 L1 12 小时缓存并修复 GenerativeAiClient 连接关闭）
+     *
+     * @param tenant  租户信息
+     * @param refresh 是否强制绕过缓存刷新
+     * @return 可用模型列表拷贝
+     */
+    public List<com.oracle.bmc.generativeai.model.ModelSummary> getAllAvailableModels(Tenant tenant, boolean refresh) {
+        String tenancy = OciCacheKey.normalizeTenancy(
+                tenant != null ? tenant.getTenancy() : null,
+                tenant != null ? tenant.getId() : null
+        );
+        String regionCode = OciCacheKey.normalizeRegion(
+                tenant != null ? tenant.getRegionEn() : null,
+                tenant != null ? tenant.getRegion() : null
+        );
+        OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(OciCacheDomain.GENAI_MODELS, tenancy, regionCode, "models"), tenant);
+        try {
+            Serializer serializer = Serializer.getDefault();
+            OciCacheResult<String> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.GENAI_MODELS, cacheKey, refresh,
+                    () -> {
+                        List<ModelSummary> models = java.util.Objects.requireNonNull(fetchAvailableModelsFromOci(tenant));
+                        return serializer.writeValueAsString(models);
+                    },
+                    json -> !"[]".equals(json)
+            );
+            return new ArrayList<>(Arrays.asList(serializer.readValue(res.getValue(), ModelSummary[].class)));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("获取 OCI GenAI 可用模型失败: " + e.getMessage(), e);
+        }
+    }
 
+    protected List<com.oracle.bmc.generativeai.model.ModelSummary> fetchAvailableModelsFromOci(Tenant tenant) throws Exception {
+        try (GenerativeAi client = openModelClient(tenant)) {
+            return queryActiveModelsWithClient(client, tenant.getTenancy());
+        }
+    }
+
+    protected GenerativeAi openModelClient(Tenant tenant) {
+        return GenerativeAiClient.builder().clientConfigurator(clientManager.resolveProxy(tenant))
+                .build(OciAiClientManager.buildAuthProvider(tenant));
+    }
+
+    static List<ModelSummary> queryActiveModelsWithClient(GenerativeAi client, String compartmentId) {
+        List<ModelSummary> models = OciPages.all(page -> client.listModels(ListModelsRequest.builder()
+                        .compartmentId(compartmentId).lifecycleState(Model.LifecycleState.Active).page(page).build()),
+                response -> response.getModelCollection().getItems(), ListModelsResponse::getOpcNextPage);
         java.util.Date now = new java.util.Date();
-
-        return client.listModels(request).getModelCollection().getItems().stream()
+        return models.stream()
+                .filter(java.util.Objects::nonNull)
                 .filter(model -> {
                     List<ModelCapability> capabilities = model.getCapabilities();
                     if (capabilities == null) return false;

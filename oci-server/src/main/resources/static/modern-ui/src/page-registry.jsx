@@ -82,7 +82,7 @@ function RegistryPage() {
     }
   };
 
-  const loadImages = React.useCallback(async (tid, repo, nsFallback) => {
+  const loadImages = React.useCallback(async (tid, repo, nsFallback, refresh = false) => {
     if (!tid || !repo) {
       setImages([]);
       setImagesError('');
@@ -97,6 +97,7 @@ function RegistryPage() {
         repositoryId: repo.id,
         repositoryName: repo.displayName,
         namespace: repo.namespace || nsFallback || '',
+        refresh: refresh ? true : undefined,
       });
       if (seq !== imagesSeqRef.current) return;
       if (json && json.success === false) {
@@ -113,7 +114,7 @@ function RegistryPage() {
     }
   }, [tr]);
 
-  const loadOverview = React.useCallback(async (preserveSelection = true, preferredRepoId = '') => {
+  const loadOverview = React.useCallback(async (preserveSelection = true, preferredRepoId = '', refresh = false) => {
     if (!tenantId) {
       setOverview(null);
       setSelectedRepoId('');
@@ -125,7 +126,7 @@ function RegistryPage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const json = await window.ociServices.registry.overview({ tenantId });
+      const json = await window.ociServices.registry.overview({ tenantId, refresh: refresh ? true : undefined });
       if (seq !== overviewSeqRef.current) return;
       if (json && json.success === false) {
         throw new Error(json.message || json.msg || tr('reg.loadFail'));
@@ -138,7 +139,7 @@ function RegistryPage() {
       const nextRepo = matched || repos[0] || null;
       setSelectedRepoId(nextRepo ? nextRepo.id : '');
       if (nextRepo) {
-        loadImages(tenantId, nextRepo, data && data.namespace);
+        loadImages(tenantId, nextRepo, data && data.namespace, refresh);
       } else {
         setImages([]);
       }
@@ -675,7 +676,7 @@ function RegistryPage() {
           <Button variant="primary" size="sm" icon="plus" onClick={openCreateRepoModal} disabled={!tenantId}>
             {tr('reg.createRepo')}
           </Button>
-          <Button variant="outline" size="sm" icon="refresh-cw" onClick={() => loadOverview(true)} loading={loading}>
+          <Button variant="outline" size="sm" icon="refresh-cw" onClick={() => loadOverview(true, '', true)} loading={loading}>
             {tr('common.refresh')}
           </Button>
         </div>
@@ -978,7 +979,7 @@ function RegistryPage() {
                     variant="outline"
                     icon="refresh-cw"
                     loading={imagesLoading}
-                    onClick={() => loadImages(tenantId, selectedRepo, overview && overview.namespace)}
+                    onClick={() => loadImages(tenantId, selectedRepo, overview && overview.namespace, true)}
                   >
                     {tr('common.refresh')}
                   </Button>

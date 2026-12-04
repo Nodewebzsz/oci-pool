@@ -1,6 +1,14 @@
 package com.nodewebzsz.ociserver.utils.oracle.region;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
+import com.nodewebzsz.ociserver.config.SpringAppContext;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
 import com.nodewebzsz.dao.entity.Tenant;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.oci.SubscriptionStatus;
 import com.nodewebzsz.ociserver.pojo.response.BatchSubscriptionResult;
 import com.nodewebzsz.ociserver.pojo.response.RegionSubscriptionResult;
@@ -20,6 +28,7 @@ import com.oracle.bmc.identity.responses.ListRegionsResponse;
 import com.oracle.bmc.model.BmcException;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.concurrent.Callable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,72 +48,166 @@ public class OciRegionSubscriptionUtils {
 
 
     /**
-     * 获取所有可用区域列表
+     * 获取所有可用区域列表（默认命中 L1 24 小时跨租户共享缓存）
      *
      * @param tenant 租户信息
      * @return 所有可用区域列表
      */
     public static List<Region> getAllAvailableRegions(Tenant tenant) {
-        SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return getAllAvailableRegions(provider);
+        return getAllAvailableRegions(tenant, false);
     }
 
     /**
-     * 获取所有可用区域列表（内部方法）
+     * 获取所有可用区域列表，支持强刷
      */
-    private static List<Region> getAllAvailableRegions(SimpleAuthenticationDetailsProvider provider) {
-        try (Identity identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
-            ListRegionsRequest listRegionsRequest = ListRegionsRequest.builder().build();
-            ListRegionsResponse response = identityClient.listRegions(listRegionsRequest);
+    public static List<Region> getAllAvailableRegions(Tenant tenant, boolean refresh) {
+        OciPermissions.require(tenant, "BASIC_READ");
+        return getCachedRegions(tenant.getTenancy(), refresh,
+                () -> fetchAllAvailableRegionsFromOci(OciUtils.getProvider(tenant)));
+    }
 
-            log.debug("获取到 {} 个可用区域", response.getItems().size());
-            return response.getItems();
-        } catch (Exception e) {
-            log.error("获取可用区域列表失败", e);
+    static List<Region> getAllAvailableRegions(Tenant tenant, boolean refresh, Identity client) {
+        OciPermissions.require(tenant, "BASIC_READ");
+        return getCachedRegions(tenant.getTenancy(), refresh, () -> listRegions(client));
+    }
+
+    private static List<Region> getCachedRegions(String tenancy, boolean refresh, Callable<List<Region>> loader) {
+        OciCacheKey key = OciCacheKey.ofGlobal(OciCacheDomain.GLOBAL_REGIONS, OciCacheKey.realmOf(tenancy));
+        try {
+            OciCacheResult<List<Region>> result = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.GLOBAL_REGIONS, key, refresh, loader, list -> !list.isEmpty());
+            return new ArrayList<>(result.getValue());
+        } catch (Exception error) {
+            log.error("获取可用区域列表失败", error);
             return new ArrayList<>();
         }
     }
 
+    private static List<Region> listRegions(Identity client) {
+        ListRegionsResponse response = client.listRegions(ListRegionsRequest.builder().build());
+        return response.getItems();
+    }
+
+    private static List<Region> fetchAllAvailableRegionsFromOci(SimpleAuthenticationDetailsProvider provider) throws Exception {
+        try (Identity client = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+            return listRegions(client);
+        }
+    }
+
+    private static List<Region> getAllAvailableRegions(SimpleAuthenticationDetailsProvider provider) {
+        return getCachedRegions(provider.getTenantId(), false, () -> fetchAllAvailableRegionsFromOci(provider));
+    }
+
     /**
-     * 获取当前已订阅的区域列表
+     * 获取当前已订阅的区域列表（默认命中 L2 6 小时租户级缓存）
      *
      * @param tenant 租户信息
      * @return 已订阅的区域列表
      */
     public static List<RegionSubscription> getSubscribedRegions(Tenant tenant) {
-        SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return getSubscribedRegions(provider);
+        return getSubscribedRegions(tenant, false);
     }
 
+    /**
+     * 获取当前已订阅的区域列表，支持强刷
+     */
+    public static List<RegionSubscription> getSubscribedRegions(Tenant tenant, boolean refresh) {
+        OciPermissions.require(tenant, "BASIC_READ");
+        return getCachedSubscriptions(tenant, refresh, () -> fetchSubscribedRegionsFromOci(OciUtils.getProvider(tenant)));
+    }
+
+    static List<RegionSubscription> getSubscribedRegions(Tenant tenant, boolean refresh, Identity client) {
+        OciPermissions.require(tenant, "BASIC_READ");
+        return getCachedSubscriptions(tenant, refresh, () -> listSubscriptions(client, tenant.getTenancy()));
+    }
+
+    private static List<RegionSubscription> getCachedSubscriptions(Tenant tenant, boolean refresh,
+            Callable<List<RegionSubscription>> loader) {
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        OciCacheKey key = OciCredentialScope.key(OciCacheKey.ofTenancy(OciCacheDomain.REGION_SUBSCRIPTION, tenancy, "subscribed"), tenant);
+        try {
+            OciCacheResult<List<RegionSubscription>> res = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.REGION_SUBSCRIPTION,
+                    key,
+                    refresh,
+                    loader,
+                    list -> list != null
+                            && list.stream().anyMatch(sub -> Boolean.TRUE.equals(sub.getIsHomeRegion()))
+                            && list.stream().allMatch(sub -> sub.getStatus() == RegionSubscription.Status.Ready)
+            );
+            return new ArrayList<RegionSubscription>(res.getValue());
+        } catch (Exception e) {
+            log.error("获取已订阅区域列表失败", e);
+            return new ArrayList<RegionSubscription>();
+        }
+    }
+
+    /**
+     * 获取当前已订阅的区域列表（直连不吞异常，供缓存加载器调用）
+     */
+    private static List<RegionSubscription> fetchSubscribedRegionsFromOci(SimpleAuthenticationDetailsProvider provider) throws Exception {
+        try (Identity identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
+            return listSubscriptions(identityClient, provider.getTenantId());
+        }
+    }
+
+    private static List<RegionSubscription> listSubscriptions(Identity client, String tenancy) {
+        ListRegionSubscriptionsResponse response = client.listRegionSubscriptions(
+                ListRegionSubscriptionsRequest.builder().tenancyId(tenancy).build());
+        return response.getItems();
+    }
 
     /**
      * 获取当前已订阅的区域列表（内部方法）
      */
     private static List<RegionSubscription> getSubscribedRegions(SimpleAuthenticationDetailsProvider provider) {
-        try (Identity identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
-            ListRegionSubscriptionsRequest request = ListRegionSubscriptionsRequest.builder()
-                    .tenancyId(provider.getTenantId())
-                    .build();
-
-            ListRegionSubscriptionsResponse response = identityClient.listRegionSubscriptions(request);
-
-            log.debug("当前已订阅 {} 个区域", response.getItems().size());
-            return response.getItems();
+        try {
+            return fetchSubscribedRegionsFromOci(provider);
         } catch (Exception e) {
             log.error("获取已订阅区域列表失败", e);
-            return new ArrayList<>();
+            return new ArrayList<RegionSubscription>();
         }
     }
 
     /**
-     * 获取未订阅的区域列表
+     * 获取未订阅的区域列表（基于缓存的全球区域与已订阅区域在内存求差集，避免重复直打 Identity API）
      *
      * @param tenant 租户信息
      * @return 未订阅的区域列表
      */
     public static List<Region> getUnsubscribedRegions(Tenant tenant) {
-        SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return getUnsubscribedRegions(provider);
+        return getUnsubscribedRegions(tenant, false);
+    }
+
+    /**
+     * 获取未订阅的区域列表，支持强刷
+     */
+    public static List<Region> getUnsubscribedRegions(Tenant tenant, boolean refresh) {
+        List<Region> allRegions = getAllAvailableRegions(tenant, refresh);
+        List<RegionSubscription> subscribedRegions = getSubscribedRegions(tenant, refresh);
+        return computeUnsubscribedRegions(allRegions, subscribedRegions);
+    }
+
+    /**
+     * 内存计算未订阅区域差集，供区域摘要与未订阅列表共同复用
+     */
+    public static List<Region> computeUnsubscribedRegions(
+            List<Region> allRegions,
+            List<RegionSubscription> subscribedRegions) {
+        if (allRegions == null || allRegions.isEmpty()) {
+            return new ArrayList<Region>();
+        }
+        Set<String> subscribedRegionKeys = (subscribedRegions == null ? java.util.Collections.<RegionSubscription>emptyList() : subscribedRegions)
+                .stream()
+                .map(RegionSubscription::getRegionKey)
+                .collect(Collectors.toSet());
+
+        List<Region> unsubscribedRegions = allRegions.stream()
+                .filter(region -> !subscribedRegionKeys.contains(region.getKey()))
+                .collect(Collectors.toList());
+
+        log.debug("计算得到 {} 个未订阅区域", unsubscribedRegions.size());
+        return unsubscribedRegions;
     }
 
     /**
@@ -124,17 +227,7 @@ public class OciRegionSubscriptionUtils {
     private static List<Region> getUnsubscribedRegions(SimpleAuthenticationDetailsProvider provider) {
         List<Region> allRegions = getAllAvailableRegions(provider);
         List<RegionSubscription> subscribedRegions = getSubscribedRegions(provider);
-
-        Set<String> subscribedRegionKeys = subscribedRegions.stream()
-                .map(RegionSubscription::getRegionKey)
-                .collect(Collectors.toSet());
-
-        List<Region> unsubscribedRegions = allRegions.stream()
-                .filter(region -> !subscribedRegionKeys.contains(region.getKey()))
-                .collect(Collectors.toList());
-
-        log.info("发现 {} 个未订阅的区域", unsubscribedRegions.size());
-        return unsubscribedRegions;
+        return computeUnsubscribedRegions(allRegions, subscribedRegions);
     }
 
     /**
@@ -146,14 +239,14 @@ public class OciRegionSubscriptionUtils {
      */
     public static RegionSubscriptionResult subscribeToRegion(Tenant tenant, String regionKey) {
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return subscribeToRegion(provider, regionKey);
+        return subscribeToRegion(tenant, provider, regionKey);
     }
 
 
     /**
      * 订阅单个区域（内部方法）
      */
-    private static RegionSubscriptionResult subscribeToRegion(SimpleAuthenticationDetailsProvider provider, String regionKey) {
+    private static RegionSubscriptionResult subscribeToRegion(Tenant tenant, SimpleAuthenticationDetailsProvider provider, String regionKey) {
         log.info("开始订阅区域: {}", regionKey);
 
         try (Identity identityClient = IdentityClient.builder().clientConfigurator(ProxyContext.get()).build(provider)) {
@@ -195,11 +288,16 @@ public class OciRegionSubscriptionUtils {
 
             log.info("区域 {} 订阅请求已发送，订阅ID: {}", regionKey, subscription.getRegionKey());
 
-            // 5. 等待订阅激活
-            RegionSubscriptionResult result = waitForSubscriptionActivation(provider, regionKey, 30);
-            result.setSubscriptionId(subscription.getRegionKey());
-
-            return result;
+            try (OciApiCacheManager.Suspension pending = OciApiCacheManager.global().suspendWrites(
+                    provider.getTenantId(), "", OciCacheDomain.REGION_SUBSCRIPTION)) {
+                RegionSubscriptionResult result = waitForSubscriptionActivation(provider, regionKey, 30);
+                result.setSubscriptionId(subscription.getRegionKey());
+                if (result.getStatus() == null && SpringAppContext.isReady()) {
+                    SpringAppContext.getBean(OciMutationMonitor.class).watch(tenant, "",
+                            () -> subscriptionHasSettled(tenant, regionKey), OciCacheDomain.REGION_SUBSCRIPTION);
+                }
+                return result;
+            }
 
         } catch (BmcException e) {
             String message = String.format("订阅区域 %s 失败 (状态码: %d)", regionKey, e.getStatusCode());
@@ -221,21 +319,21 @@ public class OciRegionSubscriptionUtils {
      */
     public static BatchSubscriptionResult batchSubscribeToRegions(Tenant tenant, List<String> regionKeys) {
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return batchSubscribeToRegions(provider, regionKeys);
+        return batchSubscribeToRegions(tenant, provider, regionKeys);
     }
 
 
     /**
      * 批量订阅区域（内部方法）
      */
-    private static BatchSubscriptionResult batchSubscribeToRegions(SimpleAuthenticationDetailsProvider provider, List<String> regionKeys) {
+    private static BatchSubscriptionResult batchSubscribeToRegions(Tenant tenant, SimpleAuthenticationDetailsProvider provider, List<String> regionKeys) {
         log.info("开始批量订阅 {} 个区域", regionKeys.size());
 
         BatchSubscriptionResult batchResult = new BatchSubscriptionResult();
 
         for (String regionKey : regionKeys) {
             try {
-                RegionSubscriptionResult result = subscribeToRegion(provider, regionKey);
+                RegionSubscriptionResult result = subscribeToRegion(tenant, provider, regionKey);
                 batchResult.addResult(result);
 
                 log.info("区域 {} 订阅结果: {}", regionKey, result.isSuccess() ? "成功" : "失败");
@@ -263,14 +361,14 @@ public class OciRegionSubscriptionUtils {
      */
     public static BatchSubscriptionResult subscribeToAllUnsubscribedRegions(Tenant tenant) {
         SimpleAuthenticationDetailsProvider provider = OciUtils.getProvider(tenant);
-        return subscribeToAllUnsubscribedRegions(provider);
+        return subscribeToAllUnsubscribedRegions(tenant, provider);
     }
 
 
     /**
      * 订阅所有未订阅的区域（内部方法）
      */
-    private static BatchSubscriptionResult subscribeToAllUnsubscribedRegions(SimpleAuthenticationDetailsProvider provider) {
+    private static BatchSubscriptionResult subscribeToAllUnsubscribedRegions(Tenant tenant, SimpleAuthenticationDetailsProvider provider) {
         List<Region> unsubscribedRegions = getUnsubscribedRegions(provider);
         List<String> regionKeys = unsubscribedRegions.stream()
                 .map(Region::getKey)
@@ -278,7 +376,19 @@ public class OciRegionSubscriptionUtils {
 
         log.info("准备订阅所有未订阅的区域，共 {} 个", regionKeys.size());
 
-        return batchSubscribeToRegions(provider, regionKeys);
+        return batchSubscribeToRegions(tenant, provider, regionKeys);
+    }
+
+    private static boolean subscriptionHasSettled(Tenant tenant, String regionKey) {
+        try {
+            return fetchSubscribedRegionsFromOci(OciUtils.getProvider(tenant)).stream()
+                    .anyMatch(sub -> regionKey.equals(sub.getRegionKey())
+                            && (sub.getStatus() == RegionSubscription.Status.Ready
+                            || (sub.getStatus() != null && "FAILED".equals(sub.getStatus().getValue()))));
+        } catch (Exception error) {
+            log.debug("订阅区域 {} 状态尚不可验证", regionKey, error);
+            return false;
+        }
     }
 
     /**

@@ -2,6 +2,9 @@ package com.nodewebzsz.ociserver.service.oracle;
 
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
 import com.oracle.bmc.auth.SimpleAuthenticationDetailsProvider;
 import com.oracle.bmc.objectstorage.ObjectStorage;
 import com.oracle.bmc.objectstorage.model.Bucket;
@@ -117,6 +120,44 @@ class OciObjectStorageParServiceTest {
         assertEquals(UpdateBucketDetails.Versioning.Suspended, details.getVersioning());
         assertEquals(Bucket.AutoTiering.Disabled, details.getAutoTiering());
         assertEquals("Suspended", result.get("versioning"));
+    }
+
+    @Test
+    void updateBucketInvalidatesAllPagesAndOpenApiOnlyAfterSuccess() throws Exception {
+        OciApiCacheManager previous = OciApiCacheManager.global();
+        OciApiCacheManager manager = new OciApiCacheManager();
+        OciApiCacheManager.setGlobal(manager);
+        try {
+            OciCacheDomain domain = OciCacheDomain.OBJECT_STORAGE;
+            List<OciCacheKey> target = Arrays.asList(
+                    OciCacheKey.ofRegion(domain, "tid:1", "ap-tokyo-1", "buckets:100:"),
+                    OciCacheKey.ofRegion(domain, "tid:1", "ap-tokyo-1", "buckets:100:next"),
+                    OciCacheKey.ofRegion(domain, "tid:1", "ap-tokyo-1", "openapi-buckets")
+            );
+            OciCacheKey otherRegion = OciCacheKey.ofRegion(domain, "tid:1", "ap-osaka-1", "openapi-buckets");
+            for (OciCacheKey key : target) {
+                manager.getOrLoad(domain, key, false, () -> "warm", null);
+            }
+            manager.getOrLoad(domain, otherRegion, false, () -> "warm", null);
+            when(objectStorage.updateBucket(any(UpdateBucketRequest.class)))
+                    .thenThrow(new IllegalStateException("OCI rejected update"))
+                    .thenReturn(UpdateBucketResponse.builder()
+                            .bucket(Bucket.builder().name("demo-bucket").namespace("ns123").build())
+                            .build());
+
+            assertThrows(IllegalStateException.class,
+                    () -> service.updateBucket(1L, "ns123", "demo-bucket", "NoPublicAccess", null, null));
+            for (OciCacheKey key : target) {
+                assertTrue(manager.getOrLoad(domain, key, false, () -> "unexpected", null).isCached());
+            }
+            service.updateBucket(1L, "ns123", "demo-bucket", "NoPublicAccess", null, null);
+            for (OciCacheKey key : target) {
+                assertFalse(manager.getOrLoad(domain, key, false, () -> "updated", null).isCached(), key.toString());
+            }
+            assertTrue(manager.getOrLoad(domain, otherRegion, false, () -> "unexpected", null).isCached());
+        } finally {
+            OciApiCacheManager.setGlobal(previous);
+        }
     }
 
     @Test

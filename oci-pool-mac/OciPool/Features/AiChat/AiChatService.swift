@@ -23,8 +23,10 @@ struct AiChatService {
         }
     }
 
-    func models(tenantId: Int64) async throws -> [AiChatModelOption] {
-        let url = try client.makeURL(baseURL, path: "/ai/models", query: ["tenantId": "\(tenantId)"])
+    func models(tenantId: Int64, refresh: Bool = false) async throws -> [AiChatModelOption] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/ai/models", query: query)
         let raw = try await client.getJSON(url)
         let obj = (try? JSONSerialization.jsonObject(with: raw) as? [String: Any]) ?? [:]
         if let ok = obj["success"] as? Bool, !ok {

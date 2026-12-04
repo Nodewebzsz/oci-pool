@@ -1,10 +1,13 @@
 package com.nodewebzsz.ociserver.controller;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
 import com.alibaba.fastjson2.JSON;
 import com.nodewebzsz.dao.entity.BootInstance;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.entity.TrafficAlert;
 import com.nodewebzsz.ocicommon.enums.RegionEnum;
+import com.nodewebzsz.ociserver.config.context.QuotaRequestTenant;
 import com.nodewebzsz.ociserver.config.context.UserContext;
 import com.nodewebzsz.ociserver.config.exception.OciExceptionFactory;
 import com.nodewebzsz.ociserver.pojo.domain.query.BootInstanceQuery;
@@ -107,6 +110,9 @@ public class TenantController extends BaseController{
 
     @Resource
     VerifyService verifyService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator ociCacheInvalidator;
 
 
 
@@ -277,9 +283,11 @@ public class TenantController extends BaseController{
 
     @GetMapping("/subscribed-regions-data")
     @ResponseBody
-    public List<Map<String, Object>> getSubscribedData(@RequestParam long tenantId) {
+    public List<Map<String, Object>> getSubscribedData(
+            @RequestParam long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            List<RegionSubscription> originalList = tenantService.regionSub(tenantId);
+            List<RegionSubscription> originalList = tenantService.regionSub(tenantId, refresh);
 
             List<Map<String, Object>> result = new ArrayList<>();
             for (RegionSubscription sub : originalList) {
@@ -307,11 +315,13 @@ public class TenantController extends BaseController{
     }
 
     /**
-     * 获取区域摘要信息
+     * 获取区域摘要信息（复用 L1 全球区域 + L2 已订阅区域并在内存求差集，消除原先重复的 4 次 IdentityClient 调用）
      */
     @GetMapping("/region-summary")
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> getRegionSummary(@RequestParam long tenantId) {
+    public ResponseEntity<Map<String, Object>> getRegionSummary(
+            @RequestParam long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         Map<String, Object> summary = new HashMap<>();
         Map<String, Object> error = new HashMap<>();
         try {
@@ -321,14 +331,9 @@ public class TenantController extends BaseController{
                 return ResponseEntity.badRequest().body(summary);
             }
 
-            // 获取所有可用区域
-            List<Region> allRegions = OciRegionSubscriptionUtils.getAllAvailableRegions(tenant);
-
-            // 获取已订阅区域
-            List<RegionSubscription> subscribedRegions = OciRegionSubscriptionUtils.getSubscribedRegions(tenant);
-
-            // 获取未订阅区域
-            List<Region> unsubscribedRegions = OciRegionSubscriptionUtils.getUnsubscribedRegions(tenant);
+            List<Region> allRegions = OciRegionSubscriptionUtils.getAllAvailableRegions(tenant, refresh);
+            List<RegionSubscription> subscribedRegions = OciRegionSubscriptionUtils.getSubscribedRegions(tenant, refresh);
+            List<Region> unsubscribedRegions = OciRegionSubscriptionUtils.computeUnsubscribedRegions(allRegions, subscribedRegions);
 
             summary.put("totalRegions", allRegions.size());
             summary.put("subscribedRegions", subscribedRegions.size());
@@ -348,14 +353,16 @@ public class TenantController extends BaseController{
      */
     @GetMapping("/unsubscribed-regions")
     @ResponseBody
-    public ResponseEntity<List<Map<String, Object>>> getUnsubscribedRegions(@RequestParam long tenantId) {
+    public ResponseEntity<List<Map<String, Object>>> getUnsubscribedRegions(
+            @RequestParam long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
             Tenant tenant = tenantService.getById(tenantId);
             if (tenant == null) {
                 return ResponseEntity.badRequest().body(Collections.emptyList());
             }
 
-            List<Region> unsubscribedRegions = OciRegionSubscriptionUtils.getUnsubscribedRegions(tenant);
+            List<Region> unsubscribedRegions = OciRegionSubscriptionUtils.getUnsubscribedRegions(tenant, refresh);
 
             List<Map<String, Object>> result = unsubscribedRegions.stream()
                     .map(region -> {
@@ -599,7 +606,8 @@ public class TenantController extends BaseController{
         Map<String, Object> result = new HashMap<>();
 
         try {
-            tenantService.deleteApi(Long.valueOf(tenantId), Boolean.TRUE);
+            Long tid = Long.valueOf(tenantId);
+            tenantService.deleteApi(tid, Boolean.TRUE);
             result.put("success", true);
             result.put("message", "删除成功");
             log.debug("成功删除租户API，tenantId: {}", tenantId);
@@ -678,7 +686,8 @@ public class TenantController extends BaseController{
     @ResponseBody
     public ResponseEntity<String> syncOci(@RequestParam("tenantId") String tenantId) {
         try {
-            tenantService.syncOci(Long.valueOf(tenantId));
+            Long tid = Long.valueOf(tenantId);
+            tenantService.syncOci(tid);
             return ResponseEntity.ok("{\"status\": \"success\"}");
         } catch (Exception e) {
             log.error("同步出现错误,原因为:{}",e.getMessage());
@@ -694,9 +703,10 @@ public class TenantController extends BaseController{
 
     @GetMapping("/security-rules")
     public ResponseEntity<?> getSecurityRules(@RequestParam String tenantId,
-                                              @RequestParam String type) {
+                                              @RequestParam String type,
+                                              @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            List<SecurityRuleDTO> rules = securityRuleService.getSecurityRules(tenantId, type);
+            List<SecurityRuleDTO> rules = securityRuleService.getSecurityRules(tenantId, type, refresh);
             return ResponseEntity.ok(rules);
         } catch (Exception e) {
             log.error("Failed to get security rules", e);
@@ -758,6 +768,7 @@ public class TenantController extends BaseController{
     public ResponseEntity<Map<String, String>> createOciUser(@RequestBody CreateUserRequest request) {
         try {
             String password = tenantService.createUser(request.getTenantId(), request.getUsername(), request.getEmail(),request.getGroupId());
+            evictTenantIamSafe(request.getTenantId());
             Map<String, String> response = new HashMap<>();
             response.put("username", request.getUsername());
             response.put("email", request.getEmail());
@@ -783,6 +794,7 @@ public class TenantController extends BaseController{
                 response.put("success", false);
                 response.put("message", "error");
             }else{
+                evictTenantIamSafe(request.getTenantId());
                 response.put("success", true);
                 response.put("message", "success");
             }
@@ -802,13 +814,21 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/resetPassword")
     @ResponseBody
     public ApiResponse resetPassword(@RequestBody @Valid ResetOciPassRequest request) {
-        return tenantService.resetPassword(request);
+        ApiResponse res = tenantService.resetPassword(request);
+        if (res != null && res.isSuccess()) {
+            evictTenantIamSafe(request.getTenantId());
+        }
+        return res;
     }
 
     @PostMapping("/oracle-users/state")
     @ResponseBody
     public ApiResponse updateUserState(@RequestBody @Valid UpdateOciUserStateRequest request) {
-        return tenantService.updateUserState(request);
+        ApiResponse res = tenantService.updateUserState(request);
+        if (res != null && res.isSuccess()) {
+            evictTenantIamSafe(request.getTenantId());
+        }
+        return res;
     }
 
     /**
@@ -817,7 +837,11 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/deleteUser")
     @ResponseBody
     public ApiResponse deleteUser(@RequestBody @Valid DeleteOciUserRequest request) {
-        return tenantService.deleteUser(request);
+        ApiResponse res = tenantService.deleteUser(request);
+        if (res != null && res.isSuccess()) {
+            evictTenantIamSafe(request.getTenantId());
+        }
+        return res;
     }
 
     @Resource
@@ -827,14 +851,30 @@ public class TenantController extends BaseController{
     private com.nodewebzsz.ociserver.service.OciUserCredentialsService ociUserCredentialsService;
 
     /**
-     * 查询指定 OCI IAM 用户的 API 密钥列表（自动标出当前面板正在使用的密钥）
+     * 查询指定 OCI IAM 用户的 API 密钥列表（接入 L3 3 分钟 IAM 缓存，支持 refresh 强刷）
      */
     @GetMapping("/oracle-users/api-keys")
     @ResponseBody
     public ApiResponse listOciUserApiKeys(@RequestParam Long tenantId,
-                                          @RequestParam String userId) {
+                                          @RequestParam String userId,
+                                          @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(ociUserApiKeyService.listApiKeys(tenantId, userId));
+            Tenant tenant = tenantService.getById(tenantId);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(null, tenantId);
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "api-keys:" + tenantId + ":" + userId), effectiveIamTenant(tenant));
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<java.util.List<com.nodewebzsz.ociserver.pojo.response.OciUserApiKeyResp>> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> ociUserApiKeyService.listApiKeys(tenantId, userId),
+                            list -> list != null
+                    );
+            return ApiResponse.success(new ArrayList<com.nodewebzsz.ociserver.pojo.response.OciUserApiKeyResp>(res.getValue()));
         } catch (IllegalArgumentException e) {
             return ApiResponse.error(400, e.getMessage());
         } catch (Exception e) {
@@ -844,13 +884,16 @@ public class TenantController extends BaseController{
     }
 
     /**
-     * 为指定 OCI 用户创建/上传 API 密钥（自动生成时仅本次响应返回私钥，强制 no-store 禁止缓存）
+     * 为指定 OCI 用户创建/上传 API 密钥（自动生成时仅本次响应返回私钥，强制 no-store 禁止缓存，成功后驱逐 IAM 缓存）
      */
     @PostMapping("/oracle-users/api-keys/create")
     @ResponseBody
     public ResponseEntity<ApiResponse> createOciUserApiKey(
             @RequestBody @Valid com.nodewebzsz.ociserver.pojo.request.CreateOciUserApiKeyRequest request) {
         ApiResponse body = ociUserApiKeyService.createUserApiKey(request);
+        if (body != null && body.isSuccess()) {
+            evictTenantIamSafe(request.getTenantId());
+        }
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(body);
@@ -866,6 +909,7 @@ public class TenantController extends BaseController{
         try {
             ociUserApiKeyService.deleteApiKey(Long.valueOf(request.getTenantId()),
                     request.getUserId(), request.getFingerprint());
+            evictTenantIamSafe(request.getTenantId());
             return ApiResponse.success("API 密钥已吊销");
         } catch (IllegalArgumentException e) {
             return ApiResponse.error(400, e.getMessage());
@@ -876,13 +920,33 @@ public class TenantController extends BaseController{
     }
 
     /**
-     * 查询指定 OCI 用户的 S3 密钥、Auth Token 及能力开关汇总
+     * 查询指定 OCI 用户的 S3 密钥、Auth Token 及能力开关汇总（接入 L3 3 分钟 IAM 缓存）
      */
     @GetMapping("/oracle-users/credentials")
     @ResponseBody
     public ApiResponse getOciUserCredentials(@RequestParam String tenantId,
-                                             @RequestParam String userId) {
-        return ociUserCredentialsService.getUserCredentialsSummary(tenantId, userId);
+                                             @RequestParam String userId,
+                                             @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
+        try {
+            Tenant tenant = safeGetTenant(tenantId);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + tenantId;
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "creds:" + tenantId + ":" + userId), effectiveIamTenant(tenant));
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<ApiResponse> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> ociUserCredentialsService.getUserCredentialsSummary(tenantId, userId),
+                            r -> r != null && r.isSuccess()
+                    );
+            return res.getValue();
+        } catch (Exception e) {
+            return ociUserCredentialsService.getUserCredentialsSummary(tenantId, userId);
+        }
     }
 
     /**
@@ -891,11 +955,15 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/secret-keys/create")
     @ResponseBody
     public ResponseEntity<ApiResponse> createOciCustomerSecretKey(@RequestBody Map<String, Object> body) {
+        String tid = body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "";
         ApiResponse resp = ociUserCredentialsService.createCustomerSecretKey(
-                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                tid,
                 body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
                 body != null && body.get("displayName") != null ? String.valueOf(body.get("displayName")) : ""
         );
+        if (resp != null && resp.isSuccess()) {
+            evictTenantIamSafe(tid);
+        }
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(resp);
@@ -907,11 +975,16 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/secret-keys/delete")
     @ResponseBody
     public ApiResponse deleteOciCustomerSecretKey(@RequestBody Map<String, Object> body) {
-        return ociUserCredentialsService.deleteCustomerSecretKey(
-                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+        String tid = body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "";
+        ApiResponse resp = ociUserCredentialsService.deleteCustomerSecretKey(
+                tid,
                 body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
                 body != null && body.get("keyId") != null ? String.valueOf(body.get("keyId")) : ""
         );
+        if (resp != null && resp.isSuccess()) {
+            evictTenantIamSafe(tid);
+        }
+        return resp;
     }
 
     /**
@@ -920,11 +993,15 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/auth-tokens/create")
     @ResponseBody
     public ResponseEntity<ApiResponse> createOciAuthToken(@RequestBody Map<String, Object> body) {
+        String tid = body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "";
         ApiResponse resp = ociUserCredentialsService.createAuthToken(
-                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+                tid,
                 body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
                 body != null && body.get("description") != null ? String.valueOf(body.get("description")) : ""
         );
+        if (resp != null && resp.isSuccess()) {
+            evictTenantIamSafe(tid);
+        }
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(resp);
@@ -936,11 +1013,16 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/auth-tokens/delete")
     @ResponseBody
     public ApiResponse deleteOciAuthToken(@RequestBody Map<String, Object> body) {
-        return ociUserCredentialsService.deleteAuthToken(
-                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+        String tid = body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "";
+        ApiResponse resp = ociUserCredentialsService.deleteAuthToken(
+                tid,
                 body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
                 body != null && body.get("tokenId") != null ? String.valueOf(body.get("tokenId")) : ""
         );
+        if (resp != null && resp.isSuccess()) {
+            evictTenantIamSafe(tid);
+        }
+        return resp;
     }
 
     /**
@@ -949,8 +1031,9 @@ public class TenantController extends BaseController{
     @PostMapping("/oracle-users/capabilities")
     @ResponseBody
     public ApiResponse updateOciUserCapabilities(@RequestBody Map<String, Object> body) {
-        return ociUserCredentialsService.updateUserCapabilities(
-                body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "",
+        String tid = body != null && body.get("tenantId") != null ? String.valueOf(body.get("tenantId")) : "";
+        ApiResponse resp = ociUserCredentialsService.updateUserCapabilities(
+                tid,
                 body != null && body.get("userId") != null ? String.valueOf(body.get("userId")) : "",
                 readOptionalBool(body, "canUseConsolePassword"),
                 readOptionalBool(body, "canUseApiKeys"),
@@ -958,15 +1041,39 @@ public class TenantController extends BaseController{
                 readOptionalBool(body, "canUseCustomerSecretKeys"),
                 readOptionalBool(body, "canUseSmtpCredentials")
         );
+        if (resp != null && resp.isSuccess()) {
+            evictTenantIamSafe(tid);
+        }
+        return resp;
     }
 
     /**
-     * 只读审计租户下所有 IAM Policy 与高危提权语句
+     * 只读审计租户下所有 IAM Policy 与高危提权语句（接入 L3 3 分钟 IAM 缓存）
      */
     @GetMapping("/oracle-policies")
     @ResponseBody
-    public ApiResponse listOciPoliciesAudit(@RequestParam String tenantId) {
-        return ociUserCredentialsService.listPoliciesAudit(tenantId);
+    public ApiResponse listOciPoliciesAudit(@RequestParam String tenantId,
+                                            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
+        try {
+            Tenant tenant = safeGetTenant(tenantId);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + tenantId;
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "policies:" + tenantId), effectiveIamTenant(tenant));
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<ApiResponse> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> ociUserCredentialsService.listPoliciesAudit(tenantId),
+                            r -> r != null && r.isSuccess()
+                    );
+            return res.getValue();
+        } catch (Exception e) {
+            return ociUserCredentialsService.listPoliciesAudit(tenantId);
+        }
     }
 
     private static Boolean readOptionalBool(Map<String, Object> body, String key) {
@@ -977,14 +1084,28 @@ public class TenantController extends BaseController{
     }
 
     /**
-     * 获取当前租户的密码策略
+     * 获取当前租户的密码策略（接入 L3 3 分钟 IAM 缓存）
      */
     @PostMapping("/oracle-users/getPasspolicy")
     @ResponseBody
     public ApiResponse getPasspolicy(@RequestBody UpdatePasswordPolicyRequest request) {
         try {
-            List<PasswordPolicyDetail> policyDetailList = tenantService.getPasspolicy(request.getTenantId());
-            return ApiResponse.success(policyDetailList);
+            Tenant tenant = safeGetTenant(request.getTenantId());
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + request.getTenantId();
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "passpolicy:" + request.getTenantId()), tenant);
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<List<PasswordPolicyDetail>> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            Boolean.TRUE.equals(request.getRefresh()),
+                            () -> tenantService.getPasspolicy(request.getTenantId()),
+                            list -> list != null && !list.isEmpty()
+                    );
+            return ApiResponse.success(new ArrayList<PasswordPolicyDetail>(res.getValue()));
         } catch (Exception e) {
             log.warn("获取密码策略失败: " + e.getMessage());
             return ApiResponse.error("获取密码策略失败");
@@ -1013,23 +1134,43 @@ public class TenantController extends BaseController{
      * @return 用户列表
      */
     @GetMapping("/oracle-users")
-    public ResponseEntity<List<UserRes>> getUsers(@RequestParam String tenantId) {
+    public ResponseEntity<List<UserRes>> getUsers(
+            @RequestParam String tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            List<UserRes> users = tenantService.listUsers(tenantId).stream()
-                    .map(user -> new UserRes
-                            (
-                                    user.getId(),
-                                    user.getName(),
-                                    user.getLifecycleState().name(),
-                                    user.getId(),
-                                    user.getEmail(),
-                                    user.getLastSuccessfulLoginTime(),
-                                    user.getTimeCreated(),
-                                    extractDomain(user.getName())
-                            ))
-                    .collect(Collectors.toList());
-            ManagedAccountAccessService.enrichUsers(tenantService.getById(Long.valueOf(tenantId)), users);
-            // 模拟数据：无用户且开关开启时返回 demo 用户
+            Tenant tenant = safeGetTenant(tenantId);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + tenantId;
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "users:" + tenantId), tenant);
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<List<UserRes>> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> {
+                                List<UserRes> loaded = tenantService.listUsers(tenantId).stream()
+                                        .map(user -> new UserRes
+                                                (
+                                                        user.getId(),
+                                                        user.getName(),
+                                                        user.getLifecycleState().name(),
+                                                        user.getId(),
+                                                        user.getEmail(),
+                                                        user.getLastSuccessfulLoginTime(),
+                                                        user.getTimeCreated(),
+                                                        extractDomain(user.getName())
+                                                ))
+                                        .collect(Collectors.toList());
+                                ManagedAccountAccessService.enrichUsers(tenant, loaded);
+                                return loaded;
+                            },
+                            list -> list != null && !list.isEmpty()
+                    );
+            List<UserRes> users = new ArrayList<UserRes>(res.getValue());
+            // 模拟数据：无用户且开关开启时返回 demo 用户（不写入真实缓存）
             if (users.isEmpty() && mockDataService.isMockEnabled()) {
                 return ResponseEntity.ok(mockDataService.userList());
             }
@@ -1049,24 +1190,42 @@ public class TenantController extends BaseController{
     public ResponseEntity<List<UserRes>> getPageUsers(@RequestParam(defaultValue = "10") int size, // 默认改为20
                                                   @RequestParam(defaultValue = "0") int page,
                                                   @RequestParam String tenantId,
+                                                  @RequestParam(value = "refresh", defaultValue = "false") boolean refresh,
                                                       Model model) {
         try {
-            List<UserRes> users = tenantService.getPageUsers(tenantId).stream()
-                    .map(user -> new UserRes
-                            (
-                                    user.getId(),
-                                    user.getName(),
-                                    user.getLifecycleState().name(),
-                                    user.getId(),
-                                    user.getEmail(),
-                                    user.getLastSuccessfulLoginTime(),
-                                    user.getTimeCreated(),
-                                    extractDomain(user.getName())
-                            ))
-                    .collect(Collectors.toList());
-            ManagedAccountAccessService.enrichUsers(tenantService.getById(Long.valueOf(tenantId)), users);
+            Tenant tenant = safeGetTenant(tenantId);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + tenantId;
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "users-page:" + tenantId), tenant);
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<List<UserRes>> res =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> {
+                                List<UserRes> loaded = tenantService.getPageUsers(tenantId).stream()
+                                        .map(user -> new UserRes
+                                                (
+                                                        user.getId(),
+                                                        user.getName(),
+                                                        user.getLifecycleState().name(),
+                                                        user.getId(),
+                                                        user.getEmail(),
+                                                        user.getLastSuccessfulLoginTime(),
+                                                        user.getTimeCreated(),
+                                                        extractDomain(user.getName())
+                                                ))
+                                        .collect(Collectors.toList());
+                                ManagedAccountAccessService.enrichUsers(tenant, loaded);
+                                return loaded;
+                            },
+                            list -> list != null && !list.isEmpty()
+                    );
             Page<UserRes> emptyPage = PageUtils.createEmptyPage(page, size);
-            return ResponseEntity.ok(users);
+            return ResponseEntity.ok(new ArrayList<UserRes>(res.getValue()));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Collections.emptyList());
@@ -1313,7 +1472,11 @@ public class TenantController extends BaseController{
     @PostMapping("/resetAccountFactor")
     @ResponseBody
     public ApiResponse resetAccountFactor(@RequestParam String tenantId) {
-        return tenantService.resetAccountFactor(Long.valueOf(tenantId));
+        ApiResponse result = tenantService.resetAccountFactor(Long.valueOf(tenantId));
+        if (result.isSuccess()) {
+            evictTenantIamSafe(tenantId);
+        }
+        return result;
 
     }
 
@@ -1504,6 +1667,9 @@ public class TenantController extends BaseController{
             }
             Tenant tenant = tenantService.getById(Long.parseLong(tenantIdStr));
             Map<String, Object> result = MFAUtils.enableEmailMFA(tenant, enableEmail, null);
+            if (Boolean.TRUE.equals(result.get("success"))) {
+                evictTenantIamSafe(tenantIdStr);
+            }
 
             return result;
 
@@ -1516,19 +1682,36 @@ public class TenantController extends BaseController{
     }
 
     /**
-     * 获取MFA状态
+     * 获取MFA状态（接入 L3 3 分钟 IAM 缓存，支持 refresh 强刷）
      */
     @GetMapping("/mfa/status")
     @ResponseBody
-    public Map<String, Object> getMfaStatus(@RequestParam String tenantId) {
+    public Map<String, Object> getMfaStatus(
+            @RequestParam String tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         Map<String, Object> response = new HashMap<>();
 
         try {
             Tenant tenant = tenantService.getById(Long.parseLong(tenantId));
-            Map<String, Object> mfaConfig = MFAUtils.getMFAConfiguration(tenant);
+            String tenancy = tenant != null
+                    ? com.nodewebzsz.ocicommon.cache.OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId())
+                    : "tid:" + tenantId;
+            com.nodewebzsz.ocicommon.cache.OciCacheKey cacheKey =
+                    OciCredentialScope.key(OciCacheKey.ofTenancy(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM, tenancy, "mfa-status:" + tenantId), tenant);
+            com.nodewebzsz.ocicommon.cache.OciCacheResult<Map<String, Object>> cacheRes =
+                    com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().getOrLoad(
+                            com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM,
+                            cacheKey,
+                            refresh,
+                            () -> MFAUtils.getMFAConfiguration(tenant),
+                            m -> m != null && Boolean.TRUE.equals(m.get("success"))
+                    );
+            Map<String, Object> mfaConfig = cacheRes.getValue();
             if ((Boolean) mfaConfig.get("success")) {
                 response.put("success", true);
                 response.put("data", mfaConfig);
+                response.put("cached", cacheRes.isCached());
                 response.put("message", "获取MFA状态成功");
             } else {
                 response.put("success", false);
@@ -1543,6 +1726,40 @@ public class TenantController extends BaseController{
 
         return response;
     }
+
+    private Tenant effectiveIamTenant(Tenant tenant) {
+        if (tenant != null && tenant.getParenId() != null && tenant.getParenId() > 0) {
+            Tenant parent = tenantService.getById(tenant.getParenId());
+            if (parent != null) {
+                return parent;
+            }
+        }
+        return tenant;
+    }
+
+    private Tenant safeGetTenant(String tenantId) {
+        if (tenantId == null || tenantId.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return tenantService.getById(Long.valueOf(tenantId.trim()));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void evictTenantIamSafe(Object tenantIdObj) {
+        if (ociCacheInvalidator == null || tenantIdObj == null) {
+            return;
+        }
+        try {
+            Long tid = Long.valueOf(String.valueOf(tenantIdObj).trim());
+            ociCacheInvalidator.evictTenantDomains(tid, com.nodewebzsz.ocicommon.cache.OciCacheDomain.IAM);
+        } catch (Exception ignored) {
+        }
+    }
+
+
 
     /**
      * 启用邮件服务
@@ -1672,15 +1889,19 @@ public class TenantController extends BaseController{
             @RequestParam Long tenantId,
             @RequestParam(defaultValue = "compute") String serviceName,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int pageSize) {
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            Tenant tenant = tenantService.getById(tenantId);
+            Tenant tenant = QuotaRequestTenant.getAuthorizedTenant(tenantId);
+            if (tenant == null) {
+                tenant = tenantService.getById(tenantId);
+            }
             if (tenant == null) {
                 Map<String, Object> err = new HashMap<>();
                 err.put("error", "租户不存在");
                 return ResponseEntity.badRequest().body(err);
             }
-            Map<String, Object> pagedResult = OciLimitsUtils.getSingleServiceQuotasPaged(tenant, serviceName, page, pageSize);
+            Map<String, Object> pagedResult = OciLimitsUtils.getSingleServiceQuotasPaged(tenant, serviceName, page, pageSize, refresh);
             Map<String, Object> result = new HashMap<>();
             result.put("region", tenant.getRegion() != null ? tenant.getRegion() : "");
             result.put("regionEn", tenant.getRegionEn() != null ? tenant.getRegionEn() : "");
@@ -1700,7 +1921,9 @@ public class TenantController extends BaseController{
      */
     @GetMapping("/quota/always-free-summary")
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> getTenantAlwaysFreeSummary(@RequestParam Long tenantId) {
+    public ResponseEntity<Map<String, Object>> getTenantAlwaysFreeSummary(
+            @RequestParam Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
             Tenant tenant = tenantService.getById(tenantId);
             if (tenant == null) {
@@ -1709,7 +1932,7 @@ public class TenantController extends BaseController{
                 err.put("error", "租户不存在");
                 return ResponseEntity.badRequest().body(err);
             }
-            return ResponseEntity.ok(OciLimitsUtils.getAlwaysFreeSummary(tenant));
+            return ResponseEntity.ok(OciLimitsUtils.getAlwaysFreeSummary(tenant, refresh));
         } catch (Exception e) {
             log.error("获取 Always Free 配额汇总失败, tenantId: {}", tenantId, e);
             Map<String, Object> err = new HashMap<>();

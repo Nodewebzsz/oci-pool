@@ -104,16 +104,7 @@ struct SystemMessagesView: View {
 
                 // 消息列表
                 if isLoading && messages.isEmpty {
-                    OciCard(palette: palette) {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text(L("正在加载站内消息列表…"))
-                                .font(.system(size: 13))
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                    }
+                    OciSkeletonQuotaRows(count: 4, headerHint: "正在加载站内消息列表…", palette: palette)
                 } else if visibleMessages.isEmpty {
                     OciCard(palette: palette) {
                         VStack(spacing: 8) {

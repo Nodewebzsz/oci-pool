@@ -46,7 +46,7 @@ struct AiChatView: View {
         }
         .onDisappear { model.teardown() }
         .onReceive(NotificationCenter.default.publisher(for: .ociReloadCurrentPage)) { _ in
-            Task { await model.loadTenants() }
+            Task { await model.loadTenants(refreshModels: true) }
         }
         .onReceive(navigation.$aiChatOpenToken) { _ in
             model.consumePendingTenant()

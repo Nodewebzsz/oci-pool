@@ -55,7 +55,7 @@ function NetworkPage() {
     } catch (_) {}
   };
 
-  const loadOverview = React.useCallback(async () => {
+  const loadOverview = React.useCallback(async (refresh = false) => {
     if (!tenantId) {
       setOverview(null);
       setActiveVcn(null);
@@ -66,7 +66,7 @@ function NetworkPage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const json = await window.ociServices.network.overview({ tenantId });
+      const json = await window.ociServices.network.overview({ tenantId, refresh: refresh ? true : undefined });
       if (seq !== reqSeqRef.current) return;
       setOverview(unwrap(json, tr('net.loadOverviewFail')));
     } catch (e) {
@@ -78,7 +78,7 @@ function NetworkPage() {
     }
   }, [tenantId, tr]);
 
-  const loadVcnDetail = React.useCallback(async (vcn) => {
+  const loadVcnDetail = React.useCallback(async (vcn, refresh = false) => {
     if (!tenantId || !vcn) return;
     setDetailLoading(true);
     setErrorMsg('');
@@ -87,6 +87,7 @@ function NetworkPage() {
         tenantId,
         vcnId: vcn.id,
         compartmentId: vcn.compartmentId || undefined,
+        refresh: refresh ? true : undefined,
       });
       setVcnDetail(unwrap(json, tr('net.loadDetailFail')));
     } catch (e) {
@@ -598,7 +599,7 @@ function NetworkPage() {
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <Button size="sm" variant="outline" icon="copy" onClick={() => copyText(vcn.id, tr('net.copiedVcnOcid'))}>{tr('net.copyOcid')}</Button>
-            <Button size="sm" variant="outline" icon="refresh-cw" loading={detailLoading} onClick={() => loadVcnDetail(activeVcn)}>{tr('net.refresh')}</Button>
+            <Button size="sm" variant="outline" icon="refresh-cw" loading={detailLoading} onClick={() => loadVcnDetail(activeVcn, true)}>{tr('net.refresh')}</Button>
           </div>
         </div>
 
@@ -900,7 +901,7 @@ function NetworkPage() {
           <Button variant="primary" size="sm" icon="plus" disabled={!overview || !canManage} onClick={openCreateVcnModal}>
             {tr('net.createVcnBtn')}
           </Button>
-          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={loadOverview}>
+          <Button variant="outline" size="sm" icon="refresh-cw" loading={loading} onClick={() => loadOverview(true)}>
             {tr('common.refresh')}
           </Button>
         </div>

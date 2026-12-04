@@ -7,6 +7,7 @@ import com.nodewebzsz.dao.repository.OracleInstanceDetailRepository;
 import com.nodewebzsz.dao.repository.TenantRepository;
 import com.nodewebzsz.dao.repository.TenantSocialRepository;
 import com.nodewebzsz.dao.repository.TenantEmailConfigRepository;
+import com.nodewebzsz.ociserver.config.context.QuotaRequestTenant;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
@@ -101,6 +102,9 @@ public class OciPermissionAspect {
         rule("TenantController", "updateUserState", "tenant", 0, "tenantId", "DOMAIN_USER_MANAGE");
         rule("TenantController", "getAuditLogs", "tenant", 0, "tenantId", "AUDIT_READ");
         rule("TenantController", "getSecurityRules,getAllBootVolumes", "tenant", 0, "", "BASIC_READ");
+        rule("TenantController", "listOciPoliciesAudit,getOciUserCredentials,listOciUserApiKeys", "home-tenant", 0, "", "USER_READ");
+        rule("TenantController", "getSubscribedData,getRegionSummary,getUnsubscribedRegions,getTenantQuota,getTenantAlwaysFreeSummary",
+                "tenant", 0, "", "BASIC_READ");
         rule("TenantController", "getUsers", "tenant", 0, "", "USER_READ");
         rule("TenantController", "getPageUsers", "tenant", 2, "", "USER_READ");
         rule("TenantController", "groups", "tenant", 0, "tenantId", "USER_READ");
@@ -162,11 +166,14 @@ public class OciPermissionAspect {
         if (value instanceof Collection) {
             for (Object id : (Collection<?>) value) check(rule, id);
         } else {
-            check(rule, value);
+            Tenant authorizedTenant = check(rule, value);
+            if (QuotaRequestTenant.isQuotaMethod(type, method)) {
+                QuotaRequestTenant.setAuthorizedTenant(authorizedTenant);
+            }
         }
     }
 
-    private void check(Rule rule, Object value) {
+    private Tenant check(Rule rule, Object value) {
         Tenant tenant;
         if (value instanceof Tenant) {
             // 重新读取，避免异步任务持有更新权限前的实体快照。
@@ -178,30 +185,35 @@ public class OciPermissionAspect {
             for (Tenant identity : identities) {
                 for (String permission : rule.permissions) OciPermissions.require(identity, permission);
             }
-            return;
+            return null;
         } else if ("instance".equals(rule.source)) {
             String id = value == null ? "" : value.toString();
             InstanceDetails instance = id.startsWith("ocid1.instance.") ? instanceRepository.findByInstanceId(id)
                     : instanceRepository.findById(id(value)).orElse(null);
-            if (instance == null) { deny(); return; }
+            if (instance == null) { deny(); return null; }
             tenant = tenantRepository.findById(instance.getTenantId()).orElse(null);
         } else if ("db".equals(rule.source)) {
             com.nodewebzsz.dao.entity.DbConfig db = dbRepository.findById(id(value)).orElse(null);
-            if (db == null) { deny(); return; }
+            if (db == null) { deny(); return null; }
             tenant = tenantRepository.findById(db.getTenantId()).orElse(null);
         } else if ("social".equals(rule.source)) {
             com.nodewebzsz.dao.entity.TenantSocial social = socialRepository.findById(id(value)).orElse(null);
-            if (social == null) { deny(); return; }
+            if (social == null) { deny(); return null; }
             tenant = tenantRepository.findById(social.getTenantId()).orElse(null);
         } else if ("email-config".equals(rule.source)) {
             com.nodewebzsz.dao.entity.TenantEmailConfig config = emailConfigRepository.findById(id(value)).orElse(null);
-            if (config == null) { deny(); return; }
+            if (config == null) { deny(); return null; }
             tenant = tenantRepository.findById(config.getTenantId()).orElse(null);
         } else {
             tenant = tenantRepository.findById(id(value)).orElse(null);
         }
-        if (tenant == null) { deny(); return; }
+        if (tenant == null) { deny(); return null; }
         for (String permission : rule.permissions) OciPermissions.require(tenant, permission);
+        if ("home-tenant".equals(rule.source) && tenant.getParenId() != null && tenant.getParenId() > 0) {
+            Tenant home = tenantRepository.findById(tenant.getParenId()).orElse(tenant);
+            for (String permission : rule.permissions) OciPermissions.require(home, permission);
+        }
+        return tenant;
     }
 
     private void authorizeTraffic(Object instanceId, Object tenantIds) {

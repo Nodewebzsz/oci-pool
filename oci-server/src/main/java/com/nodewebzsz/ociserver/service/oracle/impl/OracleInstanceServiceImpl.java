@@ -1,5 +1,9 @@
 package com.nodewebzsz.ociserver.service.oracle.impl;
 
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
 import cn.hutool.json.JSONUtil;
 import com.nodewebzsz.dao.entity.CloudSshConn;
 import com.nodewebzsz.dao.entity.CloudTenancy;
@@ -118,6 +122,9 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
     @Resource
     private TenantRepository tenantRepository;
+
+    @Resource
+    private OciMutationMonitor ociMutationMonitor;
 
     @Resource
     private OciClassLoader ociClassLoader;
@@ -573,6 +580,11 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
             // 发送终止请求
             computeClient.terminateInstance(terminateInstanceRequest);
+            OciApiCacheManager.global().evictBySubKey(OciCacheDomain.VNIC, instanceId);
+            ociMutationMonitor.watch(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()),
+                    () -> instanceHasTerminated(tenant, instanceId),
+                    OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE,
+                    OciCacheDomain.BLOCK_STORAGE, OciCacheDomain.NETWORK, OciCacheDomain.VNIC);
 
             // 终止请求发送成功
             log.debug("实例终止请求已发送,实例ID: " + instanceId);
@@ -582,6 +594,19 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
             throw new RuntimeException(e);
         }
         return ResponseEntity.ok().body("success");
+    }
+
+    private boolean instanceHasTerminated(Tenant tenant, String instanceId) {
+        try (ComputeClient client = ComputeClient.builder().clientConfigurator(ProxyContext.get())
+                .build(OciUtils.getProvider(tenant))) {
+            Instance instance = client.getInstance(GetInstanceRequest.builder().instanceId(instanceId).build()).getInstance();
+            return instance != null && instance.getLifecycleState() == Instance.LifecycleState.Terminated;
+        } catch (BmcException error) {
+            if (error.getStatusCode() == 404) {
+                return true;
+            }
+            throw error;
+        }
     }
 
     @Override
@@ -1088,7 +1113,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
             String newPublicIp = "";
             Vnic vnic = getVnicById(request.getVnicId(),computeClient,provider,vnClient);
             if (CollectionUtils.isEmpty(cidrs)){
-                newPublicIp = reassignEphemeralPublicIp(vnic,vnClient,provider.getTenantId());
+                newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId(), tenant, instanceId);
                 // 9. 构建成功响应
                 Map<String, String> details = new HashMap<>();
                 details.put("oldIp", publicIpsDb);
@@ -1111,7 +1136,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
             do {
                 try {
-                    newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId());
+                    newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId(), tenant, instanceId);
                     int randomIntInterval = ThreadLocalRandom.current().nextInt(60 * 1000, 80 * 1000);
 
                     if (!OciUtils.isIpInCidrList(newPublicIp, cidrs)) {
@@ -1279,6 +1304,9 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
                                 .bootVolumeId(bootVolume.getId())
                                 .updateBootVolumeDetails(updateDetails)
                                 .build());
+                ociMutationMonitor.watch(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()),
+                        () -> bootVolumeResizeSettled(tenant, bootVolume.getId(), bootVolumeSize),
+                        OciCacheDomain.BLOCK_STORAGE, OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
                 instanceDetails.setBootVolumeSizeInGBs(bootVolumeSize);
                 oracleInstanceDetailRepository.saveAndFlush(instanceDetails);
                 return ResponseEntity.ok(ApiResponse.builder().success(true).message("引导卷扩容成功").build());
@@ -1290,6 +1318,20 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
             log.error("引导卷扩容失败", e);
             return ResponseEntity.internalServerError()
                     .body(ApiResponse.builder().success(false).message("引导卷扩容失败: " + e.getMessage()).build());
+        }
+    }
+
+    private boolean bootVolumeResizeSettled(Tenant tenant, String volumeId, long size) {
+        try (BlockstorageClient client = BlockstorageClient.builder().clientConfigurator(ProxyContext.get())
+                .build(OciUtils.getProvider(tenant))) {
+            BootVolume volume = client.getBootVolume(GetBootVolumeRequest.builder().bootVolumeId(volumeId).build()).getBootVolume();
+            return volume != null && volume.getLifecycleState() == BootVolume.LifecycleState.Available
+                    && Objects.equals(volume.getSizeInGBs(), size);
+        } catch (BmcException error) {
+            if (error.getStatusCode() == 404) {
+                return true;
+            }
+            throw error;
         }
     }
 
@@ -1621,7 +1663,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
             String newPublicIp = "";
             Vnic vnic = getVnic(computeClient, vnClient, instanceId, tenant.getTenancy());
             if (CollectionUtils.isEmpty(cidrs)){
-                newPublicIp = reassignEphemeralPublicIp(vnic,vnClient,provider.getTenantId());
+                newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId(), tenant, instanceId);
                 // 9. 构建成功响应
                 Map<String, String> details = new HashMap<>();
                 details.put("oldIp", publicIpsDb);
@@ -1647,7 +1689,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
             do {
                 try {
-                    newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId());
+                    newPublicIp = reassignEphemeralPublicIp(vnic, vnClient, provider.getTenantId(), tenant, instanceId);
                     int randomIntInterval = ThreadLocalRandom.current().nextInt(60 * 1000, 80 * 1000);
 
                     if (!OciUtils.isIpInCidrList(newPublicIp, cidrs)) {
@@ -1725,7 +1767,8 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
      * @param compartmentId
      * @return
      */
-    public String reassignEphemeralPublicIp(Vnic vnic,VirtualNetworkClient virtualNetworkClient,String compartmentId) {
+    private String reassignEphemeralPublicIp(Vnic vnic, VirtualNetworkClient virtualNetworkClient,
+                                             String compartmentId, Tenant tenant, String instanceId) {
         if (vnic == null) {
             throw new RuntimeException("当前实例的VNIC不存在");
         }
@@ -1749,6 +1792,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
                         .publicIpId(existingPublicIpId)
                         .build();
                 virtualNetworkClient.deletePublicIp(deleteRequest);
+                invalidateInstanceIp(tenant, instanceId);
             }
         }
 
@@ -1766,6 +1810,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
                     .build();
 
             PublicIp reservedPublicIp = virtualNetworkClient.createPublicIp(createRequest).getPublicIp();
+            invalidateInstanceIp(tenant, instanceId);
 //            log.info("Reserved Public IP created: {}", reservedPublicIp.getIpAddress());
 
             // Step 2: 使用 UpdatePublicIpRequest 将 Reserved Public IP 关联到 VNIC
@@ -1778,12 +1823,21 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
                     .build();
 
             virtualNetworkClient.updatePublicIp(updateRequest);
+            invalidateInstanceIp(tenant, instanceId);
 //            log.info("Reserved Public IP attached to VNIC: " + reservedPublicIp.getIpAddress());
             return reservedPublicIp.getIpAddress();
         } catch (Exception e) {
             releaseUnusedPublicIps(compartmentId,virtualNetworkClient);
             throw new RuntimeException(e);
         }
+    }
+
+    private void invalidateInstanceIp(Tenant tenant, String instanceId) {
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        String region = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        OciApiCacheManager.global().evictBySubKey(OciCacheDomain.VNIC, instanceId);
+        OciApiCacheManager.global().evictByTenancyAndRegion(tenancy, region, OciCacheDomain.NETWORK,
+                OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
     }
 
     public void releaseUnusedPublicIps(String compartmentId,VirtualNetworkClient virtualNetworkClient) {

@@ -2162,6 +2162,37 @@ function ClockPanel({ nowTick }) {
   );
 }
 
+function useAiModels(tenantId) {
+  const [models, setModels] = React.useState([]);
+  const [loading, setLoading] = React.useState(false);
+  const requestId = React.useRef(0);
+
+  const loadModels = React.useCallback(async (refresh = false) => {
+    const id = ++requestId.current;
+    if (!refresh) setModels([]);
+    if (!tenantId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const rows = await window.ociServices.ai.modelsByTenant({ tenantId, refresh });
+      if (id === requestId.current) setModels(Array.isArray(rows) ? rows : []);
+    } catch (_) {
+      if (id === requestId.current) setModels([]);
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [tenantId]);
+
+  React.useEffect(() => {
+    loadModels();
+    return () => { requestId.current++; };
+  }, [loadModels]);
+
+  return { models, loading, loadModels };
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // AiConfigModalBody · 双面板(对齐原项目 aiConfigModal · openAiConfigModal)
 //   顶部:租户选择
@@ -2173,7 +2204,6 @@ function AiConfigModalBody() {
   const [tenants, setTenants] = React.useState([]);
   const [configs, setConfigs] = React.useState([]);
   const [tenantId, setTenantId] = React.useState('');
-  const [available, setAvailable] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
 
   const loadConfigs = React.useCallback(async () => {
@@ -2217,22 +2247,13 @@ function AiConfigModalBody() {
   };
   const vendorOf = (s) => (s || 'OCI');
 
-  React.useEffect(() => {
-    if (!tenantId) { setAvailable([]); return; }
-    let alive = true;
-    window.ociServices.ai.modelsByTenant({ tenantId })
-      .then(arr => {
-        if (!alive) return;
-        setAvailable((Array.isArray(arr) ? arr : []).map(m => ({
-          id: m.id,
-          label: m.name || m.modelName || m.id,
-          vendor: m.provider || 'OCI',
-          desc: m.description || m.name || '',
-        })));
-      })
-      .catch(() => { if (alive) setAvailable([]); });
-    return () => { alive = false; };
-  }, [tenantId]);
+  const { models, loading: modelsLoading, loadModels } = useAiModels(tenantId);
+  const available = models.map(m => ({
+    id: m.id,
+    label: m.name || m.modelName || m.id,
+    vendor: m.provider || 'OCI',
+    desc: m.description || m.name || '',
+  }));
 
   const tenant = tenants.find(t => String(t.id) === String(tenantId));
   const myConfigured = configs.filter(c => String(c.tenantId) === String(tenantId));
@@ -2300,6 +2321,8 @@ function AiConfigModalBody() {
             <Icon name="bot" size={13} style={{ color: 'var(--accent)' }} />
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-0)' }}>{tr('ai.available')}</span>
             <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--fg-3)' }}>{tr('ai.availableCount').replace('{n}', available.length)}</span>
+            <Button size="xs" variant="outline" icon="refresh-cw" disabled={!tenantId} loading={modelsLoading}
+              onClick={() => loadModels(true)}>{tr('common.refresh')}</Button>
           </div>
           <div style={{ flex: 1, overflow: 'auto', padding: 8 }}>
             {available.length === 0 ? (

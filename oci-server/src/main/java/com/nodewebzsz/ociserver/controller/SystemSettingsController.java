@@ -1,5 +1,7 @@
 package com.nodewebzsz.ociserver.controller;
 
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ociai.chat.ChatAiConfigService;
 import com.nodewebzsz.ociai.utils.OciAiChatUtils;
@@ -345,6 +347,9 @@ public class SystemSettingsController  extends BaseController{
         List<Map<String, Object>> result = new ArrayList<>();
 
         for (Tenant tenant : tenants) {
+            if (!OciPermissions.allows(tenant, "BASIC_READ")) {
+                continue;
+            }
             Map<String, Object> tenantData = new HashMap<>();
 
             // 租户信息
@@ -406,7 +411,9 @@ public class SystemSettingsController  extends BaseController{
      */
     @GetMapping("/ai/modelsByTenant")
     @ResponseBody
-    public ResponseEntity<?> getModelsByTenant(@RequestParam String tenantId) {
+    public ResponseEntity<?> getModelsByTenant(
+            @RequestParam String tenantId,
+            @RequestParam(defaultValue = "false") boolean refresh) {
         try {
             List<Tenant> tenants = tenantService.querySupportAiRecords(1);
             Tenant target = tenants.stream()
@@ -419,8 +426,9 @@ public class SystemSettingsController  extends BaseController{
             if (target == null) {
                 return ResponseEntity.ok(Collections.emptyList());
             }
+            OciPermissions.require(target, "BASIC_READ");
             List<ModelSummaryDef> models = new ArrayList<>();
-            List<ModelSummary> allAvailableModels = ociAiChatUtils.getAllAvailableModels(target);
+            List<ModelSummary> allAvailableModels = ociAiChatUtils.getAllAvailableModels(target, refresh);
             for (ModelSummary m : allAvailableModels) {
                 ModelSummaryDef def = new ModelSummaryDef();
                 def.setId(m.getId());
@@ -436,6 +444,8 @@ public class SystemSettingsController  extends BaseController{
                 return ResponseEntity.ok(mockDataService.aiModelsDef(tenantId));
             }
             return ResponseEntity.ok(models);
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("获取租户AI模型列表失败", e);
             if (mockDataService.isMockEnabled()) {

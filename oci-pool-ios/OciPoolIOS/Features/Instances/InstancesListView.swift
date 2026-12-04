@@ -17,6 +17,11 @@ struct InstancesListView: View {
     @State private var selectedTenant: String = "全部"
     @State private var selectedRegion: String = "全部"
     @State private var stateFilter: StateFilter = .all
+    @State private var busyInstanceIds: Set<InstanceItem.ID> = []
+
+    private var isInitialCoreLoading: Bool {
+        session.isInitialLoading(.core) && session.instances.isEmpty
+    }
 
     private var filteredInstances: [InstanceItem] {
         session.instances.filter { item in
@@ -173,16 +178,47 @@ struct InstancesListView: View {
                         let runningCount = session.instances.filter(\.isRunning).count
                         let stoppedCount = session.instances.count - runningCount
 
-                        stateChip(filter: .all, label: "全部 (\(session.instances.count))", dotColor: nil)
-                        stateChip(filter: .running, label: "运行中 (\(runningCount))", dotColor: palette.teal)
-                        stateChip(filter: .stopped, label: "已停止 (\(stoppedCount))", dotColor: palette.textTertiary)
+                        stateChip(filter: .all, label: isInitialCoreLoading ? "全部" : "全部 (\(session.instances.count))", dotColor: nil)
+                        stateChip(filter: .running, label: isInitialCoreLoading ? "运行中" : "运行中 (\(runningCount))", dotColor: palette.teal)
+                        stateChip(filter: .stopped, label: isInitialCoreLoading ? "已停止" : "已停止 (\(stoppedCount))", dotColor: palette.textTertiary)
                     }
                     .padding(.vertical, 1)
                 }
 
-                // 实例卡片列表
-                ForEach(filteredInstances) { item in
-                    instanceCard(item)
+                // 实例卡片列表（严格区分首屏骨架态、无实例空态与筛选无结果态）
+                if isInitialCoreLoading {
+                    OciSkeletonCardList(count: 3, lineCount: 3, showActionRow: true, palette: palette)
+                } else if filteredInstances.isEmpty {
+                    if session.instances.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "server.rack",
+                            title: "当前暂无云实例",
+                            subtitle: "可前往「抢机」发起开机任务，或在「租户」页面同步云端既有实例。",
+                            actionTitle: "前往抢机中心",
+                            actionSystemImage: "bolt.fill",
+                            palette: palette
+                        ) {
+                            session.selectedTab = .grab
+                        }
+                    } else {
+                        OciEmptyStateCard(
+                            systemImage: "line.3.horizontal.decrease.circle",
+                            title: "未找到匹配的实例",
+                            subtitle: "请尝试调整父租户、子区域、状态筛选或清空搜索关键词。",
+                            actionTitle: "重置筛选条件",
+                            actionSystemImage: "arrow.counterclockwise",
+                            palette: palette
+                        ) {
+                            searchText = ""
+                            selectedTenant = "全部"
+                            selectedRegion = "全部"
+                            stateFilter = .all
+                        }
+                    }
+                } else {
+                    ForEach(filteredInstances) { item in
+                        instanceCard(item)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -362,18 +398,34 @@ struct InstancesListView: View {
                     }
                     .buttonStyle(.plain)
 
+                    let isPowerBusy = busyInstanceIds.contains(item.id)
                     Button {
-                        Task { await session.toggleInstancePower(item) }
+                        guard !isPowerBusy else { return }
+                        Task {
+                            busyInstanceIds.insert(item.id)
+                            defer { busyInstanceIds.remove(item.id) }
+                            await session.toggleInstancePower(item)
+                        }
                     } label: {
-                        Label(L(item.isRunning ? "停止" : "启动"), systemImage: item.isRunning ? "power" : "play.fill")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(item.isRunning ? palette.danger : palette.onAccent)
-                            .padding(.horizontal, 9)
-                            .frame(height: 29)
-                            .background(item.isRunning ? palette.tile : palette.accent)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        HStack(spacing: 5) {
+                            if isPowerBusy {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(item.isRunning ? palette.danger : palette.onAccent)
+                            } else {
+                                Image(systemName: item.isRunning ? "power" : "play.fill")
+                            }
+                            Text(L(isPowerBusy ? "处理中" : (item.isRunning ? "停止" : "启动")))
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(item.isRunning ? palette.danger : palette.onAccent)
+                        .padding(.horizontal, 9)
+                        .frame(height: 29)
+                        .background(item.isRunning ? palette.tile : palette.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .disabled(isPowerBusy)
 
                     Spacer()
 

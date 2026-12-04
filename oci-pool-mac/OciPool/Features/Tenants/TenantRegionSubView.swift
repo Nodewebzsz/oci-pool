@@ -42,7 +42,7 @@ struct TenantRegionSubView: View {
             }
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
                 guard let t = tenant else { return }
-                Task { await model.refreshRegionSub(t) }
+                Task { await model.refreshRegionSub(t, refresh: true) }
             }
             if model.regionSubTab == 1 {
                 AppButton(title: "全选", systemImage: "checkmark.square", kind: .secondary) {

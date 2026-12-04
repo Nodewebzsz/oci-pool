@@ -3,6 +3,7 @@ package com.nodewebzsz.ociserver.config.interceptor;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ocicommon.enums.CloudTypeEnum;
 import com.nodewebzsz.ociserver.config.TenantProxyBinder;
+import com.nodewebzsz.ociserver.config.context.QuotaRequestTenant;
 import com.nodewebzsz.ociserver.config.context.RequestContextHolder;
 import com.nodewebzsz.ociserver.pojo.request.RequestContext;
 import com.nodewebzsz.ociserver.service.TenantService;
@@ -43,7 +44,8 @@ public class RequestContextInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        if (DispatcherType.ASYNC.equals(request.getDispatcherType())) {
+        // The quota permission check will load the requested tenant. Quota does not use the display name.
+        if (DispatcherType.ASYNC.equals(request.getDispatcherType()) || QuotaRequestTenant.isQuotaHandler(handler)) {
             return true;
         }
 

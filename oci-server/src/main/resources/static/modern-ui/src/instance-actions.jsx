@@ -1627,7 +1627,7 @@ function openNetworkManageModal(shell, inst) {
                 .then(j => {
                   if (!j?.success) throw new Error(j?.message || tr('inst.fdd1a5'));
                   shell.closeModal(); shell.showToast(j.message || tr('inst.0363ad').replace('{0}',s2.count), { kind: 'success' });
-                  loadVnics(true);
+                  loadVnics();
                 })
                 .catch(e => shell.showToast(tr('inst.18d423').replace('{0}',e.message || e), { kind: 'error' }));
             }}
@@ -1808,7 +1808,7 @@ function openNetworkManageModal(shell, inst) {
                 return;
               } else {
                 window.ociServices.instance.vnicCreateIpv6({ instanceId: String(inst.instanceId ?? ''), vnicId: vnic.vnicId, ipv6Count: s2.count })
-                  .then(j => { if (!j?.success) throw new Error(j?.message || tr('inst.9508c4')); shell.closeModal(); shell.showToast(j.message || tr('inst.6ed8f4'), { kind: 'success' }); loadVnics(true); })
+                  .then(j => { if (!j?.success) throw new Error(j?.message || tr('inst.9508c4')); shell.closeModal(); shell.showToast(j.message || tr('inst.6ed8f4'), { kind: 'success' }); loadVnics(); })
                   .catch(e => shell.showToast(tr('inst.82ac65').replace('{0}',e.message || e), { kind: 'error' }));
                 return;
               }
@@ -1897,7 +1897,7 @@ function openNetworkManageModal(shell, inst) {
                 if (j?.status !== 'success' && j?.success !== true) throw new Error(j?.message || tr('inst.095ee8'));
                 outcome = { message: j.message || tr('inst.ea7ffb'), details: j.details || null };
                 shell.showToast(outcome.message, { kind: 'success' });
-                loadVnics(true);
+                loadVnics();
               } catch (e) {
                 shell.showToast(tr('inst.ca82c1').replace('{0}',e.message || e), { kind: 'error' });
               } finally { running = false; paint(); }
@@ -1930,7 +1930,7 @@ function openNetworkManageModal(shell, inst) {
         try {
           const j = await window.ociServices.instance.vnicDelete({ instanceId: String(inst.instanceId ?? ''), vnicId: vnic.vnicId });
           if (!j?.success) throw new Error(j?.message || tr('inst.b3ac98'));
-          shell.showToast(tr('inst.1e5301').replace('{0}',vnic.name), { kind: 'warn' }); loadVnics(true);
+          shell.showToast(tr('inst.1e5301').replace('{0}',vnic.name), { kind: 'warn' }); loadVnics();
         } catch (e) { shell.showToast(tr('inst.a8f72d').replace('{0}',e.message || e), { kind: 'error' }); }
       },
     });

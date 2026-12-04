@@ -1,7 +1,12 @@
 package com.nodewebzsz.ociserver.service.impl;
 
+import com.nodewebzsz.dao.cache.OciCredentialScope;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.TenantRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ocicommon.enums.CloudTypeEnum;
 import com.nodewebzsz.ociserver.pojo.request.CostQueryRequest;
 import com.nodewebzsz.ociserver.pojo.response.CloudCostItem;
@@ -62,9 +67,29 @@ public class CloudBusinessServiceImpl implements CloudBusinessService {
                 return ApiResponse.success(Collections.emptyList());
             }
 
-            List<?> rawList = costService.queryCustomCost(tenant, costQueryRequest.getStartDate(), costQueryRequest.getEndDate());
-            List<?> result = convertRawList(rawList, cloudTypeEnum);
-            // 模拟数据：无费用数据且开关开启时返回 demo 费用
+            String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+            String subKey = cloudTypeEnum.name()
+                    + ":" + (costQueryRequest.getStartDate() != null ? costQueryRequest.getStartDate().trim() : "")
+                    + ":" + (costQueryRequest.getEndDate() != null ? costQueryRequest.getEndDate().trim() : "");
+            OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofTenancy(OciCacheDomain.DAILY_COST, tenancy, subKey), tenant);
+            boolean refresh = Boolean.TRUE.equals(costQueryRequest.getRefresh());
+
+            OciCacheResult<List<CloudCostItem>> cached = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.DAILY_COST,
+                    cacheKey,
+                    refresh,
+                    () -> {
+                        List<?> rawList = costService.queryCustomCost(tenant, costQueryRequest.getStartDate(), costQueryRequest.getEndDate());
+                        return convertRawList(rawList, cloudTypeEnum);
+                    },
+                    list -> list != null
+            );
+            List<CloudCostItem> result = new ArrayList<>();
+            for (CloudCostItem item : cached.getValue()) {
+                result.add(new CloudCostItem(item.getCloudType(), item.getResourceId(), item.getResourceType(),
+                        item.getSkuName(), item.getDay(), item.getCost()));
+            }
+            // 模拟数据：无费用数据且开关开启时返回 demo 费用（不写入真实缓存）
             if (result.isEmpty() && mockDataService.isMockEnabled()) {
                 return ApiResponse.success(mockDataService.costList());
             }

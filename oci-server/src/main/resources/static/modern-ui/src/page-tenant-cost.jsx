@@ -66,15 +66,17 @@ function TenantCostPage({ density, ctx, navigate }) {
     return () => { active = false; };
   }, [ctx?.tenantId]);
 
-  const loadRows = async (s, e) => {
+  const loadRows = async (s, e, forceRefresh = false) => {
     if (!ctx?.tenantId) return;
     setLoading(true);
     setError(null);
 
     try {
+      const payload = { tenantId: ctx.tenantId, startDate: s, endDate: e };
+      if (forceRefresh) payload.refresh = true;
       const j = await window.ociApi.request('/cost/query', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId: ctx.tenantId, startDate: s, endDate: e }),
+        body: JSON.stringify(payload),
       });
       const list = (j && Array.isArray(j.data)) ? j.data : [];
       setRows(list.map(r => ({
@@ -95,7 +97,7 @@ function TenantCostPage({ density, ctx, navigate }) {
     }
   };
 
-  const runQuery = () => {
+  const runQuery = (forceRefresh = false) => {
     let s, e;
     if (preset === 'today') { s = today; e = today; }
     else if (preset === 'month') { s = monthStart; e = today; }
@@ -104,7 +106,7 @@ function TenantCostPage({ density, ctx, navigate }) {
       shell.showToast(tr('tenant.f3e0fa'), { kind: 'error' });
       return;
     }
-    loadRows(s, e);
+    loadRows(s, e, forceRefresh);
   };
 
   // 初始加载本月费用
@@ -247,7 +249,7 @@ function TenantCostPage({ density, ctx, navigate }) {
           <Button variant="secondary" size="sm" icon="arrow-left" onClick={() => navigate('tenants')}>
             返回列表
           </Button>
-          <Button variant="secondary" size="sm" icon="refresh-cw" loading={loading} onClick={runQuery}>
+          <Button variant="secondary" size="sm" icon="refresh-cw" loading={loading} onClick={() => runQuery(true)}>
             刷新
           </Button>
         </div>
@@ -270,7 +272,7 @@ function TenantCostPage({ density, ctx, navigate }) {
               <span style={{ opacity: 0.9 }}>{error}</span>
             </div>
           </div>
-          <Button size="xs" variant="outline" onClick={runQuery}>重试</Button>
+          <Button size="xs" variant="outline" onClick={() => runQuery()}>重试</Button>
         </div>
       )}
 
@@ -345,7 +347,7 @@ function TenantCostPage({ density, ctx, navigate }) {
           variant="primary"
           icon="search"
           loading={loading}
-          onClick={runQuery}
+          onClick={() => runQuery()}
         >
           查询
         </Button>

@@ -23,6 +23,7 @@ struct TenantQuotaHubView: View {
     @State private var realTraffics: [TenantsBackendService.TenantTrafficItem] = []
     @State private var realTrafficTrend: TenantsBackendService.TenantTrafficTrend? = nil
     @State private var isLoading: Bool = false
+    @State private var loadedSubPages: Set<SubPage> = []
     @State private var showImportSheet: Bool = false
     @State private var showMoreActionsSheet: Bool = false
     @State private var showRenameSheet: Bool = false
@@ -38,6 +39,10 @@ struct TenantQuotaHubView: View {
 
     private var displayTenantTitle: String {
         session.isMasked ? PrivacyMasker.maskName(liveTenant.name) : liveTenant.name
+    }
+
+    private func isSubPageInitialLoading(_ page: SubPage, isEmpty: Bool) -> Bool {
+        !session.isDemoMode && isEmpty && (isLoading || !loadedSubPages.contains(page))
     }
 
     private var showsAlwaysFreeBanner: Bool {
@@ -148,6 +153,7 @@ struct TenantQuotaHubView: View {
                         quickBootRegion = regionCode
                         showQuickBootSheet = true
                     }
+                    .id(liveTenant.id)
                 case .security:
                     TenantSecurityRulesSectionView(tenant: liveTenant, session: session, palette: palette)
                 case .iam:
@@ -196,13 +202,14 @@ struct TenantQuotaHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    Task { await loadCurrentTab() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13.5, weight: .semibold))
+                if showsAlwaysFreeBanner {
+                    Button {
+                        Task { await loadCurrentTab(forceRefresh: true) }
+                    } label: {
+                        Label(L("刷新"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isLoading)
                 }
-                .disabled(isLoading)
 
                 Button {
                     showMoreActionsSheet = true
@@ -269,7 +276,7 @@ struct TenantQuotaHubView: View {
             await loadCurrentTab()
         }
         .refreshable {
-            await loadCurrentTab()
+            await loadCurrentTab(forceRefresh: true)
         }
     }
 
@@ -277,23 +284,29 @@ struct TenantQuotaHubView: View {
 
     @ViewBuilder
     private var quotaSection: some View {
+        let initialLoading = isSubPageInitialLoading(.quota, isEmpty: realQuotas.isEmpty)
         OciSectionHeader(
             title: "服务配额明细 (Service Limits)",
-            trailingText: isLoading ? "同步中…" : (realQuotas.isEmpty ? "实时查询" : "\(realQuotas.count) 项"),
+            trailingText: (isLoading || initialLoading) ? "同步中…" : (realQuotas.isEmpty ? "实时查询" : "\(realQuotas.count) 项"),
             palette: palette
         )
-        OciCard(palette: palette) {
-            VStack(spacing: 12) {
-                if !session.isDemoMode {
-                    if realQuotas.isEmpty {
-                        VStack(spacing: 6) {
-                            Text(L(isLoading ? "正在从 OCI 拉取实时服务配额…" : "暂无配额数据或该租户未授予 Limits 读取权限"))
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(palette.textSecondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 6)
-                    } else {
+        if !session.isDemoMode && initialLoading {
+            OciSkeletonQuotaRows(count: 5, headerHint: "正在从 OCI 拉取实时服务配额…", palette: palette)
+        } else if !session.isDemoMode && realQuotas.isEmpty {
+            OciEmptyStateCard(
+                systemImage: "gauge.with.dots.needle.bottom.50percent",
+                title: "暂无服务配额数据",
+                subtitle: "该租户可能尚未返回 Limits 指标，或 API 密钥缺少读取配额权限。",
+                actionTitle: "重新同步",
+                actionSystemImage: "arrow.clockwise",
+                palette: palette
+            ) {
+                Task { await loadCurrentTab(forceRefresh: true) }
+            }
+        } else {
+            OciCard(palette: palette) {
+                VStack(spacing: 12) {
+                    if !session.isDemoMode {
                         ForEach(realQuotas.prefix(20)) { q in
                             VStack(spacing: 5) {
                                 HStack {
@@ -313,30 +326,30 @@ struct TenantQuotaHubView: View {
                                 OciProgressBar(ratio: q.ratio, tint: q.ratio >= 0.9 ? palette.warning : palette.teal, track: palette.tile)
                             }
                         }
-                    }
-                } else {
-                    ForEach(demoLimits, id: \.name) { item in
-                        VStack(spacing: 5) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(L(item.name))
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(palette.textPrimary)
-                                    Text(L(item.sub))
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(palette.textSecondary)
+                    } else {
+                        ForEach(demoLimits, id: \.name) { item in
+                            VStack(spacing: 5) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(L(item.name))
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(palette.textPrimary)
+                                        Text(L(item.sub))
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(palette.textSecondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(L(item.used))
+                                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(palette.textPrimary)
+                                        Text(L(item.badge))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(toneColor(item.tone))
+                                    }
                                 }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(L(item.used))
-                                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(palette.textPrimary)
-                                    Text(L(item.badge))
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(toneColor(item.tone))
-                                }
+                                OciProgressBar(ratio: item.ratio, tint: toneColor(item.tone), track: palette.tile)
                             }
-                            OciProgressBar(ratio: item.ratio, tint: toneColor(item.tone), track: palette.tile)
                         }
                     }
                 }
@@ -348,13 +361,14 @@ struct TenantQuotaHubView: View {
 
     @ViewBuilder
     private var costSection: some View {
+        let costInitialLoading = isSubPageInitialLoading(.cost, isEmpty: realCosts.isEmpty)
         let totalCost = session.isDemoMode
             ? tenant.estimatedMonthlyUSD
             : (realCosts.isEmpty ? tenant.estimatedMonthlyUSD : realCosts.reduce(0) { $0 + $1.amount })
 
         OciSectionHeader(
             title: "近 30 日费用透视 (Usage API)",
-            trailingText: isLoading ? "查询中…" : (totalCost <= 0 ? "● 无隐性扣费" : "● 实时账单"),
+            trailingText: (isLoading || costInitialLoading) ? "查询中…" : (totalCost <= 0 ? "● 无隐性扣费" : "● 实时账单"),
             palette: palette
         )
         OciCard(palette: palette) {
@@ -365,12 +379,20 @@ struct TenantQuotaHubView: View {
                             Text(L("近 30 日累计费用"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.textSecondary)
-                            Text(String(format: "$%.2f", totalCost))
-                                .font(.system(size: 22, weight: .bold, design: .monospaced))
-                                .foregroundStyle(totalCost <= 0 ? palette.onSuccessSoft : palette.warning)
-                            Text(L(totalCost <= 0 ? "USD · 零扣费" : "USD · Usage API"))
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(palette.textTertiary)
+                            if costInitialLoading {
+                                OciSkeletonBlock(width: 92, height: 24, cornerRadius: 6, palette: palette)
+                                    .padding(.vertical, 2)
+                                Text(L("正在核对账单…"))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(palette.textTertiary)
+                            } else {
+                                Text(String(format: "$%.2f", totalCost))
+                                    .font(.system(size: 22, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(totalCost <= 0 ? palette.onSuccessSoft : palette.warning)
+                                Text(L(totalCost <= 0 ? "USD · 零扣费" : "USD · Usage API"))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(palette.textTertiary)
+                            }
                         }
                     }
                     OciRecessedBox(palette: palette, padding: 12) {
@@ -390,12 +412,19 @@ struct TenantQuotaHubView: View {
                 }
 
                 if !session.isDemoMode {
-                    if realCosts.isEmpty {
+                    if costInitialLoading {
+                        OciSkeletonQuotaRows(count: 4, headerHint: "正在从 OCI Usage API 查询近 30 日账单明细…", palette: palette)
+                    } else if realCosts.isEmpty {
                         OciRecessedBox(palette: palette, padding: 11) {
-                            Text(L(isLoading ? "正在从 OCI Usage API 查询近 30 日账单明细…" : "近 30 日无计费项明细（Always Free 免费套餐或账单未出账）"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.textSecondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark.seal")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(palette.onSuccessSoft)
+                                Text(L("近 30 日无计费项明细（Always Free 免费套餐或账单未出账）"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                     } else {
                         VStack(spacing: 7) {
@@ -431,48 +460,32 @@ struct TenantQuotaHubView: View {
 
     @ViewBuilder
     private var trafficSection: some View {
+        let trafficEmpty = (realTrafficTrend == nil || (realTrafficTrend?.egressGBPoints.isEmpty ?? true)) && realTraffics.isEmpty
+        let trafficInitialLoading = isSubPageInitialLoading(.traffic, isEmpty: trafficEmpty)
         OciSectionHeader(
             title: "近 7 日实例出站流量统计",
-            trailingText: isLoading ? "拉取中…" : (realTraffics.isEmpty ? "实时监控" : "\(realTraffics.count) 台实例"),
+            trailingText: (isLoading || trafficInitialLoading) ? "拉取中…" : (realTraffics.isEmpty ? "实时监控" : "\(realTraffics.count) 台实例"),
             palette: palette
         )
-        OciCard(palette: palette) {
-            VStack(spacing: 11) {
-                if session.isDemoMode {
-                    OciRecessedBox(palette: palette, padding: 12) {
-                        VStack(spacing: 6) {
-                            HStack {
-                                Text(L("近 7 日出站流量趋势（演示）"))
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(palette.textSecondary)
-                                Spacer()
-                                Text(L("日均 58.8 GB"))
-                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(palette.teal)
-                            }
-                            SmoothAreaChartView(
-                                values: [38, 52, 66, 61, 47, 74, 68],
-                                lineColor: palette.teal,
-                                gridColor: palette.borderStrong,
-                                height: 62
-                            )
-                        }
-                    }
-                } else {
-                    if let trend = realTrafficTrend, !trend.egressGBPoints.isEmpty {
+        if !session.isDemoMode && trafficInitialLoading {
+            OciSkeletonQuotaRows(count: 4, headerHint: "正在从服务端拉取近 7 日实例流量趋势…", palette: palette)
+        } else {
+            OciCard(palette: palette) {
+                VStack(spacing: 11) {
+                    if session.isDemoMode {
                         OciRecessedBox(palette: palette, padding: 12) {
                             VStack(spacing: 6) {
                                 HStack {
-                                    Text(L("近 7 日出站流量趋势"))
+                                    Text(L("近 7 日出站流量趋势（演示）"))
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(palette.textSecondary)
                                     Spacer()
-                                    Text(L(String(format: "日均 %.2f GB", trend.averageDailyEgressGB)))
+                                    Text(L("日均 58.8 GB"))
                                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(palette.teal)
                                 }
                                 SmoothAreaChartView(
-                                    values: trend.egressGBPoints,
+                                    values: [38, 52, 66, 61, 47, 74, 68],
                                     lineColor: palette.teal,
                                     gridColor: palette.borderStrong,
                                     height: 62
@@ -480,36 +493,58 @@ struct TenantQuotaHubView: View {
                             }
                         }
                     } else {
-                        OciRecessedBox(palette: palette, padding: 12) {
-                            Text(L(isLoading ? "正在从服务端拉取实例流量趋势…" : "当前租户近 7 日暂无流量趋势采样点（需后端开启实例流量定时采集）"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.textSecondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        if let trend = realTrafficTrend, !trend.egressGBPoints.isEmpty {
+                            OciRecessedBox(palette: palette, padding: 12) {
+                                VStack(spacing: 6) {
+                                    HStack {
+                                        Text(L("近 7 日出站流量趋势"))
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(palette.textSecondary)
+                                        Spacer()
+                                        Text(L(String(format: "日均 %.2f GB", trend.averageDailyEgressGB)))
+                                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(palette.teal)
+                                    }
+                                    SmoothAreaChartView(
+                                        values: trend.egressGBPoints,
+                                        lineColor: palette.teal,
+                                        gridColor: palette.borderStrong,
+                                        height: 62
+                                    )
+                                }
+                            }
+                        } else {
+                            OciRecessedBox(palette: palette, padding: 12) {
+                                Text(L("当前租户近 7 日暂无流量趋势采样点（需后端开启实例流量定时采集）"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
-                    }
 
-                    if !realTraffics.isEmpty {
-                        VStack(spacing: 8) {
-                            ForEach(realTraffics) { item in
-                                OciRecessedBox(palette: palette, padding: 10) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(L(item.displayName))
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(palette.textPrimary)
-                                                .lineLimit(1)
-                                            Spacer()
-                                            Text(L(String(format: "出站 %.2f GB", item.egressGB)))
-                                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(palette.teal)
+                        if !realTraffics.isEmpty {
+                            VStack(spacing: 8) {
+                                ForEach(realTraffics) { item in
+                                    OciRecessedBox(palette: palette, padding: 10) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack {
+                                                Text(L(item.displayName))
+                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .foregroundStyle(palette.textPrimary)
+                                                    .lineLimit(1)
+                                                Spacer()
+                                                Text(L(String(format: "出站 %.2f GB", item.egressGB)))
+                                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(palette.teal)
+                                            }
+                                            HStack {
+                                                Text(L("\(item.region) · \(item.publicIp)"))
+                                                Spacer()
+                                                Text(L(String(format: "入站 %.2f GB · 合计 %.2f GB", item.ingressGB, item.totalGB)))
+                                            }
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(palette.textSecondary)
                                         }
-                                        HStack {
-                                            Text(L("\(item.region) · \(item.publicIp)"))
-                                            Spacer()
-                                            Text(L(String(format: "入站 %.2f GB · 合计 %.2f GB", item.ingressGB, item.totalGB)))
-                                        }
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(palette.textSecondary)
                                     }
                                 }
                             }
@@ -524,19 +559,27 @@ struct TenantQuotaHubView: View {
 
     @ViewBuilder
     private var auditSection: some View {
+        let auditInitialLoading = isSubPageInitialLoading(.audit, isEmpty: realAudits.isEmpty)
         OciSectionHeader(
             title: "近 7 日 OCI 审计事件 (/tenants/audit/log)",
-            trailingText: isLoading ? "查询中…" : "\(realAudits.count) 条",
+            trailingText: (isLoading || auditInitialLoading) ? "查询中…" : "\(realAudits.count) 条",
             palette: palette
         )
-        OciCard(palette: palette) {
-            if realAudits.isEmpty {
-                Text(L(isLoading ? "正在从 OCI Audit 拉取审计事件…" : "近 7 日暂无审计日志记录（或租户未返回审计事件）"))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-            } else {
+        if !session.isDemoMode && auditInitialLoading {
+            OciSkeletonQuotaRows(count: 4, headerHint: "正在从 OCI Audit 拉取审计事件…", palette: palette)
+        } else if realAudits.isEmpty {
+            OciEmptyStateCard(
+                systemImage: "doc.text.magnifyingglass",
+                title: "近 7 日暂无审计日志",
+                subtitle: "当前租户近期未产生可展示的审计事件，可点击下方重新查询。",
+                actionTitle: "重新拉取",
+                actionSystemImage: "arrow.clockwise",
+                palette: palette
+            ) {
+                Task { await loadCurrentTab(forceRefresh: true) }
+            }
+        } else {
+            OciCard(palette: palette) {
                 VStack(spacing: 8) {
                     ForEach(realAudits.prefix(20)) { ev in
                         OciRecessedBox(palette: palette, padding: 10) {
@@ -563,20 +606,26 @@ struct TenantQuotaHubView: View {
 
     // MARK: - 数据拉取
 
-    private func loadCurrentTab() async {
+    private func loadCurrentTab(forceRefresh: Bool = false) async {
         guard !session.isDemoMode else { return }
+        let targetPage = subPage
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if !Task.isCancelled {
+                loadedSubPages.insert(targetPage)
+            }
+        }
         let svc = TenantsBackendService(baseURL: session.serverURL, client: session.apiClient)
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let today = Date()
         let end = f.string(from: today)
         switch subPage {
         case .quota:
-            if let q = try? await svc.fetchQuota(tenantId: tenant.id) { realQuotas = q }
+            if let q = try? await svc.fetchQuota(tenantId: tenant.id, refresh: forceRefresh) { realQuotas = q }
         case .cost:
             let start = f.string(from: Calendar.current.date(byAdding: .day, value: -30, to: today) ?? today)
-            if let c = try? await svc.fetchCost(tenantId: tenant.id, startDate: start, endDate: end) { realCosts = c }
+            if let c = try? await svc.fetchCost(tenantId: tenant.id, startDate: start, endDate: end, refresh: forceRefresh) { realCosts = c }
         case .traffic:
             let start7 = f.string(from: Calendar.current.date(byAdding: .day, value: -6, to: today) ?? today)
             async let list = try? svc.fetchTraffic(tenantId: tenant.id, startDate: start7, endDate: end)

@@ -11,8 +11,10 @@ struct AiBackendService {
         self.client = client
     }
 
-    func fetchModels(tenantId: Int64) async throws -> [AiModelToggleItem] {
-        let raw = try await client.getJSON(baseURL, path: "/ai/models", query: ["tenantId": "\(tenantId)"])
+    func fetchModels(tenantId: Int64, refresh: Bool = false) async throws -> [AiModelToggleItem] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/ai/models", query: query)
         let obj = JSONParse.object(raw) ?? [:]
         if let ok = obj["success"] as? Bool, !ok {
             throw APIError.serverMessage(JSONParse.nonEmptyString(obj["message"]) ?? "获取 AI 模型失败")
@@ -396,9 +398,11 @@ struct NetworkVpsBackendService {
     }
 
     /// 加载单实例真实 VNIC 摘要（`GET /oci/vnic/loadData?instanceId=...`）
-    func fetchInstanceVnicSummary(ociInstanceId: String) async throws -> InstanceVnicSummary {
+    func fetchInstanceVnicSummary(ociInstanceId: String, refresh: Bool = false) async throws -> InstanceVnicSummary {
         guard !ociInstanceId.isEmpty else { return InstanceVnicSummary(loaded: true) }
-        let raw = try await client.getJSON(baseURL, path: "/oci/vnic/loadData", query: ["instanceId": ociInstanceId], longTimeout: true)
+        var query = ["instanceId": ociInstanceId]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/oci/vnic/loadData", query: query, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "获取 VNIC 信息失败")
         let obj = JSONParse.object(inner) ?? [:]
         let list = (obj["vnicList"] as? [[String: Any]]) ?? []
@@ -982,8 +986,10 @@ struct StorageRegistryMailBackendService {
         self.client = client
     }
 
-    func fetchBlockVolumes(tenantId: Int64) async throws -> [StorageVolumeItem] {
-        let raw = try await client.getJSON(baseURL, path: "/api/oci/block-storage/overview", query: ["tenantId": "\(tenantId)"], longTimeout: true)
+    func fetchBlockVolumes(tenantId: Int64, refresh: Bool = false) async throws -> [StorageVolumeItem] {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/api/oci/block-storage/overview", query: query, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "获取块存储卷失败")
         let obj = JSONParse.object(inner) ?? [:]
         var results: [StorageVolumeItem] = []
@@ -1015,8 +1021,10 @@ struct StorageRegistryMailBackendService {
         return results
     }
 
-    func fetchBuckets(tenantId: Int64) async throws -> [String] {
-        let raw = try await client.getJSON(baseURL, path: "/oci/storage/buckets", query: ["tenantId": "\(tenantId)", "limit": "20"])
+    func fetchBuckets(tenantId: Int64, refresh: Bool = false) async throws -> [String] {
+        var query = ["tenantId": "\(tenantId)", "limit": "20"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/oci/storage/buckets", query: query)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "获取存储桶失败")
         let arr = (JSONParse.object(inner)?["items"] as? [[String: Any]]) ?? JSONParse.array(inner) ?? []
         return arr.compactMap { JSONParse.nonEmptyString($0["name"]) }
@@ -1189,8 +1197,10 @@ struct StorageRegistryMailBackendService {
         var pullReference: String
     }
 
-    func fetchRegistryOverview(tenantId: Int64) async throws -> RegistryOverviewModel {
-        let raw = try await client.getJSON(baseURL, path: "/api/oci/container-registry/overview", query: ["tenantId": "\(tenantId)"], longTimeout: true)
+    func fetchRegistryOverview(tenantId: Int64, refresh: Bool = false) async throws -> RegistryOverviewModel {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let raw = try await client.getJSON(baseURL, path: "/api/oci/container-registry/overview", query: query, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "加载容器镜像仓库总览失败")
         let d = JSONParse.object(inner) ?? [:]
         let summary = (d["summary"] as? [String: Any]) ?? [:]
@@ -1220,11 +1230,12 @@ struct StorageRegistryMailBackendService {
         )
     }
 
-    func listRegistryImages(tenantId: Int64, repositoryId: String, repositoryName: String, namespace: String) async throws -> [RegistryImageModel] {
+    func listRegistryImages(tenantId: Int64, repositoryId: String, repositoryName: String, namespace: String, refresh: Bool = false) async throws -> [RegistryImageModel] {
         var q: [String: String] = ["tenantId": "\(tenantId)"]
         if !repositoryId.isEmpty { q["repositoryId"] = repositoryId }
         if !repositoryName.isEmpty { q["repositoryName"] = repositoryName }
         if !namespace.isEmpty { q["namespace"] = namespace }
+        if refresh { q["refresh"] = "true" }
         let raw = try await client.getJSON(baseURL, path: "/api/oci/container-registry/images", query: q, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "加载容器镜像列表失败")
         let arr = (JSONParse.object(inner)?["items"] as? [[String: Any]]) ?? JSONParse.array(inner) ?? []

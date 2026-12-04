@@ -23,6 +23,15 @@ struct ApiTokenSysLogsHubView: View {
     @State private var openApiSpec: ApiTokenSysLogsBackendService.OpenApiSpecSnapshot? = nil
     @State private var openApiInitialToken: String = ""
     @State private var isLoadingSpec: Bool = false
+    @State private var isGeneratingToken: Bool = false
+
+    private var isInitialTokenLoading: Bool {
+        session.isInitialLoading(.apiTokenLogs) && session.apiTokens.isEmpty
+    }
+
+    private var isInitialLogsLoading: Bool {
+        session.isInitialLoading(.apiTokenLogs) && session.systemLogs.isEmpty
+    }
 
     var body: some View {
         ScrollView {
@@ -37,11 +46,14 @@ struct ApiTokenSysLogsHubView: View {
 
                 if tab == .token {
                     // 开发者接入令牌（OpenAPI v1）
-                    OciSectionHeader(title: "开发者接入令牌 (OpenAPI v1)", trailingText: "+ 新建令牌", trailingAction: {
+                    OciSectionHeader(title: "开发者接入令牌 (OpenAPI v1)", trailingText: isGeneratingToken ? "生成中…" : "+ 新建令牌", trailingAction: {
+                        guard !isGeneratingToken else { return }
                         if session.isDemoMode {
                             session.toast.show("已创建新的 OpenAPI v1 接入令牌")
                         } else {
                             Task {
+                                isGeneratingToken = true
+                                defer { isGeneratingToken = false }
                                 let svc = ApiTokenSysLogsBackendService(baseURL: session.serverURL, client: session.apiClient)
                                 do {
                                     let token = try await svc.generateApiToken()
@@ -54,7 +66,9 @@ struct ApiTokenSysLogsHubView: View {
                         }
                     }, palette: palette)
 
-                if let token = session.apiTokens.first {
+                if isInitialTokenLoading {
+                    OciSkeletonCardList(count: 1, lineCount: 2, showActionRow: true, palette: palette)
+                } else if let token = session.apiTokens.first {
                     OciCard(palette: palette, padding: 14) {
                         VStack(spacing: 11) {
                             HStack(spacing: 10) {
@@ -202,37 +216,71 @@ struct ApiTokenSysLogsHubView: View {
                         .padding(.vertical, 10)
                         .background(palette.terminalHeaderBg)
 
-                        LazyVStack(spacing: 0) {
-                            ForEach(session.systemLogs) { entry in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 7) {
-                                        Text(L(entry.timestamp))
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(palette.terminalMuted)
-                                        Text(L(entry.level.rawValue))
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(entry.level == .error ? Color(hex: "f26d6d") : (entry.level == .warn ? Color(hex: "f0a34b") : Color(hex: "5b8def")))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(entry.level == .error ? Color(hex: "2c1416") : (entry.level == .warn ? Color(hex: "291c0e") : Color(hex: "112238")))
-                                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                                        Text(L(entry.source))
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(palette.terminalMuted)
-                                            .lineLimit(1)
-                                        Spacer()
-                                    }
-                                    Text(L(entry.message))
-                                        .font(.system(size: 12.5))
+                        if isInitialLogsLoading {
+                            VStack(alignment: .leading, spacing: 11) {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(Color(hex: "4ae390"))
+                                    Text(L("正在拉取服务端系统守护日志…"))
+                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
                                         .foregroundStyle(palette.terminalText)
-                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                Divider().overlay(Color.white.opacity(0.08))
+                                ForEach(0..<5, id: \.self) { idx in
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(Color.white.opacity(0.09))
+                                        .frame(maxWidth: idx.isMultiple(of: 2) ? .infinity : 220, maxHeight: 11)
+                                        .ociSkeletonPulse()
+                                }
                             }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.terminalBg)
+                        } else if session.systemLogs.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "doc.text")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(palette.terminalMuted)
+                                Text(L("暂无系统运行日志"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(palette.terminalText)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                            .background(palette.terminalBg)
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(session.systemLogs) { entry in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 7) {
+                                            Text(L(entry.timestamp))
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(palette.terminalMuted)
+                                            Text(L(entry.level.rawValue))
+                                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                                .foregroundStyle(entry.level == .error ? Color(hex: "f26d6d") : (entry.level == .warn ? Color(hex: "f0a34b") : Color(hex: "5b8def")))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(entry.level == .error ? Color(hex: "2c1416") : (entry.level == .warn ? Color(hex: "291c0e") : Color(hex: "112238")))
+                                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                            Text(L(entry.source))
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(palette.terminalMuted)
+                                                .lineLimit(1)
+                                            Spacer()
+                                        }
+                                        Text(L(entry.message))
+                                            .font(.system(size: 12.5))
+                                            .foregroundStyle(palette.terminalText)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    Divider().overlay(Color.white.opacity(0.08))
+                                }
+                            }
+                            .background(palette.terminalBg)
                         }
-                        .background(palette.terminalBg)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.terminalBorder, lineWidth: 1))

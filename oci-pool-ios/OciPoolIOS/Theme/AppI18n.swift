@@ -756,6 +756,10 @@ final class AppI18n {
             rule("^未找到匹配「(.+?)」的可订阅区域$") { m, ns, _ in
                 "No available regions matching \"\(g(m, ns, 1))\""
             },
+            rule("^当前共有 ([0-9,]+) 组预开任务，可切换至「全部」查看。$") { m, ns, _ in
+                let count = g(m, ns, 1)
+                return "\(count) scheduled boot \(count == "1" ? "task" : "tasks"). Select All to see them."
+            },
             rule("^已载入的\\s*([0-9,]+)\\s*条消息中暂无未读$") { m, ns, _ in
                 "No unread messages among \(g(m, ns, 1)) loaded"
             },

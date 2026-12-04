@@ -636,11 +636,8 @@ public class OciUserCredentialsService {
     }
 
     private static String resolveObjectStorageNamespace(Tenant tenant) {
-        try (ObjectStorageClient osClient = ObjectStorageClient.builder()
-                .clientConfigurator(ProxyContext.get())
-                .build(OciUtils.getProvider(tenant))) {
-            return osClient.getNamespace(GetNamespaceRequest.builder().build()).getValue();
-        }
+        // NOTE: 统一复用 OciObjectStorageUtil 的 L1 24 小时 Namespace 缓存，避免每次打开凭证页重复调 getNamespace
+        return com.nodewebzsz.ociserver.utils.oracle.OciObjectStorageUtil.getNamespaceOrThrow(tenant);
     }
 
     private static String buildS3Endpoint(String namespace, String region) {

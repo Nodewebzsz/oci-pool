@@ -84,6 +84,9 @@ public class OciController  extends BaseController{
     @Resource
     TenantRepository tenantRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator ociCacheInvalidator;
+
     @GetMapping("/list")
     public String listUsers(@RequestParam(defaultValue = "10") int size,
                             @RequestParam(defaultValue = "0") int page,
@@ -297,13 +300,18 @@ public class OciController  extends BaseController{
 
     @GetMapping("/changeIp")
     public ResponseEntity<?> changeIp(@RequestParam("tenantId") Long instanceDetailId){
-        return oracleInstanceService.changePublicIp(instanceDetailId);
+        ResponseEntity<?> res = oracleInstanceService.changePublicIp(instanceDetailId);
+        if (res.getStatusCode().is2xxSuccessful()) {
+            evictByInstanceDetailId(instanceDetailId);
+        }
+        return res;
     }
 
 
     @PostMapping("/changeSpecIp")
     public ResponseEntity<?> changeSpecIp(@RequestBody IpSwitchRequest ipSwitchRequest){
-        return oracleInstanceService.switchToSpecificIpRange(ipSwitchRequest);
+        ResponseEntity<?> res = oracleInstanceService.switchToSpecificIpRange(ipSwitchRequest);
+        return res;
     }
 
 
@@ -325,6 +333,7 @@ public class OciController  extends BaseController{
         try {
             //String ipv6Address = oracleInstanceService.enableIpv6(tenantId);
             String ipv6Address = oracleInstanceService.enableOrRefreshIpv6(tenantId,true);
+            evictByInstanceDetailId(tenantId);
             result.put("status", "success");
             result.put("message", "IPv6开启成功");
 
@@ -387,7 +396,8 @@ public class OciController  extends BaseController{
             verifyService.checkCodeForInstance(instanceId,verificationCode);
 
             //调用service终止实例
-            oracleInstanceService.killInstance(Long.valueOf(instanceId));
+            Long detailId = Long.valueOf(instanceId);
+            oracleInstanceService.killInstance(detailId);
 
             // 记录操作日志
             log.debug("成功发送终止实例请求，实例ID: {}", instanceId);
@@ -439,6 +449,9 @@ public class OciController  extends BaseController{
                     request.getCpu(),
                     request.getMemory()
             );
+            if (ociCacheInvalidator != null) {
+                ociCacheInvalidator.evictByInstanceId(request.getInstanceId());
+            }
 
             return ResponseEntity.ok(ApiResponse.success("实例配置更新成功"));
         } catch (OciPermissionDeniedException e) {
@@ -512,7 +525,11 @@ public class OciController  extends BaseController{
             }
             if (request.isExpand()) {
                 // 扩容逻辑
-                return oracleInstanceService.handleExpansion(request.getInstanceId(), request.getBootVolumeSize());
+                ResponseEntity<ApiResponse> res = oracleInstanceService.handleExpansion(request.getInstanceId(), request.getBootVolumeSize());
+                if (ociCacheInvalidator != null && request.getInstanceId() != null) {
+                    ociCacheInvalidator.evictByInstanceId(request.getInstanceId());
+                }
+                return res;
             } else {
                 // 缩小逻辑
                 //return oracleInstanceService.handleShrink(request.getInstanceId(), request.getBootVolumeSize());
@@ -741,6 +758,23 @@ public class OciController  extends BaseController{
         resp.setHeader("X-Accel-Buffering", "no");
         resp.setHeader("Cache-Control", "no-cache");
         return quickDdService.quickDdSse(request);
+    }
+
+    private void evictByInstanceDetailId(Long instanceDetailId) {
+        if (ociCacheInvalidator == null || instanceDetailId == null) {
+            return;
+        }
+        try {
+            InstanceDetails detail = oracleInstanceDetailRepository != null
+                    ? oracleInstanceDetailRepository.findById(instanceDetailId).orElse(null)
+                    : null;
+            if (detail != null) {
+                ociCacheInvalidator.evictForInstanceVnic(detail.getInstanceId(), detail.getTenantId());
+                ociCacheInvalidator.evictForInstanceMutation(detail.getTenantId());
+            }
+        } catch (Exception e) {
+            log.debug("按 instanceDetailId={} 驱逐缓存跳过: {}", instanceDetailId, e.getMessage());
+        }
     }
 
 }

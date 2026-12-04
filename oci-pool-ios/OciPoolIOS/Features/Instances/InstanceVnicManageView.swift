@@ -552,7 +552,7 @@ struct InstanceVnicManageView: View {
             )
             showCreateVnicSheet = false
             session.toast.show(msg)
-            await loadData(forceRefresh: true)
+            await loadData(forceRefresh: false)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }
@@ -571,7 +571,7 @@ struct InstanceVnicManageView: View {
         do {
             let msg = try await svc.deleteVnic(ociInstanceId: instance.instanceId, vnicId: target.vnicId)
             session.toast.show(msg)
-            await loadData(forceRefresh: true)
+            await loadData(forceRefresh: false)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }
@@ -593,7 +593,7 @@ struct InstanceVnicManageView: View {
         do {
             let msg = try await svc.createIpv6(ociInstanceId: instance.instanceId, vnicId: vnic.vnicId, count: 1)
             session.toast.show(msg)
-            await loadData(forceRefresh: true)
+            await loadData(forceRefresh: false)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }
@@ -614,7 +614,7 @@ struct InstanceVnicManageView: View {
         do {
             let msg = try await svc.deleteIpv6(ociInstanceId: instance.instanceId, vnicId: vnic.vnicId, ipv6Address: address)
             session.toast.show(msg)
-            await loadData(forceRefresh: true)
+            await loadData(forceRefresh: false)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }
@@ -633,7 +633,7 @@ struct InstanceVnicManageView: View {
         do {
             let msg = try await svc.deleteAllSecondary(ociInstanceId: instance.instanceId)
             session.toast.show(msg)
-            await loadData(forceRefresh: true)
+            await loadData(forceRefresh: false)
         } catch {
             session.toast.show(error.localizedDescription, isError: true)
         }

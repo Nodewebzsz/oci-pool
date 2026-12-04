@@ -7,20 +7,26 @@
 // - 数据列表大卡片：表头置顶固定、限额名称（带状态圆点与作用域）、实例类型徽章、总量、已用、可用、进度条、占比
 // - 底部分页：左侧状态信息、右侧上一页/下一页/每页条数选择
 
-const { useState: useStateQuota, useMemo: useMemoQuota, useEffect: useEffectQuota, useCallback: useCallbackQuota } = React;
+const { useState: useStateQuota, useMemo: useMemoQuota, useEffect: useEffectQuota, useCallback: useCallbackQuota, useRef: useRefQuota } = React;
 
 function TenantQuotaPage({ density, ctx, navigate }) {
   const { t: tr, lang } = useT();
   const shell = useShell();
 
+  const parentTenantId = String(ctx?.tenantId ?? '');
+  const requestScope = useRefQuota(null);
   const [tenant, setTenant] = useStateQuota(null);
   const [tenantOptions, setTenantOptions] = useStateQuota([]);
-  const [selectedTenantId, setSelectedTenantId] = useStateQuota(ctx?.tenantId || '');
+  const [selection, setSelection] = useStateQuota(null);
+  const selectedTenantId = selection?.parentId === parentTenantId ? selection.tenantId : '';
+  const isResolvingTenant = Boolean(parentTenantId && !selectedTenantId);
   const [service, setService] = useStateQuota('compute');
 
-  const [loading, setLoading] = useStateQuota(false);
+  const [queryLoading, setLoading] = useStateQuota(false);
+  const loading = isResolvingTenant || queryLoading;
   const [error, setError] = useStateQuota(null);
-  const [items, setItems] = useStateQuota([]);
+  const [quotaItems, setItems] = useStateQuota([]);
+  const items = isResolvingTenant ? [] : quotaItems;
   const [regionLabel, setRegionLabel] = useStateQuota('');
   const [page, setPage] = useStateQuota(0);
   const [pageSize, setPageSize] = useStateQuota(20);
@@ -29,7 +35,8 @@ function TenantQuotaPage({ density, ctx, navigate }) {
   // 独立 Always Free 汇总状态（与明细分页、每页条数与服务类型解耦）
   const [summaryData, setSummaryData] = useStateQuota(null);
   const [summaryTenantId, setSummaryTenantId] = useStateQuota('');
-  const [summaryLoading, setSummaryLoading] = useStateQuota(false);
+  const [summaryQueryLoading, setSummaryLoading] = useStateQuota(false);
+  const summaryLoading = isResolvingTenant || summaryQueryLoading;
   const [summaryError, setSummaryError] = useStateQuota('');
 
   const serviceOptions = useMemoQuota(() => [
@@ -79,93 +86,108 @@ function TenantQuotaPage({ density, ctx, navigate }) {
 
   // 1. 获取当前租户基础信息与区域子租户下拉
   useEffectQuota(() => {
-    let active = true;
-    if (!ctx?.tenantId) return;
+    if (!parentTenantId) return;
+    const scope = { initialQueryStarted: false, queryInFlight: false };
+    requestScope.current = scope;
+    setTenant(null);
+    setTenantOptions([]);
+    setItems([]);
+    setPage(0);
+    setHasNextPage(false);
+    setRegionLabel('');
+    setError(null);
+    setLoading(false);
+    setSummaryData(null);
+    setSummaryTenantId('');
+    setSummaryError('');
+    setSummaryLoading(false);
 
-    window.ociApi.request(`/tenants/regionList/json?tenantId=${encodeURIComponent(ctx.tenantId)}`)
+    window.ociApi.request(`/tenants/regionList/json?tenantId=${encodeURIComponent(parentTenantId)}`)
       .then(rList => {
-        if (!active) return;
+        if (requestScope.current !== scope) return;
         const normalized = (Array.isArray(rList) ? rList : []).map(row => window.ociTenantRow.normalize(row, REGIONS));
-        const root = normalized.find(row => String(row.id) === String(ctx.tenantId))
+        const root = normalized.find(row => String(row.id) === parentTenantId)
           || normalized.find(row => row.isHomeRegion)
           || normalized[0];
         setTenant(root);
       })
       .catch(() => {});
 
-    // 加载租户与区域下拉选项
-    window.ociApi.request(`/tenants/listRegions?parentId=${encodeURIComponent(ctx.tenantId)}`)
-      .then(j => {
-        if (!active) return;
-        const list = Array.isArray(j) ? j : [];
-        if (list.length === 0) {
-          setTenantOptions([{ id: String(ctx.tenantId), rawName: '主账号', regDisplay: '' }]);
-          setSelectedTenantId(String(ctx.tenantId));
-        } else {
-          const opts = list.map(t => {
-            const regName = (typeof regionSimpleName === 'function') ? regionSimpleName(t.region) : t.region;
-            const regDisplay = regName ? ` · ${regName}` : '';
-            return {
-              id: String(t.id),
-              rawName: String(t.tenancyName || t.userName || t.tenantId || t.id),
-              regDisplay,
-            };
-          });
-          setTenantOptions(opts);
-          if (!opts.some(o => o.id === String(selectedTenantId))) {
-            setSelectedTenantId(opts[0]?.id || String(ctx.tenantId));
-          }
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setTenantOptions([{ id: String(ctx.tenantId), rawName: '主账号', regDisplay: '' }]);
-          setSelectedTenantId(String(ctx.tenantId));
-        }
+    window.ociApi.request(`/tenants/listRegions?parentId=${encodeURIComponent(parentTenantId)}`)
+      .catch(() => [])
+      .then(result => {
+        if (requestScope.current !== scope) return;
+        const options = (Array.isArray(result) ? result : []).filter(t => t?.id).map(t => {
+          const regName = (typeof regionSimpleName === 'function') ? regionSimpleName(t.region) : t.region;
+          return {
+            id: String(t.id),
+            rawName: String(t.tenancyName || t.userName || t.tenantId || t.id),
+            regDisplay: regName ? ` · ${regName}` : '',
+          };
+        });
+        setTenantOptions(options.length ? options : [{ id: parentTenantId, rawName: '主账号', regDisplay: '' }]);
+        const defaultId = options.find(option => option.id === parentTenantId)?.id ?? options[0]?.id ?? parentTenantId;
+        setSelection({ parentId: parentTenantId, tenantId: defaultId });
       });
 
-    return () => { active = false; };
-  }, [ctx?.tenantId]);
+    return () => { requestScope.current = null; };
+  }, [parentTenantId]);
 
-  // 2.0 独立加载 Always Free 汇总（不随明细分页与每页条数变化）
+  // 2.0 独立加载 Always Free 汇总（不随明细分页与每页条数变化；显式强刷时透传 refresh=true）
   const loadAlwaysFreeSummary = useCallbackQuota(async (targetTid, force = false) => {
-    const tid = String(targetTid || selectedTenantId || ctx?.tenantId || '');
-    if (!tid) return;
+    const scope = requestScope.current;
+    const tid = String(targetTid);
+    if (!scope) return;
     if (!force && summaryTenantId === tid && summaryData && !summaryError) return;
+    if (!force && scope.summaryRequest?.tenantId === tid) return;
+    const request = { tenantId: tid };
+    scope.summaryRequest = request;
+    const isCurrent = () => requestScope.current === scope && scope.summaryRequest === request;
     setSummaryLoading(true);
     setSummaryError('');
     if (summaryTenantId !== tid) setSummaryData(null);
     try {
-      const res = await window.ociApi.request(`/tenants/quota/always-free-summary?tenantId=${encodeURIComponent(tid)}`);
+      const refreshQuery = force ? '&refresh=true' : '';
+      const res = await window.ociApi.request(`/tenants/quota/always-free-summary?tenantId=${encodeURIComponent(tid)}${refreshQuery}`);
+      if (!isCurrent()) return;
       if (!res || res.status === 'error' || res.error) {
         throw new Error(res?.error || '获取汇总失败');
       }
       setSummaryData(res);
       setSummaryTenantId(tid);
     } catch (err) {
+      if (!isCurrent()) return;
       setSummaryData(null);
       setSummaryTenantId(tid);
       setSummaryError(err?.message || String(err));
     } finally {
-      setSummaryLoading(false);
+      if (isCurrent()) {
+        scope.summaryRequest = null;
+        setSummaryLoading(false);
+      }
     }
-  }, [selectedTenantId, ctx?.tenantId, summaryTenantId, summaryData, summaryError]);
+  }, [summaryTenantId, summaryData, summaryError]);
 
-  // 2. 查询配额数据（仅在首次查询、切换租户或显式 refreshSummary=true 时刷新顶部摘要）
-  const queryQuota = useCallbackQuota(async (targetPage = 0, targetSize = pageSize, refreshSummary = false) => {
-    const tid = selectedTenantId || ctx?.tenantId;
-    if (!tid) return;
-    if (refreshSummary || String(summaryTenantId) !== String(tid) || !summaryData) {
-      loadAlwaysFreeSummary(tid, refreshSummary);
+  // 首次查询、切换租户与手动刷新时加载顶部摘要。
+  const queryQuota = useCallbackQuota(async (targetPage = 0, targetSize = pageSize, forceRefresh = false) => {
+    const scope = requestScope.current;
+    const tid = selectedTenantId;
+    if (!tid || !scope || scope.queryInFlight) return;
+    scope.initialQueryStarted = true;
+    scope.queryInFlight = true;
+    if (forceRefresh || String(summaryTenantId) !== String(tid) || !summaryData) {
+      loadAlwaysFreeSummary(tid, forceRefresh);
     }
 
     setLoading(true);
     setItems([]); // 查询与翻页时立即清空旧数据，杜绝旧数据与 loading 共存！
     setError(null);
     try {
+      const refreshQuery = forceRefresh ? '&refresh=true' : '';
       const res = await window.ociApi.request(
-        `/tenants/quota?tenantId=${encodeURIComponent(tid)}&serviceName=${encodeURIComponent(service)}&page=${targetPage}&pageSize=${targetSize}`
+        `/tenants/quota?tenantId=${encodeURIComponent(tid)}&serviceName=${encodeURIComponent(service)}&page=${targetPage}&pageSize=${targetSize}${refreshQuery}`
       );
+      if (requestScope.current !== scope) return;
       if (res && res.error) {
         throw new Error(res.error);
       }
@@ -198,14 +220,24 @@ function TenantQuotaPage({ density, ctx, navigate }) {
       setHasNextPage(Boolean(res?.hasNextPage));
       setRegionLabel(String(res?.region || res?.regionEn || ''));
     } catch (err) {
+      if (requestScope.current !== scope) return;
       setItems([]);
       const msg = err?.message || String(err);
       setError(msg);
       shell.showToast(`查询配额失败：${msg}`, { kind: 'error' });
     } finally {
-      setLoading(false);
+      if (requestScope.current === scope) {
+        scope.queryInFlight = false;
+        setLoading(false);
+      }
     }
-  }, [selectedTenantId, ctx?.tenantId, service, pageSize, inferType, shell, loadAlwaysFreeSummary, summaryTenantId, summaryData]);
+  }, [selectedTenantId, service, pageSize, inferType, shell, loadAlwaysFreeSummary, summaryTenantId, summaryData]);
+
+  useEffectQuota(() => {
+    if (selectedTenantId && requestScope.current && !requestScope.current.initialQueryStarted) {
+      queryQuota(0);
+    }
+  }, [selectedTenantId, queryQuota]);
 
   // 切换每页条数
   const handlePageSizeChange = (newSize) => {
@@ -483,7 +515,8 @@ function TenantQuotaPage({ density, ctx, navigate }) {
             <div style={{ width: 240 }}>
               <CustomDropdown
                 value={selectedTenantId}
-                onChange={val => setSelectedTenantId(val)}
+                onChange={val => setSelection({ parentId: parentTenantId, tenantId: val })}
+                disabled={loading}
                 height={32}
                 width="100%"
               >
@@ -501,6 +534,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
             <CustomDropdown
               value={service}
               onChange={val => setService(val)}
+              disabled={loading}
               height={32}
               width="100%"
             >
@@ -516,7 +550,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
           variant="primary"
           icon="search"
           loading={loading}
-          onClick={() => queryQuota(0, pageSize, true)}
+          onClick={() => queryQuota(0)}
         >
           查询
         </Button>

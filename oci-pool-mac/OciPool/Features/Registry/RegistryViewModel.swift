@@ -108,7 +108,7 @@ final class RegistryViewModel: ObservableObject {
         }
     }
 
-    func loadTenantsAndConsumePending() async {
+    func loadTenantsAndConsumePending(refresh: Bool = false) async {
         let pending = NavigationState.shared.takePendingRegistryTenantId()
         do {
             let list = try await service.listParentTenants()
@@ -122,7 +122,7 @@ final class RegistryViewModel: ObservableObject {
             selectedTenantId = first.id
         }
         if !selectedTenantId.isEmpty {
-            await loadOverview(preserveSelection: false)
+            await loadOverview(preserveSelection: false, refresh: refresh)
         }
     }
 
@@ -140,15 +140,15 @@ final class RegistryViewModel: ObservableObject {
         }
     }
 
-    func reloadAll() async {
+    func reloadAll(refresh: Bool = false) async {
         if parentTenants.isEmpty {
-            await loadTenantsAndConsumePending()
+            await loadTenantsAndConsumePending(refresh: refresh)
         } else {
-            await loadOverview(preserveSelection: true)
+            await loadOverview(preserveSelection: true, refresh: refresh)
         }
     }
 
-    func loadOverview(preserveSelection: Bool = true, preferredRepoId: String? = nil) async {
+    func loadOverview(preserveSelection: Bool = true, preferredRepoId: String? = nil, refresh: Bool = false) async {
         guard let tid = tenantIdValue else {
             overview = nil
             selectedRepo = nil
@@ -161,14 +161,14 @@ final class RegistryViewModel: ObservableObject {
         defer { loading = false }
 
         do {
-            let data = try await service.getOverview(tenantId: tid)
+            let data = try await service.getOverview(tenantId: tid, refresh: refresh)
             overview = data
             if let pid = prevId, let found = data.repositories.first(where: { $0.id == pid }) {
                 selectedRepo = found
-                await loadImages(for: found)
+                await loadImages(for: found, refresh: refresh)
             } else if let first = data.repositories.first {
                 selectedRepo = first
-                await loadImages(for: first)
+                await loadImages(for: first, refresh: refresh)
             } else {
                 selectedRepo = nil
                 images = []
@@ -188,7 +188,7 @@ final class RegistryViewModel: ObservableObject {
         Task { await loadImages(for: repo) }
     }
 
-    func loadImages(for repo: RegistryRepositoryItem? = nil) async {
+    func loadImages(for repo: RegistryRepositoryItem? = nil, refresh: Bool = false) async {
         guard let tid = tenantIdValue, let target = repo ?? selectedRepo else {
             images = []
             return
@@ -201,7 +201,8 @@ final class RegistryViewModel: ObservableObject {
                 tenantId: tid,
                 repositoryId: target.id,
                 repositoryName: target.displayName,
-                namespace: target.namespace.isEmpty ? overview?.namespace : target.namespace
+                namespace: target.namespace.isEmpty ? overview?.namespace : target.namespace,
+                refresh: refresh
             )
         } catch {
             images = []

@@ -37,7 +37,7 @@ final class AiModelsViewModel: ObservableObject {
         }
     }
 
-    func loadTenants() async {
+    func loadTenants(loadInitialModels: Bool = true) async {
         isLoadingTenants = true
         defer { isLoadingTenants = false }
         do {
@@ -49,7 +49,7 @@ final class AiModelsViewModel: ObservableObject {
             // 对齐原项目 oci-start：默认自动选中第一个租户并加载模型，开箱即见数据
             if selectedTenantId.isEmpty, let first = tenants.first {
                 selectedTenantId = first.id
-                await loadModels()
+                if loadInitialModels { await loadModels() }
             }
         } catch {
             tenants = []
@@ -64,12 +64,12 @@ final class AiModelsViewModel: ObservableObject {
         Task { await loadModels() }
     }
 
-    func loadModels() async {
+    func loadModels(refresh: Bool = false) async {
         guard !selectedTenantId.isEmpty else { return }
         isLoadingModels = true
         defer { isLoadingModels = false }
         do {
-            models = try await service.listModels(tenantId: selectedTenantId)
+            models = try await service.listModels(tenantId: selectedTenantId, refresh: refresh)
         } catch {
             models = []
             ToastCenter.shared.error(error.localizedDescription)
@@ -163,11 +163,9 @@ final class AiModelsViewModel: ObservableObject {
 
     func reload() {
         Task {
-            await loadTenants()
+            await loadTenants(loadInitialModels: false)
             await loadConfigs()
-            if !selectedTenantId.isEmpty {
-                await loadModels()
-            }
+            await loadModels(refresh: true)
         }
     }
 }

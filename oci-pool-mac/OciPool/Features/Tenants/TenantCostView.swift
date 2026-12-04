@@ -60,7 +60,7 @@ struct TenantCostView: View {
             }
             AppButton(title: "刷新", systemImage: "arrow.clockwise", kind: .secondary) {
                 guard let t = tenant else { return }
-                Task { await model.queryCost(t) }
+                Task { await model.queryCost(t, refresh: true) }
             }
             if model.costLoading {
                 ProgressView().scaleEffect(0.7)

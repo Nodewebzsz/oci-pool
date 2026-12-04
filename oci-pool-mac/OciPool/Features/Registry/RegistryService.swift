@@ -11,10 +11,10 @@ struct RegistryService {
         return (try? JSONDecoder().decode([TenantRegionOption].self, from: raw)) ?? []
     }
 
-    func getOverview(tenantId: Int64) async throws -> RegistryOverview {
-        let url = try client.makeURL(baseURL, path: "/api/oci/container-registry/overview", query: [
-            "tenantId": "\(tenantId)"
-        ])
+    func getOverview(tenantId: Int64, refresh: Bool = false) async throws -> RegistryOverview {
+        var query = ["tenantId": "\(tenantId)"]
+        if refresh { query["refresh"] = "true" }
+        let url = try client.makeURL(baseURL, path: "/api/oci/container-registry/overview", query: query)
         let raw = try await client.getJSON(url)
         let data = try unwrapDict(raw, fallback: "加载容器镜像仓库总览失败")
         return parseOverview(data)
@@ -24,12 +24,14 @@ struct RegistryService {
         tenantId: Int64,
         repositoryId: String?,
         repositoryName: String?,
-        namespace: String?
+        namespace: String?,
+        refresh: Bool = false
     ) async throws -> [RegistryImageItem] {
         var q: [String: String] = ["tenantId": "\(tenantId)"]
         if let repositoryId = repositoryId, !repositoryId.isEmpty { q["repositoryId"] = repositoryId }
         if let repositoryName = repositoryName, !repositoryName.isEmpty { q["repositoryName"] = repositoryName }
         if let namespace = namespace, !namespace.isEmpty { q["namespace"] = namespace }
+        if refresh { q["refresh"] = "true" }
         let url = try client.makeURL(baseURL, path: "/api/oci/container-registry/images", query: q)
         let raw = try await client.getJSON(url)
         let data = try unwrapDict(raw, fallback: "加载容器镜像列表失败")

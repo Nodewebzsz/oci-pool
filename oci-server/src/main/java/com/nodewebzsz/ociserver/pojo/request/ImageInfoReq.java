@@ -19,4 +19,6 @@ public class ImageInfoReq {
     String tenantId;
     @NotBlank(message = "实例类型不能为空")
     String shapeType;
+    /** 是否绕过缓存强制刷新官方系统镜像列表 */
+    Boolean refresh;
 }

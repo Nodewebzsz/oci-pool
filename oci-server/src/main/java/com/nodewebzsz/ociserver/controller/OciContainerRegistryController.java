@@ -25,9 +25,11 @@ public class OciContainerRegistryController extends BaseController {
     private OciContainerRegistryService containerRegistryService;
 
     @GetMapping("/overview")
-    public ApiResponse getOverview(@RequestParam Long tenantId) {
+    public ApiResponse getOverview(
+            @RequestParam Long tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(containerRegistryService.getOverview(tenantId));
+            return ApiResponse.success(containerRegistryService.getOverview(tenantId, refresh));
         } catch (Exception e) {
             log.warn("查询容器镜像仓库总览失败 tenantId={}: {}", tenantId, e.getMessage());
             return ApiResponse.error(safeMessage(e, "查询容器镜像仓库总览失败"));
@@ -39,9 +41,10 @@ public class OciContainerRegistryController extends BaseController {
             @RequestParam Long tenantId,
             @RequestParam(required = false) String repositoryId,
             @RequestParam(required = false) String repositoryName,
-            @RequestParam(required = false) String namespace) {
+            @RequestParam(required = false) String namespace,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            return ApiResponse.success(containerRegistryService.listImages(tenantId, repositoryId, repositoryName, namespace));
+            return ApiResponse.success(containerRegistryService.listImages(tenantId, repositoryId, repositoryName, namespace, refresh));
         } catch (Exception e) {
             log.warn("查询容器镜像列表失败 tenantId={}, repo={}: {}", tenantId, repositoryId, e.getMessage());
             return ApiResponse.error(safeMessage(e, "查询容器镜像列表失败"));

@@ -1,11 +1,20 @@
 package com.nodewebzsz.ociserver.controller;
 
+import org.springframework.beans.BeanUtils;
+import com.nodewebzsz.dao.cache.OciCredentialScope;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException;
+import com.nodewebzsz.ociserver.service.permissions.OciPermissions;
 import com.nodewebzsz.dao.entity.InstanceDetails;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.dao.repository.OracleInstanceDetailRepository;
+import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
+import com.nodewebzsz.ocicommon.cache.OciCacheKey;
+import com.nodewebzsz.ocicommon.cache.OciCacheResult;
 import com.nodewebzsz.ociserver.pojo.request.IpSwitchRequest;
 import com.nodewebzsz.ociserver.pojo.request.IpVnicSwitchRequest;
 import com.nodewebzsz.ociserver.service.TenantService;
+import com.nodewebzsz.ociserver.service.cache.OciCacheInvalidator;
 import com.nodewebzsz.ociserver.service.oracle.OracleInstanceService;
 import com.nodewebzsz.ociserver.service.oracle.VnicService;
 import com.nodewebzsz.ociserver.utils.oracle.OciNetworkUtils;
@@ -58,6 +67,9 @@ public class VnicManagementController  extends BaseController{
     @Lazy
     VnicService vnicService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OciCacheInvalidator ociCacheInvalidator;
+
     /**
      * 显示VNIC管理页面
      */
@@ -86,14 +98,19 @@ public class VnicManagementController  extends BaseController{
 
     @GetMapping("/loadData")
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> loadVnicData(@RequestParam("instanceId") String instanceId) {
+    public ResponseEntity<Map<String, Object>> loadVnicData(
+            @RequestParam("instanceId") String instanceId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         Map<String, Object> response = new HashMap<>();
 
         try {
-            log.info("加载VNIC数据，实例ID: {}", instanceId);
+            log.info("加载VNIC数据，实例ID: {}, refresh: {}", instanceId, refresh);
 
             // 根据instanceId获取租户信息
             InstanceDetails instanceDetails = oracleInstanceService.getInstanceByInstanceId(instanceId);
+            if (instanceDetails == null) {
+                throw new OciPermissionDeniedException("无法确认操作所属租户");
+            }
             Tenant tenant = tenantService.getById(instanceDetails.getTenantId());
             if (tenant == null) {
                 response.put("success", false);
@@ -101,9 +118,26 @@ public class VnicManagementController  extends BaseController{
                 return ResponseEntity.badRequest().body(response);
             }
 
-            // API获取实例的所有VNIC信息
-            List<VnicCreationResult> vnicList = VnicManagementUtils.getInstanceVnics(
-                    tenant, instanceId,instanceDetails.getCompartmentId());
+            OciPermissions.require(tenant, "BASIC_READ");
+            // 接入 L3 3 分钟 VNIC 缓存（按 instanceId 建键，非空时缓存）
+            OciCacheKey cacheKey = OciCredentialScope.key(OciCacheKey.ofRegion(
+                    OciCacheDomain.VNIC, OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId()),
+                    OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()), instanceId), tenant,
+                    instanceDetails.getCompartmentId());
+            OciCacheResult<List<VnicCreationResult>> cacheRes = OciApiCacheManager.global().getOrLoad(
+                    OciCacheDomain.VNIC,
+                    cacheKey,
+                    refresh,
+                    () -> VnicManagementUtils.getInstanceVnics(tenant, instanceId, instanceDetails.getCompartmentId()),
+                    list -> list != null && !list.isEmpty()
+            );
+            List<VnicCreationResult> vnicList = cacheRes.getValue().stream().map(vnic -> {
+                VnicCreationResult copy = new VnicCreationResult();
+                BeanUtils.copyProperties(vnic, copy);
+                copy.setIpv6Addresses(new ArrayList<>(vnic.getIpv6Addresses()));
+                copy.setIpv6Ids(new ArrayList<>(vnic.getIpv6Ids()));
+                return copy;
+            }).collect(java.util.stream.Collectors.toList());
 
             // 从vnicList中解析主VNIC和辅助VNIC
             VnicCreationResult primaryVnic = null;
@@ -126,6 +160,7 @@ public class VnicManagementController  extends BaseController{
             data.put("secondaryVnics", secondaryVnics);
             data.put("statistics", statistics);
             data.put("tenantId", String.valueOf(instanceDetails.getTenantId()));
+            data.put("cached", cacheRes.isCached());
 
             response.put("success", true);
             response.put("data", data);
@@ -133,6 +168,8 @@ public class VnicManagementController  extends BaseController{
 
             return ResponseEntity.ok(response);
 
+        } catch (OciPermissionDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("加载VNIC数据失败: " + e.getMessage(), e);
             response.put("success", false);
@@ -181,6 +218,9 @@ public class VnicManagementController  extends BaseController{
             boolean isCreateSubnet = false;
             BatchVnicCreationResult result = VnicManagementUtils.createMultipleVnicsWithIpv6(
                     tenant, instanceId, vnicCount, ipv6CountPerVnic,instanceDetails,subnetId,isCreateSubnet);
+            if (result.getSuccessfulVnicCount() > 0) {
+                evictVnic(instanceId, tenant.getId());
+            }
             if (result.isAllSuccessful()){
                 response.put("success", result.isAllSuccessful());
                 response.put("message", result.getSummary());
@@ -244,6 +284,9 @@ public class VnicManagementController  extends BaseController{
 
             // 删除VNIC
             boolean success = VnicManagementUtils.deleteVnicWithIpv6(tenant, instanceId, vnicId);
+            if (success) {
+                evictVnic(instanceId, tenant.getId());
+            }
 
             response.put("success", success);
             response.put("message", success ? "VNIC删除成功" : "VNIC删除失败");
@@ -292,9 +335,13 @@ public class VnicManagementController  extends BaseController{
             List<Ipv6CreationResult> ipv6Results = VnicManagementUtils.createIpv6ForVnic(tenant, vnicId, ipv6Count);
 
             long successCount = ipv6Results.stream().mapToLong(r -> r.isSuccess() ? 1 : 0).sum();
+            if (successCount > 0) {
+                evictVnic(instanceId, tenant.getId());
+            }
             boolean allSuccess = successCount == ipv6Count;
 
             OciUtils.resetInstance(tenant, instanceId);
+            evictVnic(instanceId, tenant.getId());
 
             response.put("success", allSuccess);
             response.put("message", String.format("IPv6地址创建完成 - 成功: %d/%d", successCount, ipv6Count));
@@ -342,6 +389,9 @@ public class VnicManagementController  extends BaseController{
 
             // 调用修改后的删除方法
             boolean success = VnicManagementUtils.deleteIpv6Address(tenant, vnicId, ipv6Address);
+            if (success) {
+                evictVnic(instanceId, tenant.getId());
+            }
 
             response.put("success", success);
             response.put("message", success ? "IPv6地址删除成功" : "IPv6地址删除失败");
@@ -386,8 +436,10 @@ public class VnicManagementController  extends BaseController{
             // 删除所有辅助VNIC
             Map<String, Boolean> deleteResults = VnicManagementUtils.deleteAllSecondaryVnics(
                     tenant, instanceId,instanceDetails.getCompartmentId());
-
-            long successCount = deleteResults.values().stream().mapToLong(result -> result ? 1 : 0).sum();
+            long successCount = deleteResults.values().stream().filter(Boolean.TRUE::equals).count();
+            if (successCount > 0) {
+                evictVnic(instanceId, tenant.getId());
+            }
             boolean allSuccess = successCount == deleteResults.size();
 
             response.put("success", allSuccess);
@@ -410,57 +462,7 @@ public class VnicManagementController  extends BaseController{
     @GetMapping("/refresh")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> refreshVnicInfo(@RequestParam("instanceId") String instanceId) {
-        Map<String, Object> response = new HashMap<>();
-
-        try {
-            log.info("加载VNIC数据，实例ID: {}", instanceId);
-
-            // 根据instanceId获取租户信息
-            InstanceDetails instanceDetails = oracleInstanceService.getInstanceByInstanceId(instanceId);
-            Tenant tenant = tenantService.getById(instanceDetails.getTenantId());
-            if (tenant == null) {
-                response.put("success", false);
-                response.put("message", "找不到对应的租户信息");
-                return ResponseEntity.badRequest().body(response);
-            }
-
-            // API获取实例的所有VNIC信息
-            List<VnicCreationResult> vnicList = VnicManagementUtils.getInstanceVnics(
-                    tenant, instanceId,instanceDetails.getCompartmentId());
-
-            // 从vnicList中解析主VNIC和辅助VNIC
-            VnicCreationResult primaryVnic = null;
-            List<VnicCreationResult> secondaryVnics = new ArrayList<>();
-
-            for (VnicCreationResult vnic : vnicList) {
-                if (vnic.getIsPrimary()) {
-                    primaryVnic = vnic;
-                } else {
-                    secondaryVnics.add(vnic);
-                }
-            }
-
-            // 生成统计信息
-            Map<String, Object> statistics = generateStatistics(vnicList, primaryVnic, secondaryVnics);
-
-            Map<String, Object> data = new HashMap<>();
-            data.put("vnicList", vnicList);
-            data.put("primaryVnic", primaryVnic);
-            data.put("secondaryVnics", secondaryVnics);
-            data.put("statistics", statistics);
-
-            response.put("success", true);
-            response.put("data", data);
-            response.put("message", "数据加载成功");
-
-            return ResponseEntity.ok(response);
-
-        } catch (Exception e) {
-            log.error("加载VNIC数据失败: " + e.getMessage(), e);
-            response.put("success", false);
-            response.put("message", "加载VNIC数据失败: " + e.getMessage());
-            return ResponseEntity.internalServerError().body(response);
-        }
+        return loadVnicData(instanceId, true);
     }
 
     private Map<String, Object> generateStatistics(List<VnicCreationResult> vnicList,
@@ -505,7 +507,8 @@ public class VnicManagementController  extends BaseController{
                 .tenantId(byInstanceId.getTenantId())
                 .cidrRanges(ipVnicSwitchRequest.getCidrRanges())
                 .build();
-        return oracleInstanceService.switchVnicToSpecificIpRange(ipVnicSwitchRequest);
+        ResponseEntity<?> res = oracleInstanceService.switchVnicToSpecificIpRange(ipVnicSwitchRequest);
+        return res;
     }
 
     /**
@@ -515,7 +518,12 @@ public class VnicManagementController  extends BaseController{
     @ResponseBody
     public ResponseEntity<Map<String, Object>> configureLoadBalancer(@RequestBody Map<String, Object> request) {
         String instanceId = (String) request.get("instanceId");
-        return vnicService.configureLoadBalancer(instanceId);
+        ResponseEntity<Map<String, Object>> res = vnicService.configureLoadBalancer(instanceId);
+        if (res.getStatusCode().is2xxSuccessful() && res.getBody() != null
+                && Boolean.TRUE.equals(res.getBody().get("success"))) {
+            evictVnic(instanceId, null);
+        }
+        return res;
     }
 
 
@@ -526,6 +534,19 @@ public class VnicManagementController  extends BaseController{
     @ResponseBody
     public ResponseEntity<Map<String, Object>> restoreNetwork(@RequestBody Map<String, Object> request) {
         String instanceId = (String) request.get("instanceId");
-        return vnicService.restoreNetwork(instanceId);
+        ResponseEntity<Map<String, Object>> res = vnicService.restoreNetwork(instanceId);
+        if (res.getStatusCode().is2xxSuccessful() && res.getBody() != null
+                && Boolean.TRUE.equals(res.getBody().get("success"))) {
+            evictVnic(instanceId, null);
+        }
+        return res;
+    }
+
+    private void evictVnic(String instanceId, Long tenantId) {
+        if (ociCacheInvalidator != null) {
+            ociCacheInvalidator.evictForInstanceVnic(instanceId, tenantId);
+        } else if (instanceId != null && !instanceId.trim().isEmpty()) {
+            OciApiCacheManager.global().evictBySubKey(OciCacheDomain.VNIC, instanceId.trim());
+        }
     }
 }

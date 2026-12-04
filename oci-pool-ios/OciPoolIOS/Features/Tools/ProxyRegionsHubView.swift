@@ -52,7 +52,8 @@ struct ProxyRegionsHubView: View {
                     palette: palette
                 )
 
-                // 3 格统计卡（全部由真实 session 数据计算）
+                // 3 格统计卡（首屏加载态与真实数据分离，避免闪现红字 0/0 未配置）
+                let isInitialProxyLoading = session.isInitialLoading(.proxyRegions) && session.proxyNodes.isEmpty && session.regionHealths.isEmpty
                 let onlineProxies = session.proxyNodes.filter(\.isOnline).count
                 let totalProxies = session.proxyNodes.count
                 let boundTotal = session.proxyNodes.reduce(0) { $0 + $1.boundTenants }
@@ -60,25 +61,29 @@ struct ProxyRegionsHubView: View {
                 let avgLatency = validLatencies.isEmpty ? 0 : validLatencies.reduce(0, +) / validLatencies.count
 
                 if tab == .proxy || tab == .speed {
-                    HStack(spacing: 9) {
-                        statBox(
-                            title: "可用节点",
-                            value: "\(onlineProxies) / \(totalProxies)",
-                            sub: totalProxies == 0 ? "未配置代理" : (onlineProxies == totalProxies ? "全部通畅" : "\(max(0, totalProxies - onlineProxies)) 个异常"),
-                            tint: onlineProxies > 0 ? palette.onSuccessSoft : palette.danger
-                        )
-                        statBox(
-                            title: "绑定租户",
-                            value: boundTotal > 0 ? "\(boundTotal) 个" : "全局共享",
-                            sub: boundTotal > 0 ? "专属隔离池" : "代理池共享",
-                            tint: palette.textPrimary
-                        )
-                        statBox(
-                            title: "平均出口延迟",
-                            value: avgLatency > 0 ? "\(avgLatency)ms" : (onlineProxies > 0 ? "通畅" : "—"),
-                            sub: "实时测活",
-                            tint: palette.teal
-                        )
+                    if isInitialProxyLoading {
+                        OciSkeletonKpiGrid(columns: 3, count: 3, palette: palette)
+                    } else {
+                        HStack(spacing: 9) {
+                            statBox(
+                                title: "可用节点",
+                                value: "\(onlineProxies) / \(totalProxies)",
+                                sub: totalProxies == 0 ? "未配置代理" : (onlineProxies == totalProxies ? "全部通畅" : "\(max(0, totalProxies - onlineProxies)) 个异常"),
+                                tint: onlineProxies > 0 ? palette.onSuccessSoft : palette.danger
+                            )
+                            statBox(
+                                title: "绑定租户",
+                                value: boundTotal > 0 ? "\(boundTotal) 个" : "全局共享",
+                                sub: boundTotal > 0 ? "专属隔离池" : "代理池共享",
+                                tint: palette.textPrimary
+                            )
+                            statBox(
+                                title: "平均出口延迟",
+                                value: avgLatency > 0 ? "\(avgLatency)ms" : (onlineProxies > 0 ? "通畅" : "—"),
+                                sub: "实时测活",
+                                tint: palette.teal
+                            )
+                        }
                     }
                 }
 
@@ -88,8 +93,23 @@ struct ProxyRegionsHubView: View {
                         showAddProxySheet = true
                     }, palette: palette)
 
-                    ForEach(session.proxyNodes) { node in
-                        proxyCard(node)
+                    if isInitialProxyLoading {
+                        OciSkeletonCardList(count: 2, lineCount: 2, palette: palette)
+                    } else if session.proxyNodes.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "network.slash",
+                            title: "尚未配置代理出口节点",
+                            subtitle: "支持 HTTP / SOCKS5 代理池隔离绑定多租户，提升跨区 API 稳定性。",
+                            actionTitle: "添加代理节点",
+                            actionSystemImage: "plus",
+                            palette: palette
+                        ) {
+                            showAddProxySheet = true
+                        }
+                    } else {
+                        ForEach(session.proxyNodes) { node in
+                            proxyCard(node)
+                        }
                     }
                 }
 
@@ -98,56 +118,82 @@ struct ProxyRegionsHubView: View {
                         runTestAll()
                     }, palette: palette)
 
-                    ForEach(session.proxyNodes) { node in
-                        proxyCard(node)
+                    if isInitialProxyLoading {
+                        OciSkeletonCardList(count: 2, lineCount: 2, palette: palette)
+                    } else if session.proxyNodes.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "wifi.slash",
+                            title: "暂无可测活的代理节点",
+                            subtitle: "请先在「代理池」添加代理节点后再发起出口链路批量测活。",
+                            actionTitle: "添加代理节点",
+                            actionSystemImage: "plus",
+                            palette: palette
+                        ) {
+                            showAddProxySheet = true
+                        }
+                    } else {
+                        ForEach(session.proxyNodes) { node in
+                            proxyCard(node)
+                        }
                     }
                 }
 
                 if tab == .regions {
                     // 热门区域健康与放货热度
                     let openRegionCount = session.regionHealths.filter(\.hasStockToday).count
-                    OciSectionHeader(title: "热门区域健康与放货热度", systemImage: "globe", trailingText: "今日放货 \(openRegionCount) 区", palette: palette)
-                    OciCard(palette: palette, padding: 0) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(session.regionHealths.enumerated()), id: \.element.id) { idx, reg in
-                                HStack(spacing: 10) {
-                                    Text(L(reg.flag))
-                                        .font(.system(size: 18))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 5) {
-                                            Text(L(reg.name))
-                                                .font(.system(size: 13.5, weight: .bold))
-                                                .foregroundStyle(palette.textPrimary)
-                                            Text(L(reg.code))
-                                                .font(.system(size: 11.5, design: .monospaced))
-                                                .foregroundStyle(palette.textSecondary)
-                                        }
-                                        HStack(spacing: 5) {
-                                            Text(L(reg.area))
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(palette.textTertiary)
-                                            if reg.hasStockToday {
-                                                StatusPill(text: "今日有放货", tone: .success, palette: palette)
+                    OciSectionHeader(title: "热门区域健康与放货热度", systemImage: "globe", trailingText: isInitialProxyLoading ? "加载中…" : "今日放货 \(openRegionCount) 区", palette: palette)
+                    if isInitialProxyLoading {
+                        OciSkeletonQuotaRows(count: 5, headerHint: "正在拉取区域健康与放货热度…", palette: palette)
+                    } else if session.regionHealths.isEmpty {
+                        OciEmptyStateCard(
+                            systemImage: "globe",
+                            title: "暂无区域健康与放货数据",
+                            subtitle: "下拉刷新可重新从服务端同步各区域延迟与今日放货热度。",
+                            palette: palette
+                        )
+                    } else {
+                        OciCard(palette: palette, padding: 0) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(session.regionHealths.enumerated()), id: \.element.id) { idx, reg in
+                                    HStack(spacing: 10) {
+                                        Text(L(reg.flag))
+                                            .font(.system(size: 18))
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 5) {
+                                                Text(L(reg.name))
+                                                    .font(.system(size: 13.5, weight: .bold))
+                                                    .foregroundStyle(palette.textPrimary)
+                                                Text(L(reg.code))
+                                                    .font(.system(size: 11.5, design: .monospaced))
+                                                    .foregroundStyle(palette.textSecondary)
+                                            }
+                                            HStack(spacing: 5) {
+                                                Text(L(reg.area))
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(palette.textTertiary)
+                                                if reg.hasStockToday {
+                                                    StatusPill(text: "今日有放货", tone: .success, palette: palette)
+                                                }
                                             }
                                         }
+                                        Spacer()
+                                        OciProgressBar(
+                                            ratio: max(0.25, 1.0 - Double(reg.latencyMs) / 220.0),
+                                            tint: reg.latencyMs < 60 ? palette.success : palette.warning,
+                                            track: palette.tile,
+                                            height: 5
+                                        )
+                                        .frame(width: 66)
+                                        Text(L("\(reg.latencyMs)ms"))
+                                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(reg.latencyMs < 60 ? palette.onSuccessSoft : palette.warning)
+                                            .frame(width: 44, alignment: .trailing)
                                     }
-                                    Spacer()
-                                    OciProgressBar(
-                                        ratio: max(0.25, 1.0 - Double(reg.latencyMs) / 220.0),
-                                        tint: reg.latencyMs < 60 ? palette.success : palette.warning,
-                                        track: palette.tile,
-                                        height: 5
-                                    )
-                                    .frame(width: 66)
-                                    Text(L("\(reg.latencyMs)ms"))
-                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(reg.latencyMs < 60 ? palette.onSuccessSoft : palette.warning)
-                                        .frame(width: 44, alignment: .trailing)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 11)
-                                if idx < session.regionHealths.count - 1 {
-                                    Divider().overlay(palette.border)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    if idx < session.regionHealths.count - 1 {
+                                        Divider().overlay(palette.border)
+                                    }
                                 }
                             }
                         }
