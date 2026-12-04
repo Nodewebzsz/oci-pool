@@ -425,6 +425,7 @@ final class OciPoolIOSTests: XCTestCase {
             "未找到匹配的实例", "请尝试调整父租户、子区域、状态筛选或清空搜索关键词。",
             "暂无抢机任务", "查看全部任务", "当前共有 6 组预开任务，可切换至「全部」查看。",
             "当前账号暂无可新增订阅的商用区域（或免费账号受限）", "未找到匹配「singapore」的可订阅区域",
+            "暂无近期开机或任务捕获动态，发起抢机后将实时显示在这里。", "正在同步远端总览…",
             "暂无服务配额数据", "近 7 日暂无审计日志", "尚未配置代理出口节点", "暂无运维备忘录"
         ]
         for text in emptyStateCopy {
@@ -472,6 +473,99 @@ final class OciPoolIOSTests: XCTestCase {
     }
 
     @MainActor
+    private func verifyRestoreFailure(unauthorized: Bool) async {
+        let suite = "restore-failure-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let url = "https://\(suite).example.com"
+        let store = RemoteServerStore(defaults: defaults)
+        store.activeServerURL = url
+        store.saveRememberedSession(.init(token: "test-only", username: "admin", expiresAt: Date().addingTimeInterval(3600), savedAt: Date()), for: url)
+        defer {
+            store.removeRememberedSession(for: url)
+            defaults.removePersistentDomain(forName: suite)
+            MockURLProtocol.handler = nil
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        MockURLProtocol.handler = { request in
+            if !unauthorized { throw URLError(.notConnectedToInternet) }
+            return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let session = AppSession(apiClient: APIClient(session: URLSession(configuration: config)), serverStore: store, defaults: defaults, launchArguments: [])
+        XCTAssertTrue(session.isRestoringSession)
+        await session.bootstrapIfNeeded()
+        XCTAssertFalse(session.isRestoringSession)
+        XCTAssertEqual(session.authStage, .login)
+        XCTAssertEqual(store.loadRememberedSession(for: url) == nil, unauthorized)
+        if !unauthorized { XCTAssertFalse(session.endpointReachable) }
+    }
+
+    @MainActor
+    func testRestoreOfflinePreservesRememberedSession() async {
+        await verifyRestoreFailure(unauthorized: false)
+    }
+
+    @MainActor
+    func testRestoreUnauthorizedClearsRememberedSession() async {
+        await verifyRestoreFailure(unauthorized: true)
+    }
+
+    @MainActor
+    func testCancelledRestoreIgnoresLateSuccess() async {
+        let suite = "restore-cancel-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let store = RemoteServerStore(defaults: defaults)
+        let url = "https://\(suite).example.com"
+        store.activeServerURL = url
+        store.saveRememberedSession(.init(token: "test-only", username: "admin", expiresAt: Date().addingTimeInterval(3600), savedAt: Date()), for: url)
+        defer {
+            store.removeRememberedSession(for: url)
+            defaults.removePersistentDomain(forName: suite)
+            MockURLProtocol.handler = nil
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        MockURLProtocol.handler = { request in
+            Thread.sleep(forTimeInterval: 0.35)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data("{\"success\":true,\"data\":{}}".utf8))
+        }
+        let session = AppSession(apiClient: APIClient(session: URLSession(configuration: config)), serverStore: store, defaults: defaults, launchArguments: [])
+        let restore = Task { await session.bootstrapIfNeeded() }
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        session.cancelSessionRestore()
+        await restore.value
+        XCTAssertFalse(session.isRestoringSession)
+        XCTAssertEqual(session.authStage, .login)
+        XCTAssertNil(store.loadRememberedSession(for: url))
+    }
+
+    @MainActor
+    func testCoreRefreshCannotFillDataAfterSessionResetOrServerSwitch() async {
+        let suite = "refresh-isolation-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite); MockURLProtocol.handler = nil }
+        let store = RemoteServerStore(defaults: defaults)
+        store.activeServerURL = "https://old-session.example.com"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        MockURLProtocol.handler = { request in
+            Thread.sleep(forTimeInterval: 0.2)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data("{\"success\":true,\"data\":{\"totalApiCalls\":999}}".utf8))
+        }
+        let session = AppSession(apiClient: APIClient(session: URLSession(configuration: config)), serverStore: store, defaults: defaults, launchArguments: [])
+        for switchServer in [false, true] {
+            let refresh = Task { await session.refreshAll() }
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            if switchServer { session.selectRemoteServer("https://new-session.example.com") }
+            session.resetToEmptyRealState()
+            await refresh.value
+            XCTAssertEqual(session.dashboardStats.totalApiCalls, 0)
+            XCTAssertTrue(session.loadedDomains.isEmpty)
+            XCTAssertFalse(session.endpointReachable)
+        }
+    }
+
+    @MainActor
     func testColdStartSessionRestorePrecondition() {
         let suiteName = "com.nodewebzsz.ocipool.restore.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -491,11 +585,32 @@ final class OciPoolIOSTests: XCTestCase {
         )
         defer { store.removeRememberedSession(for: testURL) }
 
-        // 正常冷启动：检测到有效免登会话，第 0 帧即预置 isRestoringSession = true（消除登录框闪烁）
+        // 正常冷启动：检测到有效免登会话，第 0 帧即预置 isRestoringSession = true 并回填记住的用户名
         let normalSession = AppSession(serverStore: store, defaults: defaults, launchArguments: [])
         XCTAssertTrue(normalSession.isRestoringSession)
+        XCTAssertEqual(normalSession.username, "admin")
 
-        // 带有 --demo 或 --screen=01 自动化验收启动参数时，跳过恢复过渡态
+        // 验证脱敏展示与主动取消逃生入口
+        XCTAssertEqual(AppSession.maskedUsername("admin"), "a***n")
+        XCTAssertEqual(AppSession.maskedUsername("ab"), "a***")
+        XCTAssertEqual(AppSession.maskedUsername(" "), "a***n")
+
+        normalSession.cancelSessionRestore()
+        XCTAssertFalse(normalSession.isRestoringSession)
+        XCTAssertEqual(normalSession.authStage, .login)
+        XCTAssertNil(store.loadRememberedSession(for: testURL))
+
+        // 重新写入免登记录，验证带有 --demo 或 --screen=01 自动化验收启动参数时跳过恢复过渡态
+        store.saveRememberedSession(
+            RememberedSessionRecord(
+                token: "test-satoken-value",
+                username: "admin",
+                expiresAt: Date().addingTimeInterval(3600),
+                savedAt: Date()
+            ),
+            for: testURL
+        )
+
         let demoLaunchSession = AppSession(serverStore: store, defaults: defaults, launchArguments: ["--demo"])
         XCTAssertFalse(demoLaunchSession.isRestoringSession)
 

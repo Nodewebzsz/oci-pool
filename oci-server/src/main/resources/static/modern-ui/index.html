@@ -384,7 +384,20 @@
 </script>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <!-- 第 0 帧零白屏品牌预埋：React 挂载瞬间无缝接力，消除脚本下载阶段空白闪烁 -->
+    <div style="position:relative;min-height:100vh;background:var(--bg-0);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;">
+      <svg width="92" height="92" viewBox="0 0 64 64" fill="none" aria-hidden="true" style="display:block;border-radius:26px;box-shadow:var(--shadow-md);">
+        <rect x="1" y="1" width="62" height="62" rx="17" fill="#26231f" stroke="rgba(250,249,245,0.16)" stroke-width="1.6"/>
+        <g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 44h-2a9 9 0 0 1-1-17.94A14 14 0 0 1 44 24a10 10 0 0 1 2 19.8h-2" stroke="#faf9f5"/>
+          <path d="m32 30 11 6-11 6-11-6Z" fill="var(--accent)"/>
+          <path d="m22 42 10 5.5L42 42m-20 7 10 5.5L42 49" stroke="var(--accent)"/>
+        </g>
+      </svg>
+      <div style="font-size:28px;font-weight:700;letter-spacing:2px;color:var(--fg-0);font-family:var(--font-serif);">OCI-POOL</div>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
@@ -393,10 +406,10 @@
   <script type="module" src="/modern-ui/vendor/novnc/entry.mjs"></script>
 
   <script src="/modern-ui/dist/tweaks_panel.js?v=5"></script>
-  <script src="/modern-ui/dist/src/i18n.js?v=30"></script>
+  <script src="/modern-ui/dist/src/i18n.js?v=31"></script>
   <script src="/modern-ui/dist/src/api.js?v=7"></script>
   <script src="/modern-ui/src/contracts.js"></script>
-  <script src="/modern-ui/src/services-auth.js?v=8"></script>
+  <script src="/modern-ui/src/services-auth.js?v=9"></script>
   <script src="/modern-ui/src/services-tenant.js?v=13"></script>
   <script src="/modern-ui/src/services-instance.js?v=4"></script>
   <script src="/modern-ui/src/services-boot.js?v=4"></script>
@@ -430,7 +443,7 @@
   <script src="/modern-ui/dist/src/instance-actions.js?v=30"></script>
   <script src="/modern-ui/dist/src/grab-actions.js?v=5"></script>
   <script src="/modern-ui/dist/src/misc-actions.js?v=15"></script>
-  <script src="/modern-ui/dist/src/page-monitor.js?v=15"></script>
+  <script src="/modern-ui/dist/src/page-monitor.js?v=16"></script>
   <script src="/modern-ui/dist/src/page-tenants.js?v=26"></script>
   <script src="/modern-ui/dist/src/page-tenant-detail.js?v=19"></script>
   <script src="/modern-ui/dist/src/page-tenant-grab.js?v=9"></script>
@@ -451,8 +464,8 @@
   <script src="/modern-ui/dist/src/page-registry.js?v=2"></script>
   <script src="/modern-ui/dist/src/page-tools.js?v=15"></script>
   <script src="/modern-ui/src/auth-factor.js?v=9"></script>
-  <script src="/modern-ui/dist/src/page-auth.js?v=22"></script>
+  <script src="/modern-ui/dist/src/page-auth.js?v=23"></script>
   <script src="/modern-ui/src/router.js?v=11"></script>
-  <script src="/modern-ui/dist/src/app.js?v=28"></script>
+  <script src="/modern-ui/dist/src/app.js?v=29"></script>
 </body>
 </html>

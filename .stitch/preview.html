@@ -35,9 +35,15 @@
       background: #090a0c; box-shadow: 0 28px 70px rgba(0,0,0,0.55), inset 0 0 0 2px #343942;
       transform-origin: top center;
     }
+    .phone.desktop {
+      width: 960px; height: 600px; max-width: 100%; border-radius: 20px; padding: 8px;
+    }
     .screen {
       width: 100%; height: 100%; border-radius: 40px; overflow-y: auto; overflow-x: hidden;
       background: #0d1216;
+    }
+    .phone.desktop .screen {
+      border-radius: 14px;
     }
     .screen img { width: 100%; height: auto; display: block; }
     .screen iframe { width: 100%; height: 100%; border: 0; display: block; }
@@ -81,6 +87,8 @@
   <script>
     const PAGES = [
       ['01-auth', '01. 登录连接'],
+      ['01b-restore', '01b. 免登过渡 (iOS)'],
+      ['01c-desktop-restore', '01c. 免登过渡 (Web/Mac)'],
       ['09-verify', '02. 二步验证'],
       ['02-monitor', '03. 概览大盘'],
       ['03-instances', '04. 实例列表'],
@@ -121,6 +129,8 @@
         nav.appendChild(b);
       });
       const slug = PAGES[idx][0];
+      const isDesktop = slug.includes('desktop');
+      document.querySelectorAll('.phone').forEach((el) => el.classList.toggle('desktop', isDesktop));
       if (render === 'png') {
         scrClaude.innerHTML = `<img src="designs/claude-light-${slug}.png" />`;
         scrClassic.innerHTML = `<img src="designs/classic-dark-${slug}.png" />`;

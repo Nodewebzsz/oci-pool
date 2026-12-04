@@ -403,6 +403,10 @@ function LoginView({ state, dispatch, tr, onLoginSuccess }) {
         username: state.username, password: state.password, remember: state.remember,
       });
       if (json.success) {
+        // 同步记录非敏感 30 天免登展示元数据，供下次重进第 0 帧呈现欢迎过渡页
+        if (window.ociRememberMeta) {
+          window.ociRememberMeta.save(state.username, state.remember);
+        }
         // 无因子场景直接登录成功(或服务端已判定无需再验证)
         onLoginSuccess && onLoginSuccess();
       } else {
@@ -699,7 +703,12 @@ function VerifyView({ state, dispatch, tr, onSuccess, authConfig }) {
         remember: state.remember,
         ...(method === 'message' ? { verificationCode: c } : { mfaCode: c }),
       });
-      if (json.success) { onSuccess && onSuccess(); }
+      if (json.success) {
+        if (window.ociRememberMeta) {
+          window.ociRememberMeta.save(state.username, state.remember);
+        }
+        onSuccess && onSuccess();
+      }
       else setError(json.message || tr('auth.err.invalid'));
     } catch (e) {
       // 验证码错误 / MFA 错误同样由后端以 HTTP 401 返回,读取 e.message
@@ -1077,13 +1086,23 @@ function AuthPage({ onLogin, authView, onAuthViewChange, theme = 'light', onChan
   // 登录视图由 hash 提供: /login | /register | /forgot-password
   const routeView = authView === 'register' ? 'register'
     : authView === 'forgot-password' ? 'forgot' : 'login';
+  let expiredFlash = '';
+  try {
+    if (window.sessionStorage.getItem('ocip-restore-expired-flash') === '1') {
+      window.sessionStorage.removeItem('ocip-restore-expired-flash');
+      expiredFlash = tr('restore.expiredNotice');
+    } else if (window.sessionStorage.getItem('ocip-restore-unreachable-flash') === '1') {
+      window.sessionStorage.removeItem('ocip-restore-unreachable-flash');
+      expiredFlash = tr('restore.unreachableNotice');
+    }
+  } catch (_) {}
   const initialState = {
     view: routeView,                 // login | register | verify | forgot
     username: '', password: '', confirmPassword: '',
-    remember: false,
+    remember: window.ociRememberMeta ? window.ociRememberMeta.readPreference() : false,
     resetUsername: '', resetCode: '',
     errors: {},
-    flash: '',
+    flash: expiredFlash,
   };
   const [state, setState] = useStateAuth(initialState);
   // 当 hash 在 login/register/forgot 之间切换时,同步本地视图
@@ -1321,7 +1340,10 @@ function AuthPage({ onLogin, authView, onAuthViewChange, theme = 'light', onChan
                             if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;
                           }
                         }
-                        if (target) window.location.href = target;
+                        if (target) {
+                          if (window.ociRememberMeta) window.ociRememberMeta.save('', true);
+                          window.location.href = target;
+                        }
                         else window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.github'), { kind: 'info' });
                       } catch (e) {
                         window.__ocipShell && window.__ocipShell.showToast(e?.message || tr('auth.oauth.github'), { kind: 'warn' });
@@ -1349,7 +1371,10 @@ function AuthPage({ onLogin, authView, onAuthViewChange, theme = 'light', onChan
                             if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;
                           }
                         }
-                        if (target) window.location.href = target;
+                        if (target) {
+                          if (window.ociRememberMeta) window.ociRememberMeta.save('', true);
+                          window.location.href = target;
+                        }
                         else window.__ocipShell && window.__ocipShell.showToast(tr('auth.oauth.google'), { kind: 'info' });
                       } catch (e) {
                         window.__ocipShell && window.__ocipShell.showToast(e?.message || tr('auth.oauth.google'), { kind: 'warn' });

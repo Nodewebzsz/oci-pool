@@ -144,8 +144,8 @@ thirdApi:
   speedUrl: https://speed.objboy.com/
 
 oci:
-  version: 1.1.72
-  ssh-version: v-1.1.72
+  version: 1.1.73
+  ssh-version: v-1.1.73
 
 ssl:
   staging: false

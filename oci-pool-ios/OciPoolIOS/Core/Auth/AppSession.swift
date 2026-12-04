@@ -89,6 +89,10 @@ final class AppSession {
         didSet {
             let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed != serverURL { serverURL = trimmed }
+            if oldValue != serverURL {
+                dataGeneration &+= 1
+                restoreGeneration &+= 1
+            }
         }
     }
     var savedServers: [String] = []
@@ -96,6 +100,9 @@ final class AppSession {
     var authStage: AuthStage = .login
     var isDemoMode: Bool = false
     var isRestoringSession: Bool = false
+    var restoreStatusText: String = "正在校验免登凭证并预热集群概览…"
+    @ObservationIgnored private var restoreGeneration: Int = 0
+    @ObservationIgnored private var dataGeneration: Int = 0
     var endpointLatencyMs: Int = 0
     var endpointReachable: Bool = false
     var endpointStatusNote: String = "未探测"
@@ -166,9 +173,36 @@ final class AppSession {
         let normalized = RemoteServerStore.normalizeURL(serverStore.activeServerURL)
         if !bypassRestore,
            !normalized.isEmpty,
-           serverStore.loadRememberedSession(for: normalized) != nil {
+           let saved = serverStore.loadRememberedSession(for: normalized) {
             self.isRestoringSession = true
+            if !saved.username.isEmpty {
+                self.username = saved.username
+            }
         }
+    }
+
+    /// 脱敏展示用户名（用于欢迎过渡页，如 admin -> a***n）
+    static func maskedUsername(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "a***n" }
+        if trimmed.count <= 2 {
+            return "\(trimmed.prefix(1))***"
+        }
+        return "\(trimmed.prefix(1))***\(trimmed.suffix(1))"
+    }
+
+    /// 主动取消当前 30 天免登恢复并清理本地免登凭据，平滑回到登录页切换服务端或重新登录
+    @MainActor
+    func cancelSessionRestore() {
+        restoreGeneration &+= 1
+        dataGeneration &+= 1
+        let targetURL = RemoteServerStore.normalizeURL(serverURL)
+        if !targetURL.isEmpty {
+            serverStore.removeRememberedSession(for: targetURL)
+            apiClient.clearCookies(for: targetURL)
+        }
+        isRestoringSession = false
+        authStage = .login
     }
 
     // MARK: - 三态加载查询（首屏骨架态 / 已有数据保鲜刷新态 / 真实空态）
@@ -201,7 +235,7 @@ final class AppSession {
         savedServers = serverStore.savedServers
     }
 
-    /// 启动时尝试恢复 30 天免登会话（对齐 Mac 端 `AppSession.bootstrap()`）
+    /// 启动时尝试恢复 30 天免登会话（对齐 Web / Mac 端：RTT 测速 + 最小优雅驻留 + 首屏并行预热 + 逃生取消）
     func bootstrapIfNeeded() async {
         guard authStage == .login, !isDemoMode else {
             isRestoringSession = false
@@ -213,23 +247,62 @@ final class AppSession {
             isRestoringSession = false
             return
         }
+
+        restoreGeneration &+= 1
+        let gen = restoreGeneration
+        let startedAt = Date()
         isRestoringSession = true
-        defer { isRestoringSession = false }
+        restoreStatusText = "正在校验免登凭证并预热集群概览…"
+        if !saved.username.isEmpty {
+            username = saved.username
+        }
 
         apiClient.restoreSaTokenCookie(saved.token, expiresAt: saved.expiresAt, for: targetURL)
+        let pingStart = Date()
         let validation = await apiClient.validateSession(baseURL: targetURL)
+        let rttMs = max(1, Int(Date().timeIntervalSince(pingStart) * 1000))
+
+        guard gen == restoreGeneration, isRestoringSession else { return }
+
         switch validation {
         case .valid:
             if !saved.username.isEmpty {
                 username = saved.username
                 UserDefaults.standard.set(saved.username, forKey: "oci_username")
             }
+            endpointLatencyMs = rttMs
             endpointReachable = true
+            endpointStatusNote = "连接正常"
             isDemoMode = false
+            restoreStatusText = "会话有效 · 正在并行预热集群概览…"
+
             resetToEmptyRealState()
             loadingDomains.insert(.core)
+
+            // 并行预热核心监控数据：快网在 650ms 窗口内直出真实指标，慢网不阻塞进入主页
+            let prewarmTask = Task {
+                await self.refreshAll()
+            }
+            let minDwell: TimeInterval = 0.42
+            let maxPrewarmWait: TimeInterval = 0.65
+            let waitStart = Date()
+            while !Task.isCancelled && gen == restoreGeneration {
+                let totalElapsed = Date().timeIntervalSince(startedAt)
+                let prewarmElapsed = Date().timeIntervalSince(waitStart)
+                let coreReady = loadedDomains.contains(.core)
+                if totalElapsed >= minDwell && (coreReady || prewarmElapsed >= maxPrewarmWait) {
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 35_000_000)
+            }
+
+            guard gen == restoreGeneration else {
+                prewarmTask.cancel()
+                return
+            }
+
             authStage = .authenticated
-            await refreshAll()
+            isRestoringSession = false
             #if DEBUG
             if let liveCode = pendingLiveScreenCode {
                 pendingLiveScreenCode = nil
@@ -239,10 +312,23 @@ final class AppSession {
         case .unauthorized:
             serverStore.removeRememberedSession(for: targetURL)
             apiClient.clearCookies(for: targetURL)
+            let remain = 0.30 - Date().timeIntervalSince(startedAt)
+            if remain > 0.01 {
+                try? await Task.sleep(nanoseconds: UInt64(remain * 1_000_000_000))
+            }
+            guard gen == restoreGeneration else { return }
+            isRestoringSession = false
             toast.show("30 天免登会话已失效，请重新登录", isError: true)
         case .unreachable:
             endpointReachable = false
             endpointStatusNote = "远程服务暂不可达"
+            let remain = 0.30 - Date().timeIntervalSince(startedAt)
+            if remain > 0.01 {
+                try? await Task.sleep(nanoseconds: UInt64(remain * 1_000_000_000))
+            }
+            guard gen == restoreGeneration else { return }
+            isRestoringSession = false
+            toast.show("远程服务暂不可达，请检查网络或切换服务端", isError: true)
         }
     }
 
@@ -317,6 +403,8 @@ final class AppSession {
     }
 
     func enterDemoMode() {
+        dataGeneration &+= 1
+        restoreGeneration &+= 1
         stopAllStreams()
         isDemoMode = true
         endpointReachable = true
@@ -328,6 +416,8 @@ final class AppSession {
     }
 
     func signOut() async {
+        dataGeneration &+= 1
+        restoreGeneration &+= 1
         stopAllStreams()
         let base = RemoteServerStore.normalizeURL(serverURL)
         if !isDemoMode, !base.isEmpty {
@@ -401,6 +491,8 @@ final class AppSession {
     // MARK: - 真实模式与演示模式严格数据隔离
 
     func resetToEmptyRealState() {
+        dataGeneration &+= 1
+        isRefreshing = false
         loadingDomains.removeAll()
         loadedDomains.removeAll()
         dashboardStats = DashboardStats()
@@ -477,18 +569,22 @@ final class AppSession {
             toast.show("演示数据已刷新")
             return
         }
+        let generation = dataGeneration
+        let base = RemoteServerStore.normalizeURL(serverURL)
+        let isCurrent = {
+            generation == self.dataGeneration && base == RemoteServerStore.normalizeURL(self.serverURL) && !self.isDemoMode
+        }
         isRefreshing = true
         loadingDomains.insert(.core)
         defer {
-            isRefreshing = false
-            loadingDomains.remove(.core)
-            if !Task.isCancelled {
-                loadedDomains.insert(.core)
+            if isCurrent() {
+                isRefreshing = false
+                loadingDomains.remove(.core)
+                if !Task.isCancelled { loadedDomains.insert(.core) }
             }
         }
 
         let start = Date()
-        let base = RemoteServerStore.normalizeURL(serverURL)
         let dashSvc = DashboardBackendService(baseURL: base, client: apiClient)
         let instSvc = InstancesBackendService(baseURL: base, client: apiClient)
         let bootSvc = BootBackendService(baseURL: base, client: apiClient)
@@ -504,22 +600,26 @@ final class AppSession {
         async let tenantTask = try? tenantSvc.list(page: 0, size: 200, cloudType: 1)
         async let unreadTask = try? msgSvc.countUnread()
 
-        if let s = await statsTask {
+        let (stats, metrics, portrait, logs, instanceList, tasks, tenantList, unread) = await
+            (statsTask, metricsTask, portraitTask, logsTask, instTask, bootTask, tenantTask, unreadTask)
+        guard isCurrent(), !Task.isCancelled else { return }
+
+        if let s = stats {
             dashboardStats = s
             endpointLatencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
             endpointReachable = true
         }
-        if let m = await metricsTask {
+        if let m = metrics {
             applySystemMetrics(m)
         }
-        if let p = await portraitTask { tenantPortrait = p }
-        if let l = await logsTask { openLogs = l }
-        if let list = await instTask { instances = list }
-        if let tasks = await bootTask { bootTasks = tasks }
-        if let tList = await tenantTask {
+        if let p = portrait { tenantPortrait = p }
+        if let l = logs { openLogs = l }
+        if let list = instanceList { instances = list }
+        if let tasks = tasks { bootTasks = tasks }
+        if let tList = tenantList {
             tenants = enrichTenants(tList, with: instances, bootTasks: bootTasks)
         }
-        if let unread = await unreadTask {
+        if let unread = unread {
             unreadMessageCount = max(0, unread)
         }
     }

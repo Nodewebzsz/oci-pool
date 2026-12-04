@@ -119,7 +119,7 @@ struct LoginView: View {
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
-    private func loadMeta(force: Bool) async {
+    private func loadMeta(force: Bool, preserveRestoreNotice: Bool = false) async {
         let activated = await MainActor.run { model.modeActivated }
         guard activated else { return }
 
@@ -149,7 +149,7 @@ struct LoginView: View {
             withAnimation(.easeInOut(duration: 0.12)) {
                 model.isLoadingMeta = true
                 model.metaError = nil
-                model.infoText = nil
+                model.infoText = preserveRestoreNotice ? session.restoreNotice : nil
                 model.errorText = nil
             }
         }
@@ -174,7 +174,7 @@ struct LoginView: View {
                     model.metaLoadedURL = target
                     model.isLoadingMeta = false
                     if model.isRemoteServer {
-                        model.infoText = nil
+                        model.infoText = preserveRestoreNotice ? session.restoreNotice : nil
                     }
                 }
             }
@@ -207,7 +207,7 @@ struct LoginView: View {
             model.modeActivated = true
             model.hasPersistedChoice = true
             model.errorText = nil
-            model.infoText = nil
+            model.infoText = session.restoreNotice
             model.metaError = nil
             model.metaLoadedURL = nil
             model.isLoadingMeta = false
@@ -219,10 +219,10 @@ struct LoginView: View {
 
         if mode == .remote {
             // No local Java; load meta if remote URL already known.
-            await loadMeta(force: false)
+            await loadMeta(force: false, preserveRestoreNotice: true)
         } else {
             _ = await backend.ensureStartedAndWait()
-            await loadMeta(force: true)
+            await loadMeta(force: true, preserveRestoreNotice: true)
         }
     }
 
@@ -237,7 +237,7 @@ struct LoginView: View {
             model.modeActivated = true
             model.hasPersistedChoice = true
             model.errorText = nil
-            model.infoText = nil
+            model.infoText = session.restoreNotice
             model.metaError = nil
             model.metaLoadedURL = nil
             model.allowRegister = false
@@ -684,6 +684,283 @@ struct LoginView: View {
                 model.resetBusy = false
                 model.resetMessage = error.localizedDescription
                 model.resetMessageIsError = true
+            }
+        }
+    }
+}
+
+// MARK: - 30 天免登欢迎过渡页（严格对齐 Stitch 01c 桌面端终稿，完整兼容 macOS 11+）
+
+struct SessionRestoreTransitionView: View {
+    @EnvironmentObject private var session: AppSession
+    @EnvironmentObject private var backend: BackendController
+    @EnvironmentObject private var appearance: AppearanceController
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var breathe = false
+    @State private var barSlide = false
+
+    private var dark: Bool { appearance.isDarkEffective || colorScheme == .dark }
+    private var isClaude: Bool { appearance.design == .claude }
+    private var accent: Color { AppTheme.brand(dark) }
+    private var cyan: Color { AppTheme.cyan }
+
+    private var bundleVersion: String {
+        let raw = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return raw.isEmpty ? "" : "v\(raw)"
+    }
+
+    private var maskedUser: String {
+        let trimmed = session.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "a***n" : AppSession.maskText(trimmed)
+    }
+
+    private var statusMessage: String {
+        switch session.restorePhase {
+        case .wakingLocalEngine:
+            return L("正在唤醒本机核心引擎 · 准备恢复 30 天免登会话…")
+        case .verifying:
+            return L("正在校验 30 天安全免登会话 · 并行预热集群概览…")
+        case .prewarming:
+            return L("会话有效 · 正在并行预热集群概览数据…")
+        }
+    }
+
+    private var badgeLabel: String {
+        if let ms = session.restoreLatencyMs {
+            return "\(ms)ms"
+        }
+        if session.deploymentMode == .local {
+            return L("本机")
+        }
+        return session.serverURL.lowercased().hasPrefix("https://") ? "HTTPS" : "HTTP"
+    }
+
+    private var markBackground: Color {
+        isClaude ? Color(hex: "26231f") : Color(hex: "0d1216")
+    }
+
+    private var markBorder: Color {
+        isClaude ? Color(hex: "faf9f5").opacity(0.16) : accent.opacity(0.32)
+    }
+
+    private var markCloudColor: Color {
+        Color(hex: isClaude ? "faf9f5" : "e6edf3")
+    }
+
+    var body: some View {
+        ZStack {
+            // 1. 纯净画布背景 + 柔和环境光晕
+            AppTheme.pageBg(dark)
+                .ignoresSafeArea()
+
+            GeometryReader { geo in
+                let maxDim = max(geo.size.width, geo.size.height)
+                ZStack {
+                    RadialGradient(
+                        gradient: Gradient(colors: [accent.opacity(dark ? 0.15 : 0.14), Color.clear]),
+                        center: UnitPoint(x: 0.20, y: 0.22),
+                        startRadius: 8,
+                        endRadius: maxDim * 0.42
+                    )
+                    RadialGradient(
+                        gradient: Gradient(colors: [cyan.opacity(0.08), Color.clear]),
+                        center: UnitPoint(x: 0.80, y: 0.78),
+                        startRadius: 8,
+                        endRadius: maxDim * 0.42
+                    )
+                    RadialGradient(
+                        gradient: Gradient(colors: [accent.opacity(0.06), Color.clear]),
+                        center: UnitPoint(x: 0.50, y: 0.48),
+                        startRadius: 8,
+                        endRadius: maxDim * 0.56
+                    )
+
+                    // 2. 极淡中心径向消散微网格（边缘纯净留白）
+                    Path { path in
+                        let step: CGFloat = 46
+                        var x: CGFloat = 0
+                        while x <= geo.size.width {
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: geo.size.height))
+                            x += step
+                        }
+                        var y: CGFloat = 0
+                        while y <= geo.size.height {
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: geo.size.width, y: y))
+                            y += step
+                        }
+                    }
+                    .stroke(AppTheme.textTertiary(dark).opacity(0.08), lineWidth: 1)
+                    .mask(
+                        RadialGradient(
+                            gradient: Gradient(colors: [Color.white, Color.clear]),
+                            center: UnitPoint(x: 0.50, y: 0.47),
+                            startRadius: 10,
+                            endRadius: min(geo.size.width, geo.size.height) * 0.54
+                        )
+                    )
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            // 3. 垂直中轴对称主视觉
+            VStack(spacing: 0) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 40, style: .continuous)
+                        .stroke(accent, lineWidth: 1)
+                        .frame(width: 130, height: 130)
+                        .opacity(breathe ? 0.22 : 0.13)
+                        .scaleEffect(breathe ? 1.03 : 1.0)
+
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .stroke(accent, lineWidth: 1.25)
+                        .frame(width: 110, height: 110)
+                        .opacity(breathe ? 0.44 : 0.32)
+                        .scaleEffect(breathe ? 1.02 : 1.0)
+
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 24.4, style: .continuous)
+                            .fill(markBackground)
+                        RoundedRectangle(cornerRadius: 24.4, style: .continuous)
+                            .stroke(markBorder, lineWidth: 1.6)
+                        BrandGlyphView(size: 92, color: markCloudColor, resourceColor: accent)
+                    }
+                    .frame(width: 92, height: 92)
+                    .shadow(
+                        color: dark ? Color.black.opacity(0.52) : Color(hex: "26231f").opacity(0.14),
+                        radius: dark ? 22 : 18,
+                        x: 0,
+                        y: 8
+                    )
+                }
+                .frame(width: 130, height: 130)
+
+                Text("OCI-POOL")
+                    .font(.system(size: 28, weight: .bold))
+                    .kerning(2.0)
+                    .foregroundColor(AppTheme.navIcon(dark))
+                    .padding(.top, 14)
+
+                HStack(spacing: 0) {
+                    Text(L("欢迎回来，"))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                    Text(maskedUser)
+                        .fontWeight(.semibold)
+                        .foregroundColor(AppTheme.navIcon(dark))
+                    Text(L(" · 多租户 Oracle Cloud 池化管理平台"))
+                        .foregroundColor(AppTheme.textSecondary(dark))
+                }
+                .font(.system(size: 13.5, weight: .medium))
+                .lineLimit(1)
+                .padding(.top, 8)
+
+                // 200x3pt 纤细对称流光进度条
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(AppTheme.border(dark))
+                        .frame(width: 200, height: 3)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                gradient: Gradient(colors: [accent.opacity(0.82), accent]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: 116, height: 3)
+                        .offset(x: reduceMotion ? 0 : (barSlide ? 120 : -80))
+                }
+                .frame(width: 200, height: 3)
+                .clipShape(Capsule())
+                .padding(.top, 24)
+
+                Text(statusMessage)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundColor(AppTheme.textTertiary(dark))
+                    .lineLimit(1)
+                    .padding(.top, 15)
+
+                // 单枚水平合一轻量胶囊条（强制不折行）
+                HStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(cyan)
+                            .frame(width: 7, height: 7)
+                            .shadow(color: cyan.opacity(0.35), radius: 3, x: 0, y: 0)
+
+                        Text(session.serverURL.isEmpty ? AppSession.localDefaultURL : session.serverURL)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundColor(AppTheme.navIcon(dark))
+                            .lineLimit(1)
+
+                        Text(badgeLabel)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundColor(AppTheme.success)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(AppTheme.successSoft(dark))
+                            .clipShape(Capsule())
+                    }
+
+                    Rectangle()
+                        .fill(AppTheme.borderStrong(dark))
+                        .frame(width: 1, height: 13)
+
+                    Button(action: {
+                        session.cancelSessionRestore()
+                    }) {
+                        HStack(spacing: 4) {
+                            Text(L("切换连接 / 返回登录"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(AppTheme.textSecondary(dark))
+                            Text("›")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(accent)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(height: 36)
+                .padding(.horizontal, 16)
+                .background(AppTheme.topNavBg(dark))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(AppTheme.border(dark), lineWidth: 1))
+                .shadow(color: Color.black.opacity(dark ? 0.28 : 0.04), radius: 8, x: 0, y: 2)
+                .padding(.top, 28)
+            }
+            .offset(y: -8)
+
+            // 4. 底部安静单行版本签名
+            VStack {
+                Spacer()
+                Text(
+                    bundleVersion.isEmpty
+                        ? "OCI-POOL · \(L("Sa-Token 30 天安全免登会话恢复"))"
+                        : "OCI-POOL \(bundleVersion) · \(L("Sa-Token 30 天安全免登会话恢复"))"
+                )
+                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .foregroundColor(AppTheme.textTertiary(dark).opacity(0.78))
+                .lineLimit(1)
+                .padding(.bottom, 24)
+            }
+            .allowsHitTesting(false)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(Animation.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                breathe = true
+            }
+            withAnimation(Animation.easeInOut(duration: 1.5).repeatForever(autoreverses: false)) {
+                barSlide = true
             }
         }
     }

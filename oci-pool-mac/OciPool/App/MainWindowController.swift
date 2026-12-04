@@ -160,15 +160,18 @@ final class MainWindowController: NSWindowController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self = self else { return }
-                if !self.session.isLoggedIn {
+                if !self.session.isLoggedIn && !self.session.isRestoringSession {
                     self.window?.title = "OCI-POOL — \(L("登录"))"
+                } else {
+                    self.window?.title = "OCI-POOL"
                 }
             }
             .store(in: &cancellables)
-        session.$isLoggedIn
+        let authTransition = Publishers.CombineLatest(session.$isLoggedIn, session.$isRestoringSession)
+            .removeDuplicates { lhs, rhs in lhs.0 == rhs.0 && lhs.1 == rhs.1 }
             .dropFirst() // init already rebuildContent()'d once
-            .removeDuplicates()
             .receive(on: DispatchQueue.main)
+        authTransition
             .sink { [weak self] _ in
                 // Defer off the current runloop / constraint pass to avoid AL thrash crash.
                 DispatchQueue.main.async {
@@ -187,6 +190,13 @@ final class MainWindowController: NSWindowController {
                 appearance: appearance
             )
             root.setContent(shell)
+            window?.title = "OCI-POOL"
+        } else if session.isRestoringSession {
+            let restoreView = SessionRestoreTransitionView()
+                .environmentObject(session)
+                .environmentObject(backend)
+                .environmentObject(appearance)
+            root.setSwiftUI(restoreView)
             window?.title = "OCI-POOL"
         } else {
             let login = LoginView()
