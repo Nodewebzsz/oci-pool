@@ -1275,7 +1275,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 11.0;
-				MARKETING_VERSION = 1.1.71;
+				MARKETING_VERSION = 1.1.72;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool;
 				PRODUCT_NAME = OciPool;
 				SDKROOT = macosx;
@@ -1357,7 +1357,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 11.0;
-				MARKETING_VERSION = 1.1.71;
+				MARKETING_VERSION = 1.1.72;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nodewebzsz.ocipool;
 				PRODUCT_NAME = OciPool;
 				SDKROOT = macosx;
