@@ -26,7 +26,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 
 /**
  * Telegram 私聊登录恢复服务：
@@ -60,6 +61,8 @@ public class TelegramLoginRecoveryService {
     private final Clock clock;
 
     private volatile long lastAutoIssuedEpochSec = 0L;
+    // Protected by this monitor; invalidates lock notifications queued before a code lifecycle change.
+    private long recoveryGeneration;
 
     public enum RecoveryResult {
         SUCCESS,
@@ -162,6 +165,7 @@ public class TelegramLoginRecoveryService {
         state.setFailCount(0);
         state.setFailWindowStartEpochSec(0L);
         saveState(state);
+        recoveryGeneration++;
 
         boolean delivered = false;
         if (sendToTelegram && telegramMessageService != null) {
@@ -182,6 +186,7 @@ public class TelegramLoginRecoveryService {
     public synchronized RecoveryStatusView revokeRecoveryCode() {
         StoredRecoveryState state = new StoredRecoveryState();
         saveState(state);
+        recoveryGeneration++;
         return getStatus();
     }
 
@@ -189,11 +194,22 @@ public class TelegramLoginRecoveryService {
      * 账号触发登录或 MFA 临时锁定时，异步自动签发一次性恢复码并通过私聊下发
      */
     public void onAccountLockedAsync(String username, String lockReason) {
+        onAccountLockedAsync(username, lockReason, ForkJoinPool.commonPool());
+    }
+
+    synchronized void onAccountLockedAsync(String username, String lockReason, Executor executor) {
         long now = clock.instant().getEpochSecond();
         if (now - lastAutoIssuedEpochSec < AUTO_NOTIFY_COOLDOWN_SECONDS) {
             return;
         }
-        CompletableFuture.runAsync(() -> issueForAccountLock(username, lockReason));
+        long generation = recoveryGeneration;
+        executor.execute(() -> {
+            synchronized (this) {
+                if (generation == recoveryGeneration) {
+                    issueForAccountLock(username, lockReason);
+                }
+            }
+        });
     }
 
     synchronized boolean issueForAccountLock(String username, String lockReason) {
@@ -313,6 +329,7 @@ public class TelegramLoginRecoveryService {
             state.setFailCount(0);
             state.setFailWindowStartEpochSec(0L);
             saveState(state);
+            recoveryGeneration++;
 
             if (authSecurityService != null) {
                 authSecurityService.clearLoginAndMfaLock(user);
