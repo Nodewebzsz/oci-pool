@@ -14,26 +14,63 @@ struct OciConfigParseResult: Equatable, Sendable {
 }
 
 enum OciConfigParser {
-    static let commonRegions: [(code: String, name: String, flag: String)] = [
+    private static let regions: [(code: String, name: String, flag: String)] = [
+        // Asia Pacific
         ("ap-tokyo-1", "日本东京", "🇯🇵"),
         ("ap-osaka-1", "日本大阪", "🇯🇵"),
-        ("ap-singapore-1", "新加坡", "🇸🇬"),
-        ("ap-seoul-1", "韩国首尔", "🇰🇷"),
         ("ap-chuncheon-1", "韩国春川", "🇰🇷"),
-        ("us-sanjose-1", "美国圣何塞", "🇺🇸"),
-        ("us-phoenix-1", "美国凤凰城", "🇺🇸"),
-        ("us-ashburn-1", "美国阿什本", "🇺🇸"),
+        ("ap-seoul-1", "韩国首尔", "🇰🇷"),
+        ("ap-singapore-1", "新加坡", "🇸🇬"),
+        ("ap-singapore-2", "新加坡西", "🇸🇬"),
+        ("ap-kulai-2", "古来", "🇲🇾"),
+        ("ap-batam-1", "巴淡", "🇮🇩"),
+        ("ap-mumbai-1", "孟买", "🇮🇳"),
+        ("ap-hyderabad-1", "海得拉巴", "🇮🇳"),
+        ("ap-melbourne-1", "墨尔本", "🇦🇺"),
+        ("ap-sydney-1", "澳大利亚悉尼", "🇦🇺"),
+
+        // Europe
         ("eu-frankfurt-1", "德国法兰克福", "🇩🇪"),
         ("uk-london-1", "英国伦敦", "🇬🇧"),
+        ("uk-cardiff-1", "纽波特", "🇬🇧"),
         ("eu-amsterdam-1", "荷兰阿姆斯特丹", "🇳🇱"),
         ("eu-paris-1", "法国巴黎", "🇫🇷"),
+        ("eu-marseille-1", "马赛", "🇫🇷"),
+        ("eu-milan-1", "米兰", "🇮🇹"),
+        ("eu-turin-1", "都灵", "🇮🇹"),
+        ("eu-madrid-1", "马德里", "🇪🇸"),
+        ("eu-madrid-3", "马德里 3", "🇪🇸"),
+        ("eu-zurich-1", "苏黎世", "🇨🇭"),
+        ("eu-stockholm-1", "斯德哥尔摩", "🇸🇪"),
+        ("eu-jovanovac-1", "约万诺瓦茨", "🇷🇸"),
+        ("il-jerusalem-1", "耶路撒冷", "🇮🇱"),
+
+        // Middle East / Africa
+        ("me-jeddah-1", "吉达", "🇸🇦"),
+        ("me-riyadh-1", "利雅得", "🇸🇦"),
+        ("me-dubai-1", "迪拜", "🇦🇪"),
+        ("me-abudhabi-1", "阿布扎比", "🇦🇪"),
+        ("af-casablanca-1", "卡萨布兰卡", "🇲🇦"),
+        ("af-johannesburg-1", "约翰内斯堡", "🇿🇦"),
+
+        // Americas
+        ("us-ashburn-1", "美国阿什本", "🇺🇸"),
+        ("us-phoenix-1", "美国凤凰城", "🇺🇸"),
+        ("us-sanjose-1", "美国圣何塞", "🇺🇸"),
+        ("us-chicago-1", "芝加哥", "🇺🇸"),
         ("ca-toronto-1", "加拿大多伦多", "🇨🇦"),
-        ("ap-sydney-1", "澳大利亚悉尼", "🇦🇺"),
-        ("sa-saopaulo-1", "巴西圣保罗", "🇧🇷")
+        ("ca-montreal-1", "蒙特利尔", "🇨🇦"),
+        ("mx-queretaro-1", "克雷塔罗", "🇲🇽"),
+        ("mx-monterrey-1", "蒙特雷", "🇲🇽"),
+        ("sa-saopaulo-1", "巴西圣保罗", "🇧🇷"),
+        ("sa-vinhedo-1", "维尼耶多", "🇧🇷"),
+        ("sa-santiago-1", "圣地亚哥", "🇨🇱"),
+        ("sa-valparaiso-1", "瓦尔帕莱索", "🇨🇱"),
+        ("sa-bogota-1", "波哥大", "🇨🇴")
     ]
 
     static var regionSelectOptions: [OciSelectOption] {
-        commonRegions.map {
+        regions.map {
             OciSelectOption(id: $0.code, title: $0.name, subtitle: $0.code, emoji: $0.flag)
         }
     }
@@ -85,7 +122,7 @@ enum OciConfigParser {
     }
 }
 
-/// 复刻 Mac 端「API 导入租户」弹窗（顶部剪贴板一键解析卡片 + `.pem` 文件导入 + 常用区域选择 + 真实 `/tenants/import`）
+/// 复刻 Mac 端「API 导入租户」弹窗（剪贴板配置解析、`.pem` 文件导入和 OCI 区域选择）。
 struct TenantApiImportSheet: View {
     let session: AppSession
     let palette: AppPalette
