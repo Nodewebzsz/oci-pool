@@ -55,3 +55,33 @@ test('VERSION 与三端版本配置保持同步', () => {
   });
   assert.equal(res.status, 0, `sync-version.py --check 失败:\n${res.stderr}`);
 });
+
+test('Agent 面向文档受字节预算约束且禁止历史死文档与重复矩阵回潮', () => {
+  const agentsBytes = readFileSync(resolve(ROOT, 'AGENTS.md')).byteLength;
+  assert.ok(
+    agentsBytes <= 1200,
+    `AGENTS.md 当前为 ${agentsBytes} 字节，超出 1200 字节上限；可执行规则请写入 tools/*.test.mjs 而非追加散文`,
+  );
+
+  const res = spawnSync('git', ['ls-files', '*.md', '*.mdc'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const trackedMarkdown = res.stdout.split('\n').filter(Boolean);
+
+  // 允许入库的 Markdown 白名单：人类公开文档、第三方 vendor 说明、以及经消融实验实证保留的根 AGENTS.md
+  const allowedExact = new Set([
+    'AGENTS.md',
+    'README.md',
+    'README.en.md',
+    'CONTRIBUTING.md',
+    'Contributing.en.md',
+    'docs/public-deployment-upgrade.md',
+  ]);
+  const unexpectedDocs = trackedMarkdown.filter(
+    f => !allowedExact.has(f) && !f.includes('/vendor/'),
+  );
+  assert.deepEqual(
+    unexpectedDocs,
+    [],
+    `发现未在白名单内的非结构化文档（请先可执行化或走消融评估再决定是否保留）: ${unexpectedDocs.join(', ')}`,
+  );
+});

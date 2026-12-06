@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { transform } from 'esbuild';
+
+/** 加载 esbuild，在无本地 node_modules 的隔离 git worktree 中回退至预设缓存目录 */
+async function loadEsbuild() {
+  try {
+    return await import('esbuild');
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    const fallbackPath = process.env.ESBUILD_MODULE_PATH
+      || '/tmp/oci-eval-esbuild/node_modules/esbuild/lib/main.js';
+    return await import(pathToFileURL(fallbackPath).href);
+  }
+}
+
+const { transform } = await loadEsbuild();
 
 const uiRoot = new URL('../../src/main/resources/static/modern-ui/', import.meta.url);
 const tenant = { id: '42', name: 'fixture', region: 'us-ashburn-1', cloudType: 1 };
