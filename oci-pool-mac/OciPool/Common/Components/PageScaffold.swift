@@ -157,3 +157,49 @@ extension PageScaffold where Footer == EmptyView {
         )
     }
 }
+
+/// 统一错误横幅：重试 / 额外操作 / 关闭（xmark）。
+/// 规则：错误必须允许用户主动关闭，避免上一次的报错滞留在页面上（见 tools/ui-loading-state-lint.test.mjs）。
+struct AppErrorBanner: View {
+    struct Action {
+        let title: String
+        let run: () -> Void
+    }
+
+    let text: String
+    var extraActions: [Action] = []
+    var onRetry: (() -> Void)?
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text(L(text))
+                .font(.system(size: 12))
+                .lineLimit(2)
+            Spacer()
+            ForEach(extraActions.indices, id: \.self) { idx in
+                Button(L(extraActions[idx].title)) { extraActions[idx].run() }
+                    .buttonStyle(PlainButtonStyle())
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            if let onRetry = onRetry {
+                Button(L("重试")) { onRetry() }
+                    .buttonStyle(PlainButtonStyle())
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.danger.opacity(0.8))
+                    .padding(4)
+            }
+            .buttonStyle(PlainButtonStyle())
+            .help(L("关闭提示"))
+        }
+        .foregroundColor(AppTheme.danger)
+        .padding(12)
+        .background(AppTheme.danger.opacity(0.1))
+        .cornerRadius(8)
+    }
+}

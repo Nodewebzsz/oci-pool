@@ -85,12 +85,17 @@ struct KeyConfigView: View {
                         )
                     },
                     footer: {
+                        let cfHasCred = !model.cloudflare.apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && !model.cloudflare.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let cfCanSave = !model.cloudflare.enabled || cfHasCred
                         AppButton(title: "测试连接", systemImage: "bolt", kind: .info,
-                                  isLoading: model.savingKey == "cf-test") {
+                                  isLoading: model.savingKey == "cf-test",
+                                  enabled: cfHasCred) {
                             model.testCloudflare()
                         }
                         AppButton(title: "保存配置", systemImage: "square.and.arrow.down", kind: .primary,
-                                  isLoading: model.savingKey == "cf-save") {
+                                  isLoading: model.savingKey == "cf-save",
+                                  enabled: cfCanSave) {
                             model.saveCloudflare()
                         }
                     }
@@ -116,12 +121,17 @@ struct KeyConfigView: View {
                         )
                     },
                     footer: {
+                        let eoHasCred = !model.edgeOne.secretId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && !model.edgeOne.secretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let eoCanSave = !model.edgeOne.enabled || eoHasCred
                         AppButton(title: "测试连接", systemImage: "bolt", kind: .info,
-                                  isLoading: model.savingKey == "eo-test") {
+                                  isLoading: model.savingKey == "eo-test",
+                                  enabled: eoHasCred) {
                             model.testEdgeOne()
                         }
                         AppButton(title: "保存配置", systemImage: "square.and.arrow.down", kind: .primary,
-                                  isLoading: model.savingKey == "eo-save") {
+                                  isLoading: model.savingKey == "eo-save",
+                                  enabled: eoCanSave) {
                             model.saveEdgeOne()
                         }
                     }
@@ -314,17 +324,10 @@ struct KeyConfigView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 14))
-            Text(L(text)).font(.system(size: 12))
-            Spacer()
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(AppTheme.dangerSoft(dark))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(AppTheme.danger, lineWidth: 1))
-        .cornerRadius(6)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reload() } },
+            onClose: { model.clearError() }
+        )
     }
 }

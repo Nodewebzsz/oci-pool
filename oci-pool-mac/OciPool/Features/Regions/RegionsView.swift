@@ -93,17 +93,11 @@ struct RegionsView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(L(text)).font(.system(size: 12))
-            Spacer()
-            Button(L("重试")) { Task { await model.refresh() } }
-                .buttonStyle(PlainButtonStyle())
-        }
-        .foregroundColor(RegionsTheme.red(dark))
-        .padding(12)
-        .background(RegionsTheme.red(dark).opacity(0.1))
-        .cornerRadius(10)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.refresh() } },
+            onClose: { model.clearError() }
+        )
     }
 
     // MARK: - Stats

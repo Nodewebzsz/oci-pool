@@ -195,7 +195,7 @@ function TenantResourcesPage({ density, ctx, navigate, updateDetailCtx }) {
         </nav>
       </div>
 
-      {loadError && <div role="alert" style={{ marginBottom: 12, color: 'var(--danger)' }}>{loadError}</div>}
+      <ErrorBanner message={loadError} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
 
       {/* ── 页头 + 筛选栏(单行) ─────────────────── */}
       <div style={{

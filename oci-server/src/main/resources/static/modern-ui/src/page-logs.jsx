@@ -119,7 +119,7 @@ function LogsPage() {
         }
       />
 
-      {loadError && <div role="alert" style={{ marginBottom: 12, color: 'var(--orange)' }}>{loadError}</div>}
+      <ErrorBanner message={loadError} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
 
       {/* Filters */}
       <div style={{

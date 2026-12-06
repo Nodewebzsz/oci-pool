@@ -15,6 +15,8 @@ final class KeyConfigViewModel: ObservableObject {
     @Published private(set) var savingKey: String?
     @Published private(set) var errorText: String?
 
+    func clearError() { errorText = nil }
+
     private let session: AppSession
     private var service: KeyConfigService { KeyConfigService(baseURL: session.serverURL) }
 

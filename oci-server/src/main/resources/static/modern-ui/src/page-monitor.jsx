@@ -184,7 +184,7 @@ function MonitorPage({ density }) {
         />
       </div>
 
-      {loadError && <div role="alert" style={{ marginBottom: 12, color: 'var(--danger)' }}>{loadError}</div>}
+      <ErrorBanner message={loadError} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
 
       {/* Top KPI strip */}
       <div className="monitor-kpi-grid">

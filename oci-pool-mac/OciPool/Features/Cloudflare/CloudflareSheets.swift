@@ -8,6 +8,11 @@ struct CloudflareDnsSheet: View {
 
     private var dark: Bool { appearance.isDarkEffective }
     private var isEdit: Bool { model.dnsForm?.isEditing == true }
+    private var canSaveDns: Bool {
+        guard let form = model.dnsForm else { return false }
+        return !form.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !form.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         AppSheetChrome(
@@ -25,7 +30,8 @@ struct CloudflareDnsSheet: View {
                         title: isEdit ? "保存" : "添加",
                         systemImage: "square.and.arrow.down",
                         kind: .primary,
-                        isLoading: model.isSaving
+                        isLoading: model.isSaving,
+                        enabled: canSaveDns
                     ) {
                         model.saveDnsForm()
                     }
@@ -161,6 +167,15 @@ struct CloudflareConfigSheet: View {
     @EnvironmentObject private var appearance: AppearanceController
 
     private var dark: Bool { appearance.isDarkEffective }
+    private var hasCred: Bool {
+        guard let form = model.configForm else { return false }
+        return !form.apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !form.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var canSaveConfig: Bool {
+        guard let form = model.configForm else { return false }
+        return !form.enabled || hasCred
+    }
 
     var body: some View {
         AppSheetChrome(
@@ -175,7 +190,8 @@ struct CloudflareConfigSheet: View {
                         title: "测试连接",
                         systemImage: "bolt.horizontal.circle",
                         kind: .secondary,
-                        isLoading: model.isConfigSaving
+                        isLoading: model.isConfigSaving,
+                        enabled: hasCred
                     ) {
                         model.testConfig()
                     }
@@ -185,7 +201,8 @@ struct CloudflareConfigSheet: View {
                         title: "保存",
                         systemImage: "square.and.arrow.down",
                         kind: .primary,
-                        isLoading: model.isConfigSaving
+                        isLoading: model.isConfigSaving,
+                        enabled: canSaveConfig
                     ) {
                         model.saveConfig()
                     }

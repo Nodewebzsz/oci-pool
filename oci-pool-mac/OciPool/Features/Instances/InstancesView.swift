@@ -416,18 +416,11 @@ struct InstancesView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(L(text)).font(.system(size: 12))
-            Spacer()
-            Button(L("重试")) { Task { await model.reload() } }
-                .buttonStyle(PlainButtonStyle())
-                .font(.system(size: 12, weight: .semibold))
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(12)
-        .background(AppTheme.danger.opacity(0.1))
-        .cornerRadius(10)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reload() } },
+            onClose: { model.clearError() }
+        )
         .padding(.horizontal, 16)
         .padding(.top, 4)
     }

@@ -21,7 +21,7 @@ const { transform } = await loadEsbuild();
 const uiRoot = new URL('../../src/main/resources/static/modern-ui/', import.meta.url);
 const tenant = { id: '42', name: 'fixture', region: 'us-ashburn-1', cloudType: 1 };
 const componentNames = [
-  'Badge', 'Button', 'CopyButton', 'CustomDropdown', 'EmptyState', 'FormRow', 'Icon',
+  'Badge', 'Button', 'CopyButton', 'CustomDropdown', 'EmptyState', 'ErrorBanner', 'FormRow', 'Icon',
   'IconButton', 'KPICard', 'NumberInput', 'PageHead', 'PageHeader', 'Pill', 'RegionBadge', 'RowActionMenu',
   'SearchInput', 'Segmented', 'Spinner', 'StatusDot', 'TextInput', 'Toggle', 'Tooltip', 'StatCard',
 ];

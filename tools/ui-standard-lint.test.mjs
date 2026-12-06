@@ -45,6 +45,21 @@ test('Web 与 Mac 表格保持表头固定、默认居中且禁止双轴滚动�
     /alignment:\s*Alignment\s*=\s*\.center|align:\s*Alignment\s*=\s*\.center/,
     'Mac 共享表头默认对齐必须为 .center',
   );
+
+  // 第 1.3 节：核心数据列表单元格必须单行截断并带 .help(...) 悬停完整提示
+  for (const rel of [
+    'oci-pool-mac/OciPool/Features/Instances/InstancesView.swift',
+    'oci-pool-mac/OciPool/Features/Boot/BootView.swift',
+    'oci-pool-mac/OciPool/Features/Tenants/TenantsView.swift',
+    'oci-pool-mac/OciPool/Features/Regions/RegionsView.swift',
+    'oci-pool-mac/OciPool/Features/Cloudflare/CloudflareView.swift',
+    'oci-pool-mac/OciPool/Features/EdgeOne/EdgeOneView.swift',
+  ]) {
+    const src = read(rel);
+    assert.match(src, /\.lineLimit\(1\)/, `${rel} 表格单元格必须约束 .lineLimit(1) 单行显示`);
+    assert.match(src, /\.truncationMode\(/, `${rel} 表格单元格必须配置 .truncationMode(...) 省略截断`);
+    assert.match(src, /\.help\(/, `${rel} 表格单元格必须配置 .help(...) 悬停提示完整文本`);
+  }
 });
 
 test('Mac 操作弹窗遵循 28x28 按钮、280 宽、MenuPulseDot、危险项强制红与 hover 防穿透', () => {
@@ -65,6 +80,21 @@ test('Mac 操作弹窗遵循 28x28 按钮、280 宽、MenuPulseDot、危险项�
     assert.match(src, /MenuPulseDot\(/, `${rel} 操作弹窗状态点必须复用 MenuPulseDot`);
     assert.match(src, /isPresented\s*\{\s*return\s*\}/, `${rel} 列表行 onHover 必须在弹窗打开时拦截穿透`);
     assert.match(src, /isDanger/, `${rel} 危险操作必须强制危险色语义`);
+
+    // 第 2.2 / 2.4 / 2.8 节：操作弹窗布局常量、激活态按钮高亮与禁用小三角箭头
+    for (const [name, re] of [
+      ['vPad = 8', /static\s+let\s+vPad:\s*CGFloat\s*=\s*8\b/],
+      ['titleH = 20', /static\s+let\s+titleH:\s*CGFloat\s*=\s*20\b/],
+      ['gridGap = 1', /static\s+let\s+gridGap:\s*CGFloat\s*=\s*1\b/],
+      ['rowH = 30', /static\s+let\s+rowH:\s*CGFloat\s*=\s*30\b/],
+      ['cols = 2', /static\s+let\s+cols(?::\s*Int)?\s*=\s*2\b/],
+      ['margin = 10', /static\s+let\s+margin:\s*CGFloat\s*=\s*10\b/],
+      ['gap = 6', /static\s+let\s+gap:\s*CGFloat\s*=\s*6\b/],
+    ]) {
+      assert.match(src, re, `${rel} 操作弹窗布局常量必须对齐 ${name}`);
+    }
+    assert.match(src, /func\s+setButtonHighlight\s*\(/, `${rel} Presenter 必须实现 setButtonHighlight 激活态高亮与关闭复原`);
+    assert.doesNotMatch(src, /\b(?:DiamondArrow|ArrowTriangle)\b/, `${rel} 禁止在操作弹窗中残留已废弃的小三角箭头`);
   }
 });
 
@@ -114,6 +144,18 @@ test('三端分页默认 20 且位于合法档位，审计日志强制使用游�
 
   const webAudit = read('oci-server/src/main/resources/static/modern-ui/src/page-tenant-audit.jsx');
   assert.doesNotMatch(webAudit, /<Pagination\b/, 'Web 审计日志为游标分页，禁止使用页码 Pagination 组件');
+
+  // 第 4.1 节：Web 核心分页列表默认每页条数统一为 20
+  for (const [rel, re] of [
+    ['oci-server/src/main/resources/static/modern-ui/src/page-instances.jsx', /routeQuery\.size\s*\|\|\s*20\b/],
+    ['oci-server/src/main/resources/static/modern-ui/src/page-grab.jsx', /routeQuery\.size\s*\|\|\s*20\b/],
+    ['oci-server/src/main/resources/static/modern-ui/src/page-tenants.jsx', /initSize\s*=[\s\S]{0,180}:\s*20\b/],
+    ['oci-server/src/main/resources/static/modern-ui/src/page-regions.jsx', /useStateR\(20\)/],
+    ['oci-server/src/main/resources/static/modern-ui/src/page-tenant-quota.jsx', /useStateQuota\(20\)/],
+    ['oci-server/src/main/resources/static/modern-ui/src/page-tenant-cost.jsx', /useStateCost\(20\)/],
+  ]) {
+    assert.match(read(rel), re, `${rel} 默认每页条数必须为 20`);
+  }
 });
 
 test('主按钮禁用态具备可读对比度且 Web/Mac 输入框支持免失焦一键清空与密码双图标间距', () => {
@@ -129,6 +171,46 @@ test('主按钮禁用态具备可读对比度且 Web/Mac 输入框支持免失�
   assert.match(shell, /54px|paddingRight:\s*54/, '密码框必须为清空+眼睛双图标预留右侧间距');
   assert.match(toolsPage, /onMouseDown=\{[^}]*preventDefault/, 'ToolInput 清空按钮必须拦截 onMouseDown 防止失焦');
   assert.match(macFields, /xmark\.circle\.fill/, 'Mac AppTextField 必须提供一键清空图标');
+});
+
+test('第 5 章：配置卡片与 DNS 记录弹窗的必填项必须去空白校验并前置禁用操作按钮', () => {
+  // Web：IP 质量运营商卡片、密钥配置卡片、CF/EO DNS 记录弹窗
+  const webMisc = read('oci-server/src/main/resources/static/modern-ui/src/page-misc.jsx');
+  assert.match(
+    webMisc,
+    /disabled=\{\s*!config\.host\.trim\(\)\s*\|\|\s*!config\.username\.trim\(\)\s*\}/,
+    'Web SysIpQualityCarrierCard 必须根据 host/username 去空白校验禁用测试与保存按钮',
+  );
+
+  const webProxy = read('oci-server/src/main/resources/static/modern-ui/src/page-proxy.jsx');
+  assert.match(webProxy, /const\s+hasCred\s*=\s*cf\.apiKey\.trim\(\)\s*&&\s*cf\.email\.trim\(\)/, 'Web Cloudflare 配置卡必须校验 apiKey/email 必填');
+  assert.match(webProxy, /const\s+hasCred\s*=\s*eo\.secretId\.trim\(\)\s*&&\s*eo\.secretKey\.trim\(\)/, 'Web EdgeOne 配置卡必须校验 secretId/secretKey 必填');
+  const dnsDisabledMatches = webProxy.match(/disabled=\{\s*!String\(s2\.name\s*\|\|\s*''\)\.trim\(\)\s*\|\|\s*!String\(s2\.content\s*\|\|\s*''\)\.trim\(\)\s*\}/g) || [];
+  assert.ok(dnsDisabledMatches.length >= 2, 'Web CF 与 EO DNS 记录弹窗均须根据记录名与记录值去空白前置禁用提交按钮');
+
+  // Mac：IP 质量卡片、密钥配置卡片、CF/EO DNS 与密钥弹窗
+  const macIpQuality = read('oci-pool-mac/OciPool/Features/IpQuality/IpQualityView.swift');
+  assert.match(macIpQuality, /serverIp\.trimmingCharacters\(in:\s*\.whitespacesAndNewlines\)\.isEmpty/, 'Mac IpQualityView 必须校验 serverIp 必填');
+  assert.match(macIpQuality, /username\.trimmingCharacters\(in:\s*\.whitespacesAndNewlines\)\.isEmpty/, 'Mac IpQualityView 必须校验 username 必填');
+
+  const macKeyConfig = read('oci-pool-mac/OciPool/Features/KeyConfig/KeyConfigView.swift');
+  assert.match(macKeyConfig, /let\s+cfHasCred\b[\s\S]{0,220}trimmingCharacters\(in:\s*\.whitespacesAndNewlines\)/, 'Mac KeyConfigView Cloudflare 卡片必须去空白校验凭据');
+  assert.match(macKeyConfig, /enabled:\s*cfHasCred/, 'Mac KeyConfigView Cloudflare 测试按钮必须绑定 enabled: cfHasCred');
+  assert.match(macKeyConfig, /enabled:\s*cfCanSave/, 'Mac KeyConfigView Cloudflare 保存按钮必须绑定 enabled: cfCanSave');
+  assert.match(macKeyConfig, /let\s+eoHasCred\b[\s\S]{0,220}trimmingCharacters\(in:\s*\.whitespacesAndNewlines\)/, 'Mac KeyConfigView EdgeOne 卡片必须去空白校验凭据');
+  assert.match(macKeyConfig, /enabled:\s*eoHasCred/, 'Mac KeyConfigView EdgeOne 测试按钮必须绑定 enabled: eoHasCred');
+  assert.match(macKeyConfig, /enabled:\s*eoCanSave/, 'Mac KeyConfigView EdgeOne 保存按钮必须绑定 enabled: eoCanSave');
+
+  for (const rel of [
+    'oci-pool-mac/OciPool/Features/Cloudflare/CloudflareSheets.swift',
+    'oci-pool-mac/OciPool/Features/EdgeOne/EdgeOneSheets.swift',
+  ]) {
+    const src = read(rel);
+    assert.match(src, /var\s+canSaveDns:\s*Bool[\s\S]{0,260}trimmingCharacters\(in:\s*\.whitespacesAndNewlines\)/, `${rel} DNS 弹窗必须对记录名/记录值去空白校验`);
+    assert.match(src, /enabled:\s*canSaveDns/, `${rel} DNS 弹窗提交按钮必须绑定 enabled: canSaveDns`);
+    assert.match(src, /enabled:\s*hasCred/, `${rel} 密钥配置弹窗测试按钮必须绑定 enabled: hasCred`);
+    assert.match(src, /enabled:\s*canSaveConfig/, `${rel} 密钥配置弹窗保存按钮必须绑定 enabled: canSaveConfig`);
+  }
 });
 
 test('Modern UI index.html 脚本映射、缓存版本与 dist 编译产物保持一致，且 UI 不硬编码版本号', () => {

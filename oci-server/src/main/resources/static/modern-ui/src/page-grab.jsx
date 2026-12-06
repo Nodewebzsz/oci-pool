@@ -568,21 +568,7 @@ function GrabPage({ density }) {
         </div>
       )}
 
-      {loadError && (
-        <div style={{ marginBottom: 12, padding: '10px 14px', border: '1px solid var(--danger)', borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Icon name="alert-circle" size={15} />
-          <span style={{ flex: 1 }}>{loadError}</span>
-          <Button size="xs" variant="outline" onClick={loadTasks}>{tr('grab.retry')}</Button>
-          <button
-            type="button"
-            onClick={() => setLoadError('')}
-            style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: 2 }}
-            title={tr('common.close')}
-          >
-            <Icon name="x" size={14} />
-          </button>
-        </div>
-      )}
+      <ErrorBanner message={loadError} onRetry={loadTasks} retryLabel={tr('grab.retry')} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
 
       {/* Stats strip */}
       <div style={{
