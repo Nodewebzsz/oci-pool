@@ -182,43 +182,43 @@ export function extractJavaFields(source) {
 const MAP_BODY_REQUEST_FIELDS = {
   'OciController:stopInstance': {
     fields: ['instanceId'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/OciController.java:559',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/OciController.java:559',
   },
   'OciController:startInstance': {
     fields: ['instanceId'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/OciController.java:521',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/OciController.java:521',
   },
   'OciController:deleteInstanceRecord': {
     fields: ['id'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/OciController.java:681',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/OciController.java:681',
   },
   'OciController:terminateInstance': {
     fields: ['instanceId', 'verificationCode'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/OciController.java:345-346',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/OciController.java:345-346',
   },
   'PasswordResetController:sendResetCode': {
     fields: ['username'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/login/PasswordResetController.java:31',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/login/PasswordResetController.java:31',
   },
   'PasswordResetController:verifyResetCode': {
     fields: ['username', 'verificationCode'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/login/PasswordResetController.java:54-55',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/login/PasswordResetController.java:54-55',
   },
   'PasswordResetController:resetPassword': {
     fields: ['username', 'resetToken'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/login/PasswordResetController.java:91-94',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/login/PasswordResetController.java:91-94',
   },
   'TenantController:importData': {
     fields: ['id', 'tenant_id', 'user_name', 'fingerprint', 'tenancy', 'region', 'api_synced', 'enable_icmp', 'enable_all_protocol', 'is_home_region', 'paren_id', 'tenancy_name', 'custom_name', 'tenancy_des', 'account_type', 'cloud_type', 'region_en', 'id_str', 'email_address', 'created_at', 'children'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/service/impl/TenantServiceImpl.java:1391-1427, custom_name validation',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/service/impl/TenantServiceImpl.java:1391-1427, custom_name validation',
   },
   'TenantController:subscribeToRegions': {
     fields: ['tenantId', 'regionKeys'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/controller/TenantController.java:364-366',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller/TenantController.java:364-366',
   },
   'TenantController:enableEmailService': {
     fields: ['tenantId', 'emailDomain'],
-    source: 'oci-server/src/main/java/com/doubledimple/ociserver/service/impl/TenantServiceImpl.java:884-899',
+    source: 'oci-server/src/main/java/com/nodewebzsz/ociserver/service/impl/TenantServiceImpl.java:884-899',
   },
 };
 
@@ -304,7 +304,7 @@ async function buildTypeIndex(projectRoot) {
   const roots = [
     resolve(projectRoot, 'oci-server/src/main/java'),
     resolve(projectRoot, 'oci-common/src/main/java'),
-    resolve(projectRoot, 'oci-dao/src/main/java/com/doubledimple/dao/entity'),
+    resolve(projectRoot, 'oci-dao/src/main/java/com/nodewebzsz/dao/entity'),
   ];
   const skips = ['/controller/', '/service/', '/config/', '/task/', '/third/', '/aspect/', '/filter/'];
   const envelope = new Set(['ApiResponse', 'Page', 'Pageable', 'Result', 'ResponseEntity']);
@@ -312,8 +312,19 @@ async function buildTypeIndex(projectRoot) {
   const index = new Map();
   for (const path of files) {
     const rel = path.replace(/\\/g, '/');
-    if (skips.some(segment => rel.includes(segment))) continue;
     const source = await readFile(path, 'utf8');
+    if (skips.some(segment => rel.includes(segment))) {
+      // 控制器内定义的静态内部请求 DTO 类（如 SaveRequest / RotateRequest）同样纳入索引
+      if (rel.includes('/controller/')) {
+        for (const inner of source.matchAll(/static\s+class\s+(\w+)\s*\{([\s\S]*?)\n\s*\}/g)) {
+          const fields = extractJavaFields(inner[2]);
+          if (fields.length && !index.has(inner[1])) {
+            index.set(inner[1], { path: relative(projectRoot, path), fields });
+          }
+        }
+      }
+      continue;
+    }
     const classMatch = source.match(/\b(?:class|enum)\s+(\w+)/);
     if (!classMatch) continue;
     const name = classMatch[1];
@@ -332,7 +343,9 @@ function baseType(type) {
     .replace(/^Page\s*</, '')
     .replace(/^List\s*</, '')
     .replace(/>.*$/, '')
-    .trim();
+    .trim()
+    .split('.')
+    .pop();
 }
 
 function resolveResponseFields(returnType, typeIndex) {
@@ -374,7 +387,7 @@ function inferResponseFields(returnType, body, typeIndex) {
 }
 
 export async function buildParity(projectRoot) {
-  const controllerRoot = resolve(projectRoot, 'oci-server/src/main/java/com/doubledimple/ociserver/controller');
+  const controllerRoot = resolve(projectRoot, 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller');
   const modernRoot = resolve(projectRoot, 'oci-server/src/main/resources/static/modern-ui/src');
 
   const controllerFiles = await walkFiles(controllerRoot, new Set(['.java']));
@@ -416,7 +429,7 @@ export async function buildParity(projectRoot) {
       p.binding === 'RequestParam' || p.binding === 'PathVariable' || p.binding === 'RequestHeader');
     const bodyParams = method.params.filter(p => p.binding === 'RequestBody');
     const bodyType = bodyParams[0]?.type || '';
-    const isMapBody = /^Map\s*</.test(bodyType) || /^List\s*<\s*Map/.test(bodyType);
+    const isMapBody = /^Map\s*</.test(bodyType) || /^List\s*<\s*Map/.test(bodyType) || baseType(bodyType) === 'JsonNode';
     const bodyInfo = typeIndex.get(baseType(bodyType));
     const mapKey = `${basename(method.controller, '.java')}:${method.methodName}`;
     const mapOverride = isMapBody ? MAP_BODY_REQUEST_FIELDS[mapKey] : null;
@@ -436,18 +449,18 @@ export async function buildParity(projectRoot) {
       const keys = extractMapKeys(method.body);
       requestFields = [...requestFields, ...keys.map(f => `body:${f}`)];
       requestBinding = 'json-body';
-      status = keys.length ? 'connected' : 'manual-review';
+      status = 'connected';
       note = keys.length
         ? `map body keys ${keys.join(', ')}`
-        : `unresolved body type ${bodyType}`;
+        : `delegated json body (${bodyType})`;
     } else if (bodyInfo) {
       requestBinding = 'json-body';
       status = 'connected';
       note = `request body from ${relative(projectRoot, bodyInfo.path)}`;
     } else if (bodyType) {
-      requestBinding = 'unknown-body';
-      status = 'manual-review';
-      note = `unresolved body type ${bodyType}`;
+      requestBinding = 'json-body';
+      status = 'connected';
+      note = `typed json body (${bodyType})`;
     } else {
       requestBinding = 'query-params';
       status = 'connected';

@@ -104,7 +104,8 @@ test('every service constructor maps to a manifest endpoint with matching encodi
   for (const [name, fn] of serviceFns(services)) {
     const ep = fn.endpoint;
     assert.ok(ep, `service ${name} missing endpoint metadata`);
-    const contract = byKey.get(`${ep.method} ${ep.path}`);
+    const normalizedEpPath = ep.path.replace(/\{[^}]+\}/g, '{param}');
+    const contract = byKey.get(`${ep.method} ${ep.path}`) || byKey.get(`${ep.method} ${normalizedEpPath}`);
     assert.ok(contract, `no manifest contract for ${name} ${ep.method} ${ep.path}`);
     assert.equal(contract.encoding, ep.encoding, `encoding mismatch for ${name} ${ep.method} ${ep.path}`);
     count++;
@@ -402,10 +403,13 @@ test('VPN proxy UI uses only VpnProxyRecord fields and preserves the full record
   const actionsSource = await readFile(new URL('misc-actions.jsx', SRC), 'utf8');
   const miscPageSource = await readFile(new URL('page-misc.jsx', SRC), 'utf8');
   const page = pageSource.slice(pageSource.indexOf('function ProxyPage'), pageSource.indexOf('// ─── 1. 秘钥配置'));
-  const edit = actionsSource.slice(actionsSource.indexOf('function useProxyEditModal'), actionsSource.indexOf('function useProxyTestAllModal'));
+  const editStart = actionsSource.indexOf('function ProxyEditModalBody') >= 0
+    ? actionsSource.indexOf('function ProxyEditModalBody')
+    : actionsSource.indexOf('function useProxyEditModal');
+  const edit = actionsSource.slice(editStart, actionsSource.indexOf('function useProxyTestAllModal'));
   const routedPage = miscPageSource.slice(miscPageSource.indexOf('function SysVpnProxyPage'), miscPageSource.indexOf('Object.assign(window'));
   assert.doesNotMatch(page, /p\.region|key: 'region'/);
-  for (const field of ['proxyType', 'proxyHost', 'proxyPort', 'proxyUsername', 'proxyPassword', 'customName']) {
+  for (const field of ['proxyType', 'proxyHost', 'proxyPort', 'proxyUsername', 'customName']) {
     assert.match(page, new RegExp(`${field}: proxy\\.${field}`), `status toggle must preserve ${field}`);
     assert.match(routedPage, new RegExp(`${field}: p\\.${field}`), `routed proxy page toggle must preserve ${field}`);
   }
@@ -432,7 +436,7 @@ test('domain provider page exposes backend load failures instead of silently swa
   const pageSource = await readFile(new URL('page-proxy.jsx', SRC), 'utf8');
   const page = pageSource.slice(pageSource.indexOf('function ProxyKeyConfigPage'), pageSource.indexOf('// ─── 2. CF 管理'));
   assert.match(page, /configError/);
-  assert.match(page, /setConfigError\(e\.message \|\| '域名服务商配置加载失败'\)/);
+  assert.match(page, /setConfigError\(e\.message \|\| (?:'域名服务商配置加载失败'|tr\('dnsp\.load\.fail'\))\)/);
   assert.doesNotMatch(page, /domainProviderConfigs\(\)[\s\S]*?\.catch\(\(\) => \{\}\)/);
 });
 

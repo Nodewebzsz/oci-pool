@@ -4055,7 +4055,7 @@ function showMysqlModal(shell, tenant, row) {
   // 行内操作:同步此实例
   const syncSingle = async (inst) => {
     try {
-      await window.ociApi.request('/tenants/sync-single-mysql?id=' + encodeURIComponent(inst.id));
+      await window.ociApi.request('/tenants/sync-single-mysql?id=' + encodeURIComponent(inst.id), { method: 'POST' });
       shell.showToast(tr('td.mysql.toast.sync'), { kind: 'success' });
       load();
     } catch (e) {
@@ -4071,7 +4071,7 @@ function showMysqlModal(shell, tenant, row) {
       confirmLabel: tr('td.mysql.confirm'),
       onConfirm: async () => {
         try {
-          await window.ociApi.request('/tenants/bind-public-ip?id=' + encodeURIComponent(inst.id));
+          await window.ociApi.request('/tenants/bind-public-ip?id=' + encodeURIComponent(inst.id), { method: 'POST' });
           shell.showToast(tr('td.mysql.toast.bindIp'), { kind: 'success' });
           load();
         } catch (e) {
@@ -4089,7 +4089,7 @@ function showMysqlModal(shell, tenant, row) {
       confirmLabel: tr('td.mysql.confirm'),
       onConfirm: async () => {
         try {
-          await window.ociApi.request('/tenants/mysql-reset-auth?id=' + encodeURIComponent(inst.id) + '&tenantId=' + encodeURIComponent(tenantId));
+          await window.ociApi.request('/tenants/mysql-reset-auth?id=' + encodeURIComponent(inst.id) + '&tenantId=' + encodeURIComponent(tenantId), { method: 'POST' });
           shell.showToast(tr('td.mysql.toast.resetAuth'), { kind: 'success' });
           load();
         } catch (e) {

@@ -125,7 +125,7 @@ public sealed class ProxyConfigView : UserControl
             var raw = await _api.PostJsonAsync("/vpnProxy/pageList", new
             {
                 pageNum = _page,
-                pageSize = 10
+                pageSize = 20
             }).ConfigureAwait(true);
             var (rows, page, pages, total) = JsonPage.Parse(raw);
             if (page > 0) _page = page;

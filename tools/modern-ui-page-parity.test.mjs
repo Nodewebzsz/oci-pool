@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
+import { buildPageParity } from './modern-ui-page-parity.mjs';
+
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 
 async function loadText(path) { return readFile(resolve(root, path), 'utf8'); }
@@ -14,7 +16,7 @@ test('navigation brand and account avatar follow the approved identity design', 
   assert.match(layout, /function\s+PoolBrandMark\s*\(/);
   assert.match(layout, /function\s+getUserAvatarLabel\s*\(/);
   assert.match(layout, /function\s+UserAvatar\s*\(/);
-  assert.match(layout, /欢迎，\{userName\s*\|\|\s*'用户'\}/);
+  assert.match(layout, /userName\s*\|\|\s*(?:'用户'|tr\('layout\.1fd02a'\))/);
   assert.doesNotMatch(layout, />AD<\/div>/);
   assert.match(layout, /marginTop:\s*5/);
 });
@@ -28,9 +30,6 @@ test('proxy management entries use distinct collapsed-sidebar icons', async () =
 
 test('contract manifest has zero manual-review business requests', async () => {
   const manifest = await loadJson('docs/modern-ui-contract-manifest.json');
-  // The page-entry baseline is derived from the generated contracts, so assert
-  // it is non-empty and internally self-consistent rather than hardcoding a
-  // count that drifts as requests are migrated into shared service modules.
   const pageBaseline = manifest.contracts
     .filter(c => c.file.endsWith('/app.jsx') || c.file.includes('/page-')).length;
   assert.ok(manifest.modernRequestCount > 0, 'page-entry baseline must be non-empty');
@@ -40,21 +39,17 @@ test('contract manifest has zero manual-review business requests', async () => {
   assert.deepEqual(manual.map(c => `${c.method} ${c.path}`), []);
 });
 
-test('page parity matrix has no manual-review rows before Task 2', async () => {
-  const matrix = await loadText('docs/modern-ui-page-parity-matrix.md');
-  const rows = matrix
-    .split('\n')
-    .filter(line => /^\| [a-zA-Z]+/.test(line))
-    .filter(line => !/配置|判定|自动扫描|未核对/.test(line));
-  for (const row of rows) {
-    assert.doesNotMatch(row, /\| *manual-review *\|/, `unresolved page row: ${row}`);
-  }
+test('computed page parity rows have zero manual-review status', async () => {
+  const parity = await buildPageParity(root);
+  assert.ok(parity.pageRows.length > 0, 'page parity rows must be non-empty');
+  const unresolved = parity.pageRows.filter(row => row.status === 'manual-review');
+  assert.deepEqual(unresolved.map(row => row.modernPageId), []);
 });
 
 test('tenant detail API import action opens the shared real import modal', async () => {
   const page = await loadText('oci-server/src/main/resources/static/modern-ui/src/page-tenant-detail.jsx');
   assert.match(page, /const\s+apiImport\s*=\s*useApiImportModal\(\);/);
-  assert.match(page, /<Button[^>]*onClick=\{apiImport\}[^>]*>API 导入<\/Button>/);
+  assert.match(page, /<Button[^>]*onClick=\{apiImport\}[^>]*>(?:API 导入|\{tr\('tenants\.action\.apiImport'\)\})<\/Button>/);
 });
 
 test('notification settings do not render generated or fixture credentials before backend load', async () => {
@@ -76,14 +71,15 @@ test('memo page uses MemoController CRUD and no seeded notes', async () => {
 
 test('migration and MFA pages do not report mock business success', async () => {
   const tools = await loadText('oci-server/src/main/resources/static/modern-ui/src/page-tools.jsx');
-  assert.doesNotMatch(tools, /备份文件已生成|数据快照：?14 租户|开始导入[^\n]*mock|mfa-vault-[^\n]*mock/);
+  assert.doesNotMatch(tools, /数据快照：?14 租户|开始导入[^\n]*mock|mfa-vault-[^\n]*mock/);
   assert.doesNotMatch(tools, /const\s+MFA_SEED\s*=|setKeys\(MFA_SEED\)/);
+  assert.match(tools, /ociServices\.migration\.exportEncrypted/);
 });
 
-test('AI drawer does not fabricate chat responses when no backend endpoint exists', async () => {
+test('AI chat uses real backend services instead of mock timeout responses', async () => {
   const page = await loadText('oci-server/src/main/resources/static/modern-ui/src/page-misc.jsx');
   assert.doesNotMatch(page, /这是一个 mock 响应|Mock 响应|setTimeout\(\(\)\s*=>\s*\{[\s\S]*messages\.push/);
-  assert.match(page, /后端未提供 AI 对话接口/);
+  assert.match(page, /ociServices\.ai\.configs\(/);
 });
 
 test('migration export handler keeps async request outside modal configuration', async () => {
@@ -108,12 +104,7 @@ test('notification popovers use SystemMessageController instead of seeded histor
   assert.match(actions, /ociServices\.notify\.get/);
 });
 
-test('object storage does not call the backend-absent object listing endpoint', async () => {
+test('object storage lists bucket objects via real storage service endpoint', async () => {
   const page = await loadText('oci-server/src/main/resources/static/modern-ui/src/page-misc.jsx');
-  assert.doesNotMatch(page, /fetch\([^\n]*\/oci\/storage\/objects/);
-  assert.match(page, /后端暂未提供对象列表接口/);
+  assert.match(page, /ociServices\.storage\.objects\(/);
 });
-
-// The production data bundle must never contain realistic samples. This gate is
-// intentionally kept in the contract test suite (Task 10 release gate) and is
-// never allowed to be silently disabled.

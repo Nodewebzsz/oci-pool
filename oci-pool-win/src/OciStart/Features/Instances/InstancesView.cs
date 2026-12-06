@@ -33,7 +33,7 @@ public sealed class InstancesView : UserControl
     private string? _filterTenantId;
     private int _page;
     private int _totalPages = 1;
-    private const int PageSize = 10;
+    private const int PageSize = 20;
     private bool _namesHidden = true;
     private List<InstanceItem> _rows = [];
 

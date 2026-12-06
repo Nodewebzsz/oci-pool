@@ -40,11 +40,11 @@
 
   S.enginePause = mark(function enginePause() {
     return api.request('/boot/engine/pause', { method: 'POST' });
-  }, 'POST', '/boot/engine/pause', 'application/json');
+  }, 'POST', '/boot/engine/pause', 'query-string');
 
   S.engineResume = mark(function engineResume() {
     return api.request('/boot/engine/resume', { method: 'POST' });
-  }, 'POST', '/boot/engine/resume', 'application/json');
+  }, 'POST', '/boot/engine/resume', 'query-string');
 
   S.updatePassword = mark(function updatePassword(input) {
     const o = input || {};
@@ -278,7 +278,7 @@
 
   S.ipBanUnban = mark(function ipBanUnban(id) {
     return api.request('/api/system/ip-bans/' + encodeURIComponent(String(id)) + '/unban', { method: 'POST' });
-  }, 'POST', '/api/system/ip-bans/{id}/unban', 'application/json');
+  }, 'POST', '/api/system/ip-bans/{id}/unban', 'query-string');
 
   // Network Quality Probe (P1.1)
   S.networkQualityOverview = mark(function networkQualityOverview() {

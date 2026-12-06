@@ -21,7 +21,7 @@ public sealed class TenantsView : UserControl
 
     private int _page;
     private int _totalPages = 1;
-    private const int PageSize = 10;
+    private const int PageSize = 20;
     private bool _namesHidden = true;
     private List<TenantItem> _rows = [];
     /// <summary>0 = use session cloud; else force (e.g. GCP accounts = 2).</summary>

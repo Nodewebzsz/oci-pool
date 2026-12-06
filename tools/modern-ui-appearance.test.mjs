@@ -69,7 +69,7 @@ test('both designs apply independently in both color modes and clear prior accen
   assert.equal(root.properties.get('--accent'), 'oklch(0.72 0.16 155)');
   assert.equal(root.properties.get('--accent-soft'), 'oklch(0.30 0.10 155)');
   appearance.apply(root, { design: 'classic', accent: 'green', theme: 'light' }, false);
-  assert.equal(root.properties.get('--accent-soft'), 'oklch(0.93 0.06 155)');
+  assert.equal(root.properties.get('--accent-soft'), 'oklch(0.95 0.045 155)');
   appearance.apply(root, { design: 'claude', accent: 'coral', theme: 'dark' }, false);
   assert.match(root.properties.get('--accent-soft'), /#1f1e1b/);
   assert.equal(root.properties.get('--accent-active'), '#a9583e');
@@ -84,5 +84,5 @@ test('system color mode updates both the color scheme and theme-dependent accent
   assert.equal(root.properties.get('--accent-soft'), 'oklch(0.30 0.10 155)');
   appearance.apply(root, values, false);
   assert.equal(root.attributes.get('data-theme'), 'light');
-  assert.equal(root.properties.get('--accent-soft'), 'oklch(0.93 0.06 155)');
+  assert.equal(root.properties.get('--accent-soft'), 'oklch(0.95 0.045 155)');
 });
