@@ -66,6 +66,7 @@ final class OciSSEClient {
                 var currentEvent = "message"
                 var dataLines: [String] = []
 
+                @MainActor
                 func consumeLine(_ rawLine: String) {
                     let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
                     if line.isEmpty {
