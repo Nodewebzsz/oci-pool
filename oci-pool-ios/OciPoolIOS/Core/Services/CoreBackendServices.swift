@@ -766,18 +766,43 @@ struct TenantsBackendService {
 
         return content.map { m in
             let id = JSONParse.int64(m["id"])
-            let displayName = JSONParse.nonEmptyString(m["defName"])
-                ?? JSONParse.nonEmptyString(m["tenancyName"])
-                ?? JSONParse.nonEmptyString(m["userName"])
-                ?? "租户 #\(id)"
+            let userName = JSONParse.nonEmptyString(m["userName"]) ?? ""
+            let idStr = JSONParse.nonEmptyString(m["idStr"]) ?? ""
+            let apiUserOcid = JSONParse.nonEmptyString(m["tenantId"]) ?? ""
+
+            // NOTE: 严格对齐 Web tenant-row.js 与 macOS TenantsModels：
+            // 真实租户名优先取非 OCID 的 tenancyName，避免被自定义备注名 defName 覆盖丢失
+            let tenancyCandidates = [
+                JSONParse.nonEmptyString(m["tenancyName"]),
+                JSONParse.nonEmptyString(m["userName"]),
+                JSONParse.nonEmptyString(m["defName"])
+            ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let resolvedTenancy = tenancyCandidates.first(where: { !$0.isEmpty && !$0.hasPrefix("ocid1.") })
+                ?? (!userName.isEmpty ? userName : "租户 #\(id)")
+
+            // 仅当 defName 非空、非 OCID 且不是后端历史回填的 userName/tenantId/id 时，视为有效自定义备注别名
+            let rawAlias = JSONParse.nonEmptyString(m["defName"])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let aliasFallbacks = Set([userName, apiUserOcid, idStr, "\(id)"].filter { !$0.isEmpty })
+            let resolvedAlias: String
+            if rawAlias.isEmpty || rawAlias.hasPrefix("ocid1.") || aliasFallbacks.contains(rawAlias) {
+                resolvedAlias = ""
+            } else {
+                resolvedAlias = rawAlias
+            }
+
+            let displayName = !resolvedAlias.isEmpty ? resolvedAlias : resolvedTenancy
             let rawRegion = JSONParse.nonEmptyString(m["regionEn"])
                 ?? JSONParse.nonEmptyString(m["region"])
                 ?? "ap-tokyo-1"
             let region = InstanceItem.canonicalRegionCode(from: rawRegion)
-            let apiUserOcid = JSONParse.nonEmptyString(m["tenantId"]) ?? ""
-            let email = JSONParse.nonEmptyString(m["emailAddress"])
-                ?? JSONParse.nonEmptyString(m["userName"])
-                ?? "—"
+
+            // NOTE: 仅保留包含 "@" 的真实邮箱（支持回退读取 registerDetail.emailAddress），
+            // 严禁把不含 "@" 的 userName 混入 email 字段导致列表永远脱敏成 "***"
+            let registerEmail = JSONParse.nonEmptyString((m["registerDetail"] as? [String: Any])?["emailAddress"])
+            let emailCandidate = (JSONParse.nonEmptyString(m["emailAddress"]) ?? registerEmail ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedEmail = emailCandidate.contains("@") ? emailCandidate : ""
+
             let isActive = m["isActive"] != nil ? JSONParse.bool(m["isActive"]) : (m["active"] != nil ? JSONParse.bool(m["active"]) : true)
             let isHome = m["isHomeRegion"] != nil ? JSONParse.bool(m["isHomeRegion"]) : true
             let children = m["children"] as? [[String: Any]] ?? []
@@ -790,7 +815,7 @@ struct TenantsBackendService {
             return TenantItem(
                 id: id,
                 name: displayName,
-                email: email,
+                email: resolvedEmail,
                 regionCode: region,
                 regionFlag: InstanceItem.flag(for: region),
                 isHomeRegion: isHome,
@@ -810,7 +835,9 @@ struct TenantsBackendService {
                 instanceSummary: isActive ? "API 鉴权正常" : "API 鉴权异常",
                 publicIpSummary: JSONParse.bool(m["apiSynced"]) ? "资源已同步" : "待同步资源",
                 errorMessage: isActive ? nil : "API 私钥失效或租户已停用",
-                apiUserOcid: apiUserOcid
+                apiUserOcid: apiUserOcid,
+                tenancyName: resolvedTenancy,
+                customAlias: resolvedAlias
             )
         }
     }

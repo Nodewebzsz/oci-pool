@@ -58,8 +58,11 @@ struct TenantsListView: View {
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let matchQuery = q.isEmpty
                 || t.name.lowercased().contains(q)
+                || t.tenancyName.lowercased().contains(q)
+                || t.customAlias.lowercased().contains(q)
                 || t.email.lowercased().contains(q)
                 || t.regionCode.lowercased().contains(q)
+                || t.apiUserOcid.lowercased().contains(q)
             return matchTab && matchQuery
         }
     }
@@ -77,17 +80,23 @@ struct TenantsListView: View {
                     Spacer()
 
                     Button {
-                        session.isMasked.toggle()
+                        session.togglePrivacyMask()
                     } label: {
-                        Image(systemName: session.isMasked ? "eye.slash.fill" : "eye.slash")
+                        Image(systemName: session.isMasked ? "eye.slash" : "eye")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(session.isMasked ? palette.accent : palette.textSecondary)
                             .frame(width: 32, height: 32)
                             .background(session.isMasked ? palette.accentSoft : palette.tile)
                             .clipShape(Circle())
+                            .overlay(
+                                Circle().stroke(
+                                    session.isMasked ? palette.accent.opacity(0.38) : palette.border,
+                                    lineWidth: 1
+                                )
+                            )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(L("切换脱敏"))
+                    .accessibilityLabel(L(session.isMasked ? "隐私脱敏已开启（点击显示完整名称）" : "隐私脱敏已关闭（点击开启全局脱敏）"))
 
                     Button {
                         session.runTenantHealthCheck()
@@ -267,7 +276,7 @@ struct TenantsListView: View {
             TenantApiImportSheet(
                 session: session,
                 palette: palette,
-                prefillTenantName: target.name,
+                prefillTenantName: target.distinctCustomAlias.isEmpty ? target.resolvedTenancyName : target.distinctCustomAlias,
                 prefillRegion: target.regionCode
             )
         }
@@ -290,9 +299,15 @@ struct TenantsListView: View {
             ),
             title: {
                 guard let t = actionMenuTenant else { return "租户维护" }
-                return session.isMasked ? PrivacyMasker.maskName(t.name) : t.name
+                return t.primaryDisplayTitle(isMasked: session.isMasked)
             }(),
-            subtitle: actionMenuTenant?.regionCode,
+            subtitle: {
+                guard let t = actionMenuTenant else { return nil }
+                if let secondary = t.secondaryIdentityText(isMasked: session.isMasked), !secondary.isEmpty {
+                    return "\(secondary) · \(t.regionCode)"
+                }
+                return t.regionCode
+            }(),
             items: {
                 guard let t = actionMenuTenant else { return [] }
                 return [
@@ -319,8 +334,8 @@ struct TenantsListView: View {
 
     /// 统一平级租户卡片（对齐实例列表与抢机列表卡片节奏，100% 映射 /tenants/list/json 字段）
     private func peerTenantCard(_ tenant: TenantItem) -> some View {
-        let displayName = session.isMasked ? PrivacyMasker.maskName(tenant.name) : tenant.name
-        let displayEmail = PrivacyMasker.maskEmail(tenant.email)
+        let displayName = tenant.primaryDisplayTitle(isMasked: session.isMasked)
+        let secondaryIdentity = tenant.secondaryIdentityText(isMasked: session.isMasked)
 
         return OciCard(palette: palette, padding: density.cardPadding, borderColor: tenant.isActive ? nil : palette.dangerBorder) {
             VStack(alignment: .leading, spacing: 10) {
@@ -356,9 +371,11 @@ struct TenantsListView: View {
                         }
 
                         HStack(spacing: 5) {
-                            Text(L(displayEmail))
-                                .lineLimit(1)
-                            Text("·").foregroundStyle(palette.borderStrong)
+                            if let secondaryIdentity, !secondaryIdentity.isEmpty {
+                                Text(L(secondaryIdentity))
+                                    .lineLimit(1)
+                                Text("·").foregroundStyle(palette.borderStrong)
+                            }
                             Text(L(tenant.regionCode))
                                 .fontWeight(.medium)
                                 .foregroundStyle(tenant.isActive ? palette.textPrimary : palette.danger)

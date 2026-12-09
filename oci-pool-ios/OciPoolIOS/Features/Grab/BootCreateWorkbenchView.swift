@@ -244,7 +244,7 @@ struct BootCreateWorkbenchView: View {
                                         options: selectableTenants.map { t in
                                             OciSelectOption(
                                                 id: String(t.id),
-                                                title: session.isMasked ? PrivacyMasker.maskName(t.name) : t.name,
+                                                title: t.primaryDisplayTitle(isMasked: session.isMasked),
                                                 subtitle: t.regionCode,
                                                 emoji: t.regionFlag,
                                                 badge: t.accountTypeLabel.isEmpty ? nil : t.accountTypeLabel
@@ -262,7 +262,7 @@ struct BootCreateWorkbenchView: View {
                                         Text(L(activeTenant.regionFlag))
                                             .font(.system(size: 18))
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(L(session.isMasked ? PrivacyMasker.maskName(activeTenant.name) : activeTenant.name))
+                                            Text(L(activeTenant.primaryDisplayTitle(isMasked: session.isMasked)))
                                                 .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundStyle(palette.textPrimary)
                                             Text(L(activeTenant.regionCode))

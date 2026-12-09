@@ -20,6 +20,10 @@ struct TwoFactorVerifyView: View {
     @State private var hasAutoSent: Bool = false
     @State private var rememberDevice: Bool = true
     @State private var isVerifying: Bool = false
+    /// 记录最近一次已自动提交的 6 位验证码，防止校验失败停留在页面时重复触发死循环
+    @State private var lastAutoSubmittedCode: String = ""
+    /// 延迟 100ms 自动提交任务句柄，便于切通道、删改、手动点击或离页时及时取消
+    @State private var autoSubmitTask: Task<Void, Never>? = nil
     @FocusState private var isCodeFocused: Bool
 
     init(
@@ -146,6 +150,9 @@ struct TwoFactorVerifyView: View {
                             palette: palette
                         )
                         .onChange(of: channel) { _, next in
+                            autoSubmitTask?.cancel()
+                            autoSubmitTask = nil
+                            lastAutoSubmittedCode = ""
                             code = ""
                             if next == .message && !hasAutoSent {
                                 Task { await sendMessageCode() }
@@ -187,7 +194,24 @@ struct TwoFactorVerifyView: View {
                                     .opacity(0.01)
                                     .onChange(of: code) { _, newValue in
                                         let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                                        if filtered != newValue { code = filtered }
+                                        if filtered != newValue {
+                                            code = filtered
+                                        }
+                                        if filtered.count < 6 {
+                                            autoSubmitTask?.cancel()
+                                            autoSubmitTask = nil
+                                            lastAutoSubmittedCode = ""
+                                            return
+                                        }
+                                        // NOTE: 对齐 Web 端体验，输入/粘贴/自动填充至 6 位后延迟 100ms 自动触发验证，
+                                        // 留出第 6 格渲染上屏的视觉过渡，并通过 lastAutoSubmittedCode 防止校验失败后重复触发
+                                        guard !isVerifying, filtered != lastAutoSubmittedCode else { return }
+                                        autoSubmitTask?.cancel()
+                                        autoSubmitTask = Task {
+                                            try? await Task.sleep(for: .milliseconds(100))
+                                            guard !Task.isCancelled, code == filtered, !isVerifying else { return }
+                                            submitVerification(filtered, isAuto: true)
+                                        }
                                     }
 
                                 HStack(spacing: 8) {
@@ -244,17 +268,7 @@ struct TwoFactorVerifyView: View {
                         isLoading: isVerifying,
                         palette: palette
                     ) {
-                        let clean = code.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard clean.count == 6 else {
-                            session.toast.show("请输入完整的 6 位验证码", isError: true)
-                            isCodeFocused = true
-                            return
-                        }
-                        Task {
-                            isVerifying = true
-                            await session.completeTwoFactor(code: clean, isTotp: channel == .totp)
-                            isVerifying = false
-                        }
+                        submitVerification(code)
                     }
 
                     // 底部操作区：消息验证码重发 / TOTP 恢复码（按当前启用模式显示）
@@ -310,6 +324,32 @@ struct TwoFactorVerifyView: View {
             if cooldownSeconds > 0 {
                 cooldownSeconds -= 1
             }
+        }
+        .onDisappear {
+            autoSubmitTask?.cancel()
+            autoSubmitTask = nil
+        }
+    }
+
+    /// 统一执行二次验证提交（支持 6 位填满自动触发与手动点击提交，内置防重入守卫）
+    private func submitVerification(_ rawCode: String, isAuto: Bool = false) {
+        let clean = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count == 6 else {
+            if !isAuto {
+                session.toast.show("请输入完整的 6 位验证码", isError: true)
+                isCodeFocused = true
+            }
+            return
+        }
+        guard !isVerifying else { return }
+        autoSubmitTask?.cancel()
+        autoSubmitTask = nil
+        lastAutoSubmittedCode = clean
+        isCodeFocused = false
+        Task {
+            isVerifying = true
+            await session.completeTwoFactor(code: clean, isTotp: channel == .totp)
+            isVerifying = false
         }
     }
 

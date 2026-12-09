@@ -245,7 +245,7 @@ struct GrabTasksView: View {
             VStack(alignment: .leading, spacing: 10) {
                 // 标题与状态
                 HStack(spacing: 6) {
-                    Text(L(task.tenantName))
+                    Text(L(session.isMasked ? PrivacyMasker.maskName(task.tenantName) : task.tenantName))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)

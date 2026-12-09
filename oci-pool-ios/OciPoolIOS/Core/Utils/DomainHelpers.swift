@@ -216,8 +216,11 @@ enum PrivacyMasker {
     }
 
     static func maskEmail(_ email: String) -> String {
-        let parts = email.split(separator: "@", maxSplits: 1)
-        guard parts.count == 2 else { return "***" }
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "—" else { return "—" }
+        let parts = trimmed.split(separator: "@", maxSplits: 1)
+        // NOTE: 非邮箱格式字符串回退至通用名称脱敏，避免退化为无辨识度的纯 "***"
+        guard parts.count == 2 else { return maskName(trimmed) }
         let user = String(parts[0])
         let domain = String(parts[1])
         let visible = user.prefix(min(4, max(1, user.count / 2)))
@@ -225,7 +228,10 @@ enum PrivacyMasker {
     }
 
     static func maskName(_ name: String) -> String {
-        guard name.count > 2 else { return name.isEmpty ? "—" : "***" }
-        return "\(name.prefix(1))***\(name.suffix(1))"
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "—" else { return "—" }
+        if trimmed.count == 1 { return "\(trimmed)***" }
+        if trimmed.count == 2 { return "\(trimmed.prefix(1))***" }
+        return "\(trimmed.prefix(1))***\(trimmed.suffix(1))"
     }
 }

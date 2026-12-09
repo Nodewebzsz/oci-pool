@@ -78,6 +78,8 @@ final class AppSession {
     let apiClient: APIClient
     let serverStore: RemoteServerStore
     let toast = ToastCenter()
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let privacyMaskDefaultsKey = "oci_privacy_masked"
 
     // 流式客户端（开机日志 SSE / 系统日志 SSE / 租户健康巡检 SSE）
     private let bootLogSSE = OciSSEClient()
@@ -110,7 +112,11 @@ final class AppSession {
     var navigationPath: [AppRoute] = []
 
     // MARK: - 全局业务数据状态（真实模式下严格由后端驱动，演示模式下由 DemoDataCatalog 填充）
-    var isMasked: Bool = false
+    var isMasked: Bool = true {
+        didSet {
+            defaults.set(isMasked, forKey: privacyMaskDefaultsKey)
+        }
+    }
     var isRefreshing: Bool = false
     /// 正在请求中的数据域集合
     var loadingDomains: Set<AppDataDomain> = []
@@ -162,9 +168,16 @@ final class AppSession {
     ) {
         self.apiClient = apiClient
         self.serverStore = serverStore
+        self.defaults = defaults
         self.serverURL = serverStore.activeServerURL
         self.savedServers = serverStore.savedServers
         self.username = defaults.string(forKey: "oci_username") ?? "admin"
+        // NOTE: 对齐 Web(shell.jsx) 与 macOS(AppSession)：默认开启全局隐私脱敏并持久化用户切换偏好
+        if defaults.object(forKey: privacyMaskDefaultsKey) != nil {
+            self.isMasked = defaults.bool(forKey: privacyMaskDefaultsKey)
+        } else {
+            self.isMasked = true
+        }
 
         // NOTE: 首帧渲染早于 SwiftUI .task 启动；若存在有效免登会话且未通过启动参数指定演示或固定页面，
         // 预先置为恢复态以彻底消除冷启动时登录表单闪现 1 帧的问题。
@@ -179,6 +192,11 @@ final class AppSession {
                 self.username = saved.username
             }
         }
+    }
+
+    /// 一键静默切换全局隐私脱敏开关（同步持久化至 UserDefaults，不弹 Toast 干扰操作）
+    func togglePrivacyMask() {
+        isMasked.toggle()
     }
 
     /// 脱敏展示用户名（用于欢迎过渡页，如 admin -> a***n）
@@ -656,11 +674,17 @@ final class AppSession {
     private func enrichTenants(_ list: [TenantItem], with instances: [InstanceItem], bootTasks: [BootTaskItem]) -> [TenantItem] {
         list.map { tenant in
             var t = tenant
-            let owned = instances.filter { $0.tenantId == tenant.id || $0.tenantName == tenant.name }
+            let owned = instances.filter {
+                $0.tenantId == tenant.id
+                    || $0.tenantName == tenant.name
+                    || $0.tenantName == tenant.resolvedTenancyName
+            }
             let armUsed = owned.filter { $0.architecture.uppercased().contains("ARM") || $0.shape.contains("A1") }
                 .reduce(0) { $0 + $1.ocpus }
             let diskUsed = owned.reduce(0) { $0 + $1.bootVolumeSizeInGBs }
-            let taskCount = bootTasks.filter { $0.tenantName == tenant.name && $0.isRunning }.count
+            let taskCount = bootTasks.filter {
+                ($0.tenantName == tenant.name || $0.tenantName == tenant.resolvedTenancyName) && $0.isRunning
+            }.count
             t.armOcpuUsed = armUsed
             t.bootVolumeUsedGB = diskUsed
             t.instanceCount = owned.count
