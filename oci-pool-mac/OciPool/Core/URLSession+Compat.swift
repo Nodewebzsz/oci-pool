@@ -25,7 +25,8 @@ extension URLSession {
         progress: ((Double) -> Void)? = nil
     ) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            final class ProgressBox {
+            // NOTE: 仅用于在下载完成回调中单次释放 KVO 观察句柄，生命周期与当前 downloadTask 严格绑定
+            final class ProgressBox: @unchecked Sendable {
                 var observation: NSKeyValueObservation?
             }
             let box = ProgressBox()

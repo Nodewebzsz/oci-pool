@@ -124,7 +124,7 @@ struct SystemMetrics: Decodable, Equatable {
         threadCount = Self.i(c, .threadCount)
         systemUptime = Self.d(c, .systemUptime)
         let rawOs = (try? c.decode(String.self, forKey: .osName)) ?? ""
-        var cleanedOs = rawOs
+        let cleanedOs = rawOs
             .replacingOccurrences(of: #"(?i)^Linux\s+(?=Ubuntu|Debian|CentOS|Rocky|Alma|Alpine|Fedora|RHEL|Arch)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*\([^)]*\)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\s+build\b.*"#, with: "", options: .regularExpression)

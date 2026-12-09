@@ -443,7 +443,9 @@ final class InstanceConsoleViewModel: ObservableObject {
     private func startHeartbeat() {
         stopHeartbeat()
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 25, repeats: true) { [weak self] _ in
-            self?.ws.sendJSON(["type": "ping", "timestamp": Int(Date().timeIntervalSince1970 * 1000)])
+            Task { @MainActor [weak self] in
+                self?.ws.sendJSON(["type": "ping", "timestamp": Int(Date().timeIntervalSince1970 * 1000)])
+            }
         }
     }
 

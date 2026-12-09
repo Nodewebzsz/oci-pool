@@ -113,9 +113,13 @@ final class BackendController: ObservableObject {
             appendBackendLog("spawn failed: \(error)")
             return
         }
-        processLock.lock()
-        process = proc
-        processLock.unlock()
+        // NOTE: 在局部同步函数内加锁写入进程句柄，既满足 Swift 6 async 上下文并发检查，又保持 start 方法自包含
+        func storeProcess(_ p: Process) {
+            processLock.lock()
+            defer { processLock.unlock() }
+            process = p
+        }
+        storeProcess(proc)
 
         for i in 0..<90 {
             try? await Task.sleep(nanoseconds: 1_000_000_000)

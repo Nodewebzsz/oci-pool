@@ -3626,7 +3626,7 @@ final class TenantsViewModel: ObservableObject {
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     DispatchQueue.main.async { self.handleAIMessage(obj) }
                 }
-                self.receiveAILoop()
+                DispatchQueue.main.async { self.receiveAILoop() }
             }
         }
     }

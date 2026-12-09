@@ -79,7 +79,7 @@ struct VersionCheckInfo: Equatable {
     }
 
     static func display(_ version: String) -> String {
-        var s = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = version.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return "" }
         let lower = s.lowercased()
         if lower.hasPrefix("v-") { return String(s.dropFirst(2)) }

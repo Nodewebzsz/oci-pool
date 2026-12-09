@@ -151,7 +151,7 @@ final class AiModelsViewModel: ObservableObject {
         Task {
             isBusy = true
             do {
-                try await service.batchToggle(enabled: enabled)
+                _ = try await service.batchToggle(enabled: enabled)
                 ToastCenter.shared.success(enabled ? "✓ 已启用所有模型" : "✓ 已禁用所有模型")
                 await loadConfigs()
             } catch {
