@@ -6434,5 +6434,12 @@
   "切换服务端或返回登录": "Switch server or sign in",
   "远程服务暂不可达，请检查网络或切换服务端": "Remote server unreachable. Check network or switch server.",
   "暂无近期开机或任务捕获动态，发起抢机后将实时显示在这里。": "No recent boot or capture activity. New activity will appear here when a boot task starts.",
-  "正在同步远端总览…": "Syncing remote overview…"
+  "正在同步远端总览…": "Syncing remote overview…",
+  "已开启全局隐私脱敏": "Global privacy masking enabled",
+  "已显示完整敏感信息": "Showing full sensitive details",
+  "隐私脱敏已开启（点击显示完整名称）": "Privacy masking on (tap to reveal full names)",
+  "隐私脱敏已关闭（点击开启全局脱敏）": "Privacy masking off (tap to enable masking)",
+  "云端租户名：": "Cloud Tenancy:",
+  "仅修改 OCI-Pool 面板中的租户备注名，不影响 OCI 云端 Tenancy 名称；留空保存将恢复默认显示真实租户名。": "Updates the panel alias only without changing the OCI cloud tenancy name. Leave blank to restore the tenancy name.",
+  "已恢复默认显示真实租户名": "Restored default cloud tenancy name"
 }

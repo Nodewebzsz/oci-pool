@@ -231,33 +231,11 @@ struct TenantsView: View {
 
     /// Web：danger-soft 底 + danger 边框 radius 6 · padding 10px 14px
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 14))
-            Text(L(text)).font(.system(size: 12))
-            Spacer()
-            Button(action: { Task { await model.reload() } }) {
-                Text(L("重试"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(AppTheme.sidebarText(dark))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5)
-                            .stroke(AppTheme.border(dark).opacity(1.6), lineWidth: 1)
-                    )
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(AppTheme.dangerSoft(dark))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(AppTheme.danger, lineWidth: 1)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reload() } },
+            onClose: { model.clearError() }
         )
-        .cornerRadius(6)
     }
 
     // MARK: - List（铺满内容区）

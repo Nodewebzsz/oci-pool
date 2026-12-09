@@ -38,7 +38,7 @@ struct TenantQuotaHubView: View {
     }
 
     private var displayTenantTitle: String {
-        session.isMasked ? PrivacyMasker.maskName(liveTenant.name) : liveTenant.name
+        liveTenant.primaryDisplayTitle(isMasked: session.isMasked)
     }
 
     private func isSubPageInitialLoading(_ page: SubPage, isEmpty: Bool) -> Bool {

@@ -31,9 +31,8 @@ jobs:
             --report-path /path/gitleaks.sarif \
             /path
 
-        # 默认不阻断：只上报 SARIF，避免打断现有自动部署流程。
-        # 公开仓库稳定后可改为 continue-on-error: false 让扫描失败即失败。
-        continue-on-error: true
+        # 阻断敏感凭据入库，避免密钥泄露进入提交历史。
+        continue-on-error: false
 
       - name: Upload SARIF
         if: always()

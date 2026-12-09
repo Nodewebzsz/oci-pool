@@ -18,6 +18,8 @@ function normalizedPath(path) {
     .replace(/\$\{[^}]+\}/g, '{param}')
     .replace(/\{[^}]+\}/g, '{param}')
     .replace(/\{param\}\{param\}/g, '{param}')
+    // 模板中紧跟路径段后的可选查询串插值（如 `/api/system/ip-bans${qs ? ... : ''}`）不构成路径段
+    .replace(/([^/])\{param\}$/g, '$1')
     .replace(/\/+/g, '/');
   return normalized.startsWith('/') ? normalized : `/${normalized}`;
 }
@@ -166,9 +168,13 @@ export function extractFrontendRequests(source, file) {
     const name = match[1];
     const openParen = match.index + match[0].length - 1;
     const argStart = openParen + 1;
-    const firstArg = readFirstArgument(source, argStart);
-    const restStart = argStart + firstArg.length;
-    const rawPath = normalizeDynamicUrl(firstArg);
+    const rawFirstArg = readFirstArgument(source, argStart);
+    const trimmedFirst = rawFirstArg.trim();
+    const effectiveArg = /^queryPath\s*\(/.test(trimmedFirst)
+      ? readFirstArgument(trimmedFirst, trimmedFirst.indexOf('(') + 1)
+      : rawFirstArg;
+    const restStart = argStart + rawFirstArg.length;
+    const rawPath = normalizeDynamicUrl(effectiveArg);
     if (!rawPath.startsWith('/')) continue;
     let method = 'GET';
     if (name === 'fetch' || name === 'ociApi.request' || name === 'window.ociApi.request' || name === 'api.request') {
@@ -210,7 +216,7 @@ async function walk(directory, extensions) {
 }
 
 export async function buildInventory(projectRoot) {
-  const controllerRoot = resolve(projectRoot, 'oci-server/src/main/java/com/doubledimple/ociserver/controller');
+  const controllerRoot = resolve(projectRoot, 'oci-server/src/main/java/com/nodewebzsz/ociserver/controller');
   const modernRoot = resolve(projectRoot, 'oci-server/src/main/resources/static/modern-ui/src');
   const templateRoot = resolve(projectRoot, 'oci-server/src/main/resources/templates');
 

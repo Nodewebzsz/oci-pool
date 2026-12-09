@@ -617,4 +617,73 @@ final class OciPoolIOSTests: XCTestCase {
         let screenLaunchSession = AppSession(serverStore: store, defaults: defaults, launchArguments: ["--screen=01"])
         XCTAssertFalse(screenLaunchSession.isRestoringSession)
     }
+
+    @MainActor
+    func testTenantDualNameParsingAndPrivacyMaskPersistence() {
+        // 1) 同时包含自定义备注别名 defName 与真实租户名 tenancyName，且无 emailAddress（仅含 userName）
+        let json = """
+        {
+          "content": [
+            {
+              "id": 101,
+              "defName": "sg-singapore1-upgrade",
+              "tenancyName": "zszcloud01",
+              "userName": "SIN_9a8b7c",
+              "emailAddress": "",
+              "regionEn": "ap-singapore-1",
+              "isActive": true
+            },
+            {
+              "id": 102,
+              "defName": "jpcloud02",
+              "tenancyName": "jpcloud02",
+              "userName": "NRT_123456",
+              "emailAddress": "",
+              "regionEn": "ap-tokyo-1",
+              "isActive": true
+            }
+          ]
+        }
+        """
+        let parsed = TenantsBackendService.parseTenantList(Data(json.utf8))
+        XCTAssertEqual(parsed.count, 2)
+
+        // 租户 101：有独立自定义别名 -> 第一行固定显示自定义别名，第二行显示真实租户名（随隐私开关脱敏/展开）
+        let t1 = parsed[0]
+        XCTAssertEqual(t1.tenancyName, "zszcloud01")
+        XCTAssertEqual(t1.customAlias, "sg-singapore1-upgrade")
+        XCTAssertEqual(t1.email, "")
+        XCTAssertEqual(t1.primaryDisplayTitle(isMasked: true), "sg-singapore1-upgrade")
+        XCTAssertEqual(t1.primaryDisplayTitle(isMasked: false), "sg-singapore1-upgrade")
+        XCTAssertEqual(t1.secondaryIdentityText(isMasked: true), "z***1")
+        XCTAssertEqual(t1.secondaryIdentityText(isMasked: false), "zszcloud01")
+
+        // 租户 102：未设置独立自定义别名（defName == tenancyName）-> 第一行随隐私开关切换，第二行无真实邮箱不重复展示、不出现 "***"
+        let t2 = parsed[1]
+        XCTAssertEqual(t2.tenancyName, "jpcloud02")
+        XCTAssertEqual(t2.distinctCustomAlias, "")
+        XCTAssertEqual(t2.primaryDisplayTitle(isMasked: true), "j***2")
+        XCTAssertEqual(t2.primaryDisplayTitle(isMasked: false), "jpcloud02")
+        XCTAssertNil(t2.secondaryIdentityText(isMasked: true))
+        XCTAssertNil(t2.secondaryIdentityText(isMasked: false))
+
+        // 2) 短名称脱敏保留首字符辨识度，非邮箱传入 maskEmail 回退为名称脱敏而非死板 "***"
+        XCTAssertEqual(PrivacyMasker.maskName("ab"), "a***")
+        XCTAssertEqual(PrivacyMasker.maskEmail("SIN_9a8b7c"), "S***c")
+
+        // 3) AppSession 隐私开关默认值（true）与切换后 UserDefaults 持久化验证
+        let suiteName = "ocipool.privacy.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = RemoteServerStore(defaults: defaults)
+
+        let session1 = AppSession(serverStore: store, defaults: defaults, launchArguments: [])
+        XCTAssertTrue(session1.isMasked)
+
+        session1.togglePrivacyMask()
+        XCTAssertFalse(session1.isMasked)
+
+        let session2 = AppSession(serverStore: store, defaults: defaults, launchArguments: [])
+        XCTAssertFalse(session2.isMasked)
+    }
 }

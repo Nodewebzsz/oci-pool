@@ -41,6 +41,9 @@ final class EmailViewModel: ObservableObject {
     @Published private(set) var detailLoading = false
     @Published private(set) var errorText: String?
 
+    /// 用户主动关闭错误横幅
+    func clearError() { errorText = nil }
+
     // MARK: - Sheets / forms
 
     @Published var activeSheet: EmailSheet?

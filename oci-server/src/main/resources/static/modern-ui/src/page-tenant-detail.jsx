@@ -327,7 +327,7 @@ function TenantDetailPage({ density, ctx, navigate, updateDetailCtx }) {
           />
         )}
 
-        {loadError && <div role="alert" style={{ marginBottom: 12, color: 'var(--danger)' }}>{loadError}</div>}
+        <ErrorBanner message={loadError} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
 
         <IconButton
           icon={masked ? 'eye' : 'eye-off'}

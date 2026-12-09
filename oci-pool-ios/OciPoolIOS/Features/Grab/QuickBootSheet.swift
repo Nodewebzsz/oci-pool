@@ -57,7 +57,7 @@ struct QuickBootSheet: View {
     }
 
     private var displayTenantName: String {
-        session.isMasked ? PrivacyMasker.maskName(tenant.name) : tenant.name
+        tenant.primaryDisplayTitle(isMasked: session.isMasked)
     }
 
     var body: some View {

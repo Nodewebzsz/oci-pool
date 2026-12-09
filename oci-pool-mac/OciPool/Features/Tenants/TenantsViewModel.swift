@@ -8,6 +8,9 @@ final class TenantsViewModel: ObservableObject {
     @Published private(set) var rows: [TenantItem] = []
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
+
+    /// 用户主动关闭错误横幅
+    func clearError() { errorText = nil }
     /// 首次加载完成哨兵标记：首屏未加载完成前为 false，杜绝幽灵空态闪现
     @Published private(set) var hasLoadedOnce = false
     @Published var pageState = PageState(page: 0, size: 20)

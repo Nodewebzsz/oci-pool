@@ -185,7 +185,7 @@ public sealed class EmailView : UserControl
         var raw = await _api.PostJsonAsync("/email/tenant/list", new
         {
             pageNum = _page,
-            pageSize = 10,
+            pageSize = 20,
             sort = "createdTime",
             order = "desc"
         }).ConfigureAwait(true);
@@ -218,7 +218,7 @@ public sealed class EmailView : UserControl
         var q = new Dictionary<string, string>
         {
             ["page"] = Math.Max(0, _page - 1).ToString(),
-            ["size"] = "10",
+            ["size"] = "20",
             ["cloudType"] = "1",
             ["emailEnable"] = "0"
         };
@@ -245,7 +245,7 @@ public sealed class EmailView : UserControl
         var raw = await _api.PostJsonAsync("/email/receive/list", new
         {
             pageNum = _page,
-            pageSize = 10,
+            pageSize = 20,
             sort = "createTime",
             order = "desc",
             keyword = _search.Text ?? ""
@@ -268,7 +268,7 @@ public sealed class EmailView : UserControl
         var raw = await _api.PostJsonAsync("/email/body/list", new
         {
             pageNum = _page,
-            pageSize = 10,
+            pageSize = 20,
             sort = "createTime",
             order = "desc"
         }).ConfigureAwait(true);

@@ -17,7 +17,8 @@ This project aims to be a simpler, more efficient platform for Oracle Cloud mana
 
 | Tool | Required Version |
 |------|------------------|
-| JDK | 8+ |
+| JDK | 11+ |
+| Node.js | 20+ (Modern UI build & tests) |
 | Maven | 3.6+ |
 | Git | Latest |
 | Docker | Optional |

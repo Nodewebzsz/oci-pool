@@ -203,8 +203,15 @@ function ProxyPage({ density }) {
         border: '1px solid var(--border)',
         borderRadius: 'var(--radius)',
       }}>
+        <ErrorBanner message={error} onClose={() => setError('')} closeLabel={tr('common.close')} />
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-          {loading ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>{tr('proxy.loading')}</div> : error ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--danger)' }}>{error}</div> : rows.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>{tr('proxy.empty')}</div> : <Table columns={columns} rows={rows} density={density} />}
+          <Table
+            columns={columns}
+            rows={rows}
+            density={density}
+            loading={loading}
+            empty={<EmptyState icon="globe" title={tr('proxy.empty')} />}
+          />
         </div>
         <div style={{ flexShrink: 0, borderTop: '1px solid var(--border)', background: 'var(--bg-1)' }}>
           <Pagination
@@ -1556,7 +1563,7 @@ function ProxyKeyConfigPage() {
       />
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
-        {configError && <div role="alert" style={{ padding: '10px 12px', marginBottom: 10, border: '1px solid var(--danger)', borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12 }}>{configError}</div>}
+        <ErrorBanner message={configError} onClose={() => setConfigError('')} closeLabel={tr('common.close')} />
         {/* ─── 域名服务商配置 · 分组容器 ─── */}
         <div style={{
           background: 'var(--bg-1)',
@@ -2392,6 +2399,7 @@ function CFManagePage() {
         <>
           <Button variant="secondary" size="md" onClick={shell.closeModal}>{tr('common.cancel')}</Button>
           <Button variant="primary" size="md" icon="save"
+            disabled={!String(s2.name || '').trim() || !String(s2.content || '').trim()}
             onClick={async () => {
               if (!s2.name.trim() || !s2.content.trim()) { shell.showToast(tr('dnsp.required'), { kind: 'warn' }); return; }
               try {
@@ -3010,6 +3018,7 @@ function EOManagePage() {
         <>
           <Button variant="ghost" size="md" onClick={shell.closeModal}>{tr('common.cancel')}</Button>
           <Button variant="primary" size="md" icon="check"
+            disabled={!String(s2.name || '').trim() || !String(s2.content || '').trim()}
             onClick={async () => {
               if (!s2.name.trim() || !s2.content.trim()) { shell.showToast(tr('dnsp.required'), { kind: 'warn' }); return; }
               try {

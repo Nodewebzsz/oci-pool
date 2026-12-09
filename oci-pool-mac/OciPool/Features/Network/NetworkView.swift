@@ -461,16 +461,11 @@ struct NetworkView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(text).font(.system(size: 12)).lineLimit(2)
-            Spacer()
-            Button(action: { model.clearError() }) { Image(systemName: "xmark").font(.system(size: 11)) }.buttonStyle(PlainButtonStyle())
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(10)
-        .background(AppTheme.dangerSoft(dark))
-        .cornerRadius(8)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reloadAll() } },
+            onClose: { model.clearError() }
+        )
     }
 
     private func emptyState(_ text: String) -> some View {

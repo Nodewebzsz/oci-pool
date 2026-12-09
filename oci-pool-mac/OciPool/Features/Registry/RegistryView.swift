@@ -116,26 +116,11 @@ struct RegistryView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(text)
-                .font(.system(size: 12))
-                .lineLimit(2)
-            Spacer()
-            Button(L("重试")) { Task { await model.reloadAll() } }
-                .buttonStyle(PlainButtonStyle())
-                .font(.system(size: 12, weight: .semibold))
-            Button(action: { model.clearError() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(12)
-        .background(AppTheme.dangerSoft(dark))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.danger.opacity(0.35), lineWidth: 1))
-        .cornerRadius(8)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reloadAll() } },
+            onClose: { model.clearError() }
+        )
     }
 
     // MARK: - KPI Cards

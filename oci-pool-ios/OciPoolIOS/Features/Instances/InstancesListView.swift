@@ -64,17 +64,23 @@ struct InstancesListView: View {
                     Spacer()
 
                     Button {
-                        session.isMasked.toggle()
+                        session.togglePrivacyMask()
                     } label: {
-                        Image(systemName: session.isMasked ? "eye.slash.fill" : "eye.slash")
+                        Image(systemName: session.isMasked ? "eye.slash" : "eye")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(session.isMasked ? palette.accent : palette.textSecondary)
                             .frame(width: 32, height: 32)
                             .background(session.isMasked ? palette.accentSoft : palette.tile)
                             .clipShape(Circle())
+                            .overlay(
+                                Circle().stroke(
+                                    session.isMasked ? palette.accent.opacity(0.38) : palette.border,
+                                    lineWidth: 1
+                                )
+                            )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(L("切换隐私脱敏"))
+                    .accessibilityLabel(L(session.isMasked ? "隐私脱敏已开启（点击显示完整名称）" : "隐私脱敏已关闭（点击开启全局脱敏）"))
 
                     Button {
                         Task { await session.refreshAll() }

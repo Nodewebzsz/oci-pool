@@ -94,28 +94,11 @@ struct StorageView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(L(text))
-                .font(.system(size: 12))
-                .lineLimit(2)
-            Spacer()
-            Button(L("重试")) { Task { await model.reloadAll() } }
-                .buttonStyle(PlainButtonStyle())
-                .font(.system(size: 12, weight: .semibold))
-            Button(action: { model.clearError() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(AppTheme.danger.opacity(0.8))
-                    .padding(4)
-            }
-            .buttonStyle(PlainButtonStyle())
-            .help(L("关闭提示"))
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(12)
-        .background(AppTheme.danger.opacity(0.1))
-        .cornerRadius(8)
+        AppErrorBanner(
+            text: text,
+            onRetry: { Task { await model.reloadAll() } },
+            onClose: { model.clearError() }
+        )
     }
 
     // MARK: - Bucket panel

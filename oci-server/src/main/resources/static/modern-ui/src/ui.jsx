@@ -151,12 +151,22 @@ function Button({ children, variant = 'ghost', size = 'md', onClick, style = {},
     md: { padding: '5px 12px', fontSize: 12.5, height: 30, gap: 6 },
     lg: { padding: '7px 16px', fontSize: 13, height: 36, gap: 6 }
   };
+  // 禁用态（方案 B）：实心按钮改用同色软底 + 同色弱化文字/边框，禁止整体 opacity 0.5（浅色模式下白字浮在浅底上看不清）
+  const SOLID_ACCENT = { primary: 'var(--accent)', danger: 'var(--danger)', orange: 'var(--orange)', cyan: 'var(--cyan)', info: 'var(--info)' };
+  const isDisabledOnly = !!disabled && !loading;
+  const solidColor = SOLID_ACCENT[variant];
+  const disabledSolidStyle = (isDisabledOnly && solidColor) ? {
+    background: `color-mix(in srgb, ${solidColor} 16%, transparent)`,
+    color: `color-mix(in srgb, ${solidColor} 75%, transparent)`,
+    border: `1px solid color-mix(in srgb, ${solidColor} 30%, transparent)`,
+  } : null;
   return (
     <button
       onClick={onClick}
       disabled={disabled || loading}
       style={{
         ...variants[variant],
+        ...disabledSolidStyle,
         ...sizes[size],
         display: 'inline-flex',
         alignItems: 'center',
@@ -165,7 +175,7 @@ function Button({ children, variant = 'ghost', size = 'md', onClick, style = {},
         fontFamily: 'inherit',
         fontWeight: 500,
         cursor: disabled || loading ? 'not-allowed' : 'pointer',
-        opacity: disabled || loading ? 0.5 : 1,
+        opacity: loading ? 0.7 : (disabled && !disabledSolidStyle ? 0.5 : 1),
         transition: 'all 120ms',
         whiteSpace: 'nowrap',
         ...style
@@ -1038,8 +1048,30 @@ function Overlay({ onClose, children }) {
 
 }
 
+// 统一错误横幅：重试 + 关闭（xmark）。错误必须可被用户主动关闭，避免旧错误滞留（见 tools/ui-loading-state-lint.test.mjs）
+function ErrorBanner({ message, onRetry, retryLabel, onClose, closeLabel }) {
+  if (!message) return null;
+  return (
+    <div role="alert" style={{ marginBottom: 12, padding: '10px 14px', border: '1px solid var(--danger)', borderRadius: 6, background: 'var(--danger-soft)', color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <Icon name="alert-circle" size={15} />
+      <span style={{ flex: 1 }}>{message}</span>
+      {onRetry && <Button size="xs" variant="outline" onClick={onRetry}>{retryLabel || 'Retry'}</Button>}
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: 2 }}
+          title={closeLabel || 'Close'}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 Object.assign(window, {
   Icon, StatusDot, StatusPill, Card, Button, KPICard, Sparkline,
   Table, EmptyState, Pagination, SearchInput, Select, CustomDropdown, IconButton, ActionButton,
-  PageHeader, RegionBadge, Tabs, ProgressBar, Overlay
+  PageHeader, RegionBadge, Tabs, ProgressBar, Overlay, ErrorBanner
 });

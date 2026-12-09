@@ -314,7 +314,7 @@ function TenantGrabPage({ density, ctx, navigate, updateDetailCtx }) {
           style={{ border: '1px solid var(--border)', background: 'var(--bg-2)' }}
       />
 
-      {loadError && <div role="alert" style={{ marginBottom: 12, color: 'var(--danger)' }}>{loadError}</div>}
+      <ErrorBanner message={loadError} onClose={() => setLoadError('')} closeLabel={tr('common.close')} />
         <Button size="sm" variant="primary" icon="zap" onClick={runPreBoot}>{tr('grab.action.create')}</Button>
         <Button size="sm" variant="orange" icon="square" onClick={runStop}>{tr('grab.action.stop')}</Button>
         <Button size="sm" variant="danger" icon="rotate-ccw" onClick={runReset}>{tr('grab.action.reset')}</Button>

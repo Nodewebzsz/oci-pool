@@ -1,10 +1,25 @@
 // OCI-Pool Modern UI · 构建脚本（方案 B：逐文件预编译，不合并）
 // 把 static/modern-ui 下所有 .jsx 用 esbuild 转成同名 .js 输出到 dist/，
 // 保留原有按 <script> 顺序加载 / 全局作用域共享的语义，去掉浏览器端 Babel 运行时转译。
-import { transform } from 'esbuild';
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * 加载 esbuild，隔离分支工作区缺少本地 node_modules 时回退到预设缓存目录。
+ */
+async function loadEsbuild() {
+  try {
+    return await import('esbuild');
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    const fallbackPath = process.env.ESBUILD_MODULE_PATH
+      || '/tmp/oci-eval-esbuild/node_modules/esbuild/lib/main.js';
+    return await import(pathToFileURL(fallbackPath).href);
+  }
+}
+
+const { transform } = await loadEsbuild();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sourceRoot = join(here, '..', 'src', 'main', 'resources', 'static', 'modern-ui');

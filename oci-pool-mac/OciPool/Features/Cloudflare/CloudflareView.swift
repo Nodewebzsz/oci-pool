@@ -352,29 +352,11 @@ struct CloudflareView: View {
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundColor(AppTheme.danger)
-            Text(L(text)).font(.system(size: 12))
-            Spacer()
-            Button(L("密钥配置")) { model.openConfig() }
-                .buttonStyle(PlainButtonStyle())
-            Button(L("重试")) {
-                Task { await model.loadZones(selectFirst: true) }
-            }
-            .buttonStyle(PlainButtonStyle())
-            Button(action: { model.clearError() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(AppTheme.danger.opacity(0.8))
-                    .padding(4)
-            }
-            .buttonStyle(PlainButtonStyle())
-            .help(L("关闭提示"))
-        }
-        .foregroundColor(AppTheme.danger)
-        .padding(12)
-        .background(AppTheme.danger.opacity(0.1))
-        .cornerRadius(8)
+        AppErrorBanner(
+            text: text,
+            extraActions: [AppErrorBanner.Action(title: "密钥配置", run: { model.openConfig() })],
+            onRetry: { Task { await model.loadZones(selectFirst: true) } },
+            onClose: { model.clearError() }
+        )
     }
 }

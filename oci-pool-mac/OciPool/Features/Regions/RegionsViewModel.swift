@@ -16,6 +16,9 @@ final class RegionsViewModel: ObservableObject {
     @Published private(set) var hasLoadedOnce = false
     @Published private(set) var errorText: String?
 
+    /// 用户主动关闭错误横幅
+    func clearError() { errorText = nil }
+
     @Published var searchText = "" {
         didSet { refilter() }
     }

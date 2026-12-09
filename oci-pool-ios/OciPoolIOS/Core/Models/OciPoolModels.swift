@@ -480,6 +480,47 @@ struct TenantItem: Identifiable, Equatable, Hashable, Sendable {
     var errorMessage: String?
     /// 当前租户在面板中绑定的 OCI API 用户 OCID（对应后端 Tenant.tenantId，用于 IAM 页准确识别并保护当前面板用户）
     var apiUserOcid: String = ""
+    /// 真实 OCI 云端租户名（对应后端 Tenant.tenancyName，受全局隐私脱敏开关控制）
+    var tenancyName: String = ""
+    /// 面板自定义备注别名（对应后端 CloudTenancy.defName，对齐 Web/macOS 保持可读不遮挡）
+    var customAlias: String = ""
+
+    /// 解析后的真实租户名：优先 `tenancyName`，未传入时回退 `name`
+    var resolvedTenancyName: String {
+        let trimmed = tenancyName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? name : trimmed
+    }
+
+    /// 独立于真实租户名的面板自定义备注别名（未设置或与真实租户名相同时返回空串）
+    var distinctCustomAlias: String {
+        let alias = customAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !alias.isEmpty, alias != resolvedTenancyName else { return "" }
+        return alias
+    }
+
+    /// 租户主展示标题：
+    /// - 设置了独立自定义别名时始终展示备注别名（对齐 Web/macOS「自定义名称」列，避免脱敏后无法区分账号）；
+    /// - 未设置独立自定义别名时直接展示真实租户名，并随隐私脱敏开关切换。
+    func primaryDisplayTitle(isMasked: Bool) -> String {
+        if !distinctCustomAlias.isEmpty {
+            return distinctCustomAlias
+        }
+        return isMasked ? PrivacyMasker.maskName(resolvedTenancyName) : resolvedTenancyName
+    }
+
+    /// 租户卡片第二行（区域代码左侧）身份展示文案：
+    /// - 存在独立自定义别名时展示真实 OCI 租户名（随隐私开关在脱敏与完整明文间切换）；
+    /// - 未设置独立自定义别名（主标题已是真实租户名）时，若有真实邮箱则展示邮箱（随隐私开关切换），否则返回 nil 避免重复。
+    func secondaryIdentityText(isMasked: Bool) -> String? {
+        if !distinctCustomAlias.isEmpty {
+            return isMasked ? PrivacyMasker.maskName(resolvedTenancyName) : resolvedTenancyName
+        }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedEmail.contains("@") {
+            return isMasked ? PrivacyMasker.maskEmail(trimmedEmail) : trimmedEmail
+        }
+        return nil
+    }
 }
 
 // MARK: - 二级工具模块数据模型（覆盖全部 27 项真实后端模块）

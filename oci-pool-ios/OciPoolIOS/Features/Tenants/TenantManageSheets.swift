@@ -48,7 +48,11 @@ struct TenantRenameSheet: View {
         self.tenant = tenant
         self.session = session
         self.palette = palette
-        _aliasDraft = State(initialValue: tenant.name)
+        _aliasDraft = State(initialValue: tenant.distinctCustomAlias)
+    }
+
+    private var displayedCloudTenancyName: String {
+        session.isMasked ? PrivacyMasker.maskName(tenant.resolvedTenancyName) : tenant.resolvedTenancyName
     }
 
     var body: some View {
@@ -65,9 +69,17 @@ struct TenantRenameSheet: View {
                             .background(palette.recessed)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border, lineWidth: 1))
-                        Text(L("仅修改 OCI-Pool 面板中的租户备注名，不影响 OCI 云端 Tenancy 名称。"))
+                        Text(L("仅修改 OCI-Pool 面板中的租户备注名，不影响 OCI 云端 Tenancy 名称；留空保存将恢复默认显示真实租户名。"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.textSecondary)
+                        HStack(spacing: 5) {
+                            Text(L("云端租户名："))
+                                .foregroundStyle(palette.textTertiary)
+                            Text(L(displayedCloudTenancyName))
+                                .fontWeight(.medium)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        .font(.system(size: 11.5, design: .monospaced))
                     }
                 }
 
@@ -93,17 +105,14 @@ struct TenantRenameSheet: View {
 
     private func saveAlias() async {
         let clean = aliasDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else {
-            session.toast.show("租户别名不能为空", isError: true)
-            return
-        }
         isSubmitting = true
         defer { isSubmitting = false }
         if session.isDemoMode {
             if let idx = session.tenants.firstIndex(where: { $0.id == tenant.id }) {
-                session.tenants[idx].name = clean
+                session.tenants[idx].customAlias = clean
+                session.tenants[idx].name = clean.isEmpty ? session.tenants[idx].resolvedTenancyName : clean
             }
-            session.toast.show("已更新租户别名为 \(clean)")
+            session.toast.show(clean.isEmpty ? "已恢复默认显示真实租户名" : "已更新租户别名为 \(clean)")
             dismiss()
             return
         }
@@ -111,7 +120,8 @@ struct TenantRenameSheet: View {
         do {
             let msg = try await svc.updateCustomName(tenantId: tenant.id, customName: clean)
             if let idx = session.tenants.firstIndex(where: { $0.id == tenant.id }) {
-                session.tenants[idx].name = clean
+                session.tenants[idx].customAlias = clean
+                session.tenants[idx].name = clean.isEmpty ? session.tenants[idx].resolvedTenancyName : clean
             }
             session.toast.show(msg)
             dismiss()

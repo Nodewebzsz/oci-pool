@@ -907,17 +907,7 @@ function NetworkPage() {
         </div>
       </div>
 
-      {errorMsg && (
-        <div role="alert" style={{
-          padding: '10px 14px', borderRadius: 8,
-          background: 'var(--danger-soft)', border: '1px solid var(--danger)',
-          color: 'var(--danger)', fontSize: 12, display: 'flex', alignItems: 'flex-start', gap: 8,
-          maxWidth: '100%', overflow: 'hidden',
-        }}>
-          <Icon name="alert-circle" size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-          <span style={{ minWidth: 0, flex: 1, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{errorMsg}</span>
-        </div>
-      )}
+      <ErrorBanner message={errorMsg} onClose={() => setErrorMsg('')} closeLabel={tr('common.close')} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
         {[

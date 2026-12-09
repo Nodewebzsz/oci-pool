@@ -218,7 +218,9 @@ enum DemoDataCatalog {
             instanceCount: 4,
             instanceSummary: "4 台 (2 ARM + 2 Micro)",
             publicIpSummary: "弹性公网 IP: 3/4 已分配",
-            errorMessage: nil
+            errorMessage: nil,
+            tenancyName: "tokyo-master-01",
+            customAlias: "主账号-东京01"
         ),
         TenantItem(
             id: 2,
@@ -242,7 +244,9 @@ enum DemoDataCatalog {
             instanceCount: 3,
             instanceSummary: "3 台实例",
             publicIpSummary: "零账单保活",
-            errorMessage: nil
+            errorMessage: nil,
+            tenancyName: "sg-backup-02",
+            customAlias: "新加坡备用"
         ),
         TenantItem(
             id: 3,
@@ -266,7 +270,9 @@ enum DemoDataCatalog {
             instanceCount: 1,
             instanceSummary: "1 台实例 (E2.1.Micro 保活)",
             publicIpSummary: "抢机就绪",
-            errorMessage: nil
+            errorMessage: nil,
+            tenancyName: "eu-frankfurt-lab",
+            customAlias: "法兰克福测试"
         ),
         TenantItem(
             id: 4,
@@ -290,7 +296,9 @@ enum DemoDataCatalog {
             instanceCount: 0,
             instanceSummary: "0 台运行 · 签名受限",
             publicIpSummary: "API 私钥失效或租户已停用",
-            errorMessage: "API 私钥失效或租户已停用"
+            errorMessage: "API 私钥失效或租户已停用",
+            tenancyName: "us-phx-legacy",
+            customAlias: "美西凤凰城旧号"
         )
     ]
 
