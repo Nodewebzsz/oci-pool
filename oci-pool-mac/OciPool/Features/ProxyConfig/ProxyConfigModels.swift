@@ -359,8 +359,6 @@ enum ProxyConfigJSON {
                 r.location = loc
             }
             return r
-            r.availableStatus = int(d["availableStatus"], fallback: r.connected ? 1 : 0)
-            return r
         }
         return out
     }

@@ -48,6 +48,7 @@ targets:
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
         LSMinimumSystemVersion: "11.0"
+        LSApplicationCategoryType: public.app-category.developer-tools
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         LSUIElement: false

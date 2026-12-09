@@ -53,26 +53,26 @@ final class OciSSEClient {
                 let (bytes, response) = try await self.session.bytes(for: req)
                 if let http = response as? HTTPURLResponse {
                     if http.statusCode == 401 {
-                        await onClose(APIError.unauthorized)
+                        onClose(APIError.unauthorized)
                         return
                     }
                     guard (200..<300).contains(http.statusCode) else {
-                        await onClose(APIError.serverMessage("SSE 连接失败 (HTTP \(http.statusCode))"))
+                        onClose(APIError.serverMessage("SSE 连接失败 (HTTP \(http.statusCode))"))
                         return
                     }
                 }
-                await onOpen()
+                onOpen()
 
                 var currentEvent = "message"
                 var dataLines: [String] = []
 
-                func consumeLine(_ rawLine: String) async {
+                func consumeLine(_ rawLine: String) {
                     let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
                     if line.isEmpty {
                         if !dataLines.isEmpty {
                             let ev = currentEvent
                             let payload = dataLines.joined(separator: "\n")
-                            await onEvent(ev, payload)
+                            onEvent(ev, payload)
                             currentEvent = "message"
                             dataLines.removeAll(keepingCapacity: true)
                         }
@@ -86,7 +86,7 @@ final class OciSSEClient {
                         dataLines.append(d.hasPrefix(" ") ? String(d.dropFirst()) : d)
                     } else {
                         // 某些服务端日志行未带 data: 前缀时直接作为日志行透传
-                        await onEvent(currentEvent, line)
+                        onEvent(currentEvent, line)
                     }
                 }
 
@@ -95,27 +95,27 @@ final class OciSSEClient {
                 for try await byte in bytes {
                     if Task.isCancelled { break }
                     if byte == 10 {
-                        await consumeLine(String(decoding: lineBuffer, as: UTF8.self))
+                        consumeLine(String(decoding: lineBuffer, as: UTF8.self))
                         lineBuffer.removeAll(keepingCapacity: true)
                     } else {
                         lineBuffer.append(byte)
                     }
                 }
                 if !lineBuffer.isEmpty {
-                    await consumeLine(String(decoding: lineBuffer, as: UTF8.self))
+                    consumeLine(String(decoding: lineBuffer, as: UTF8.self))
                 }
 
                 if !dataLines.isEmpty {
-                    await onEvent(currentEvent, dataLines.joined(separator: "\n"))
+                    onEvent(currentEvent, dataLines.joined(separator: "\n"))
                 }
-                await onClose(nil)
+                onClose(nil)
             } catch is CancellationError {
-                await onClose(nil)
+                onClose(nil)
             } catch {
                 if (error as NSError).code == NSURLErrorCancelled {
-                    await onClose(nil)
+                    onClose(nil)
                 } else {
-                    await onClose(error)
+                    onClose(error)
                 }
             }
         }
@@ -196,10 +196,10 @@ final class OciWebSocketClient {
                         let message = try await wsTask.receive()
                         switch message {
                         case .string(let text):
-                            await self.onText?(text)
+                            self.onText?(text)
                         case .data(let data):
                             if let text = String(data: data, encoding: .utf8) {
-                                await self.onText?(text)
+                                self.onText?(text)
                             }
                         @unknown default:
                             break
@@ -208,7 +208,7 @@ final class OciWebSocketClient {
                         if !Task.isCancelled {
                             let reason = wsTask.closeReason.flatMap { String(data: $0, encoding: .utf8) }
                                 ?? error.localizedDescription
-                            await self.onState?(.closed(reason))
+                            self.onState?(.closed(reason))
                         }
                         break
                     }
