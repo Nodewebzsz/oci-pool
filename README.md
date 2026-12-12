@@ -39,6 +39,17 @@
 
 ---
 
+## 界面速览
+
+<div align="center">
+  <a href="screenshots/dashboard.png"><img width="49%" alt="系统监控总览" src="screenshots/dashboard.png" /></a>
+  <a href="screenshots/regions.png"><img width="49%" alt="OCI 区域放货概览" src="screenshots/regions.png" /></a>
+</div>
+
+一键开机预设、区域放货和多渠道通知等更多界面见[截图](#截图)。截图中的租户、实例和网络信息均已脱敏。
+
+---
+
 ## 功能特性
 
 OCI-Pool 提供完整的 Oracle Cloud (OCI) 资源生命周期管理、自动化抢机与智能运维能力，涵盖从资源开通、配置、网络调优到监控预警的全流程。
@@ -374,6 +385,12 @@ DB_PASSWORD=your-own-h2-pass
 ### 系统监控
 <img width="900" alt="系统监控" src="screenshots/dashboard.png" />
 
+### 一键开机预设
+<img width="900" alt="一键开机预设方案" src="screenshots/grab.png" />
+
+### OCI 区域放货概览
+<img width="900" alt="OCI 区域放货概览" src="screenshots/regions.png" />
+
 ### 实例管理
 <img width="900" alt="实例管理" src="screenshots/instances.png" />
 
@@ -388,8 +405,8 @@ DB_PASSWORD=your-own-h2-pass
 
 <br>
 
-<img width="900" alt="IP 质量管理" src="screenshots/ip-quality.png" />
-<img width="900" alt="资源列表" src="screenshots/resources.png" />
+<img width="900" alt="IP 质量数据源配置" src="screenshots/ip-quality.png" />
+<img width="900" alt="多渠道通知管理" src="screenshots/notifications.png" />
 
 </details>
 

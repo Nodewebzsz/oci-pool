@@ -39,6 +39,17 @@ We would like to express our deepest gratitude and highest respect to the origin
 
 ---
 
+## Interface Preview
+
+<div align="center">
+  <a href="screenshots/dashboard.png"><img width="49%" alt="System monitoring dashboard" src="screenshots/dashboard.png" /></a>
+  <a href="screenshots/regions.png"><img width="49%" alt="OCI region availability overview" src="screenshots/regions.png" /></a>
+</div>
+
+Explore one-click instance presets, region availability, and multi-channel notifications in the [screenshot gallery](#screenshots). Tenant, instance, and network details are redacted.
+
+---
+
 ## Features
 
 OCI-Pool delivers comprehensive Oracle Cloud (OCI) resource lifecycle management, automated instance creation/grabbing, and intelligent DevOps capabilities from provisioning to monitoring.
@@ -245,6 +256,12 @@ Use HTTPS for the public entry point. Preserve the original `Host` header, inclu
 ### System Monitor
 <img width="900" alt="System Monitor" src="screenshots/dashboard.png" />
 
+### One-Click Instance Presets
+<img width="900" alt="One-click instance presets" src="screenshots/grab.png" />
+
+### OCI Region Availability
+<img width="900" alt="OCI region availability overview" src="screenshots/regions.png" />
+
 ### Instance Management
 <img width="900" alt="Instance Management" src="screenshots/instances.png" />
 
@@ -259,8 +276,8 @@ Use HTTPS for the public entry point. Preserve the original `Host` header, inclu
 
 <br>
 
-<img width="900" alt="IP Quality Management" src="screenshots/ip-quality.png" />
-<img width="900" alt="Resource List" src="screenshots/resources.png" />
+<img width="900" alt="IP quality data-source settings" src="screenshots/ip-quality.png" />
+<img width="900" alt="Multi-channel notifications" src="screenshots/notifications.png" />
 
 </details>
 
