@@ -42,11 +42,11 @@ We would like to express our deepest gratitude and highest respect to the origin
 ## Interface Preview
 
 <div align="center">
-  <a href="screenshots/dashboard.png"><img width="49%" alt="System monitoring dashboard" src="screenshots/dashboard.png" /></a>
-  <a href="screenshots/regions.png"><img width="49%" alt="OCI region availability overview" src="screenshots/regions.png" /></a>
+  <a href="screenshots/dashboard-claude.png"><img width="49%" alt="System monitoring dashboard" src="screenshots/dashboard-claude.png" /></a>
+  <a href="screenshots/regions-claude.png"><img width="49%" alt="OCI region availability overview" src="screenshots/regions-claude.png" /></a>
 </div>
 
-Explore one-click instance presets, region availability, and multi-channel notifications in the [screenshot gallery](#screenshots). Tenant, instance, and network details are redacted.
+Explore one-click instance presets, region availability, and security settings in the [screenshot gallery](#screenshots). Tenant, instance, and network details are redacted.
 
 ---
 
@@ -254,32 +254,25 @@ Use HTTPS for the public entry point. Preserve the original `Host` header, inclu
 <div align="center">
 
 ### System Monitor
-<img width="900" alt="System Monitor" src="screenshots/dashboard.png" />
+<img width="900" alt="System Monitor" src="screenshots/dashboard-claude.png" />
 
 ### One-Click Instance Presets
-<img width="900" alt="One-click instance presets" src="screenshots/grab.png" />
+<img width="900" alt="One-click instance presets" src="screenshots/grab-claude.png" />
 
 ### OCI Region Availability
-<img width="900" alt="OCI region availability overview" src="screenshots/regions.png" />
+<img width="900" alt="OCI region availability overview" src="screenshots/regions-claude.png" />
 
 ### Instance Management
-<img width="900" alt="Instance Management" src="screenshots/instances.png" />
+<img width="900" alt="Instance Management" src="screenshots/instances-claude.png" />
 
 ### Tenants
-<img width="900" alt="Tenants" src="screenshots/tenants.png" />
+<img width="900" alt="Tenants" src="screenshots/tenants-claude.png" />
 
 ### System Settings
-<img width="900" alt="System Settings" src="screenshots/system-config.png" />
+<img width="900" alt="System Settings" src="screenshots/system-config-claude.png" />
 
-<details>
-<summary><b>More screenshots</b></summary>
-
-<br>
-
-<img width="900" alt="IP quality data-source settings" src="screenshots/ip-quality.png" />
-<img width="900" alt="Multi-channel notifications" src="screenshots/notifications.png" />
-
-</details>
+### IP Quality Data Sources
+<img width="900" alt="IP quality data-source settings" src="screenshots/ip-quality-claude.png" />
 
 </div>
 

@@ -42,11 +42,11 @@
 ## 界面速览
 
 <div align="center">
-  <a href="screenshots/dashboard.png"><img width="49%" alt="系统监控总览" src="screenshots/dashboard.png" /></a>
-  <a href="screenshots/regions.png"><img width="49%" alt="OCI 区域放货概览" src="screenshots/regions.png" /></a>
+  <a href="screenshots/dashboard-claude.png"><img width="49%" alt="系统监控总览" src="screenshots/dashboard-claude.png" /></a>
+  <a href="screenshots/regions-claude.png"><img width="49%" alt="OCI 区域放货概览" src="screenshots/regions-claude.png" /></a>
 </div>
 
-一键开机预设、区域放货和多渠道通知等更多界面见[截图](#截图)。截图中的租户、实例和网络信息均已脱敏。
+一键开机预设、区域放货和安全配置等更多 Claude 风格界面见[截图](#截图)。截图中的租户、实例和网络信息均已脱敏。
 
 ---
 
@@ -383,32 +383,25 @@ DB_PASSWORD=your-own-h2-pass
 <div align="center">
 
 ### 系统监控
-<img width="900" alt="系统监控" src="screenshots/dashboard.png" />
+<img width="900" alt="系统监控" src="screenshots/dashboard-claude.png" />
 
 ### 一键开机预设
-<img width="900" alt="一键开机预设方案" src="screenshots/grab.png" />
+<img width="900" alt="一键开机预设方案" src="screenshots/grab-claude.png" />
 
 ### OCI 区域放货概览
-<img width="900" alt="OCI 区域放货概览" src="screenshots/regions.png" />
+<img width="900" alt="OCI 区域放货概览" src="screenshots/regions-claude.png" />
 
 ### 实例管理
-<img width="900" alt="实例管理" src="screenshots/instances.png" />
+<img width="900" alt="实例管理" src="screenshots/instances-claude.png" />
 
 ### 租户管理
-<img width="900" alt="租户管理" src="screenshots/tenants.png" />
+<img width="900" alt="租户管理" src="screenshots/tenants-claude.png" />
 
 ### 系统设置
-<img width="900" alt="系统设置" src="screenshots/system-config.png" />
+<img width="900" alt="系统设置" src="screenshots/system-config-claude.png" />
 
-<details>
-<summary><b>查看更多截图</b></summary>
-
-<br>
-
-<img width="900" alt="IP 质量数据源配置" src="screenshots/ip-quality.png" />
-<img width="900" alt="多渠道通知管理" src="screenshots/notifications.png" />
-
-</details>
+### IP 质量数据源
+<img width="900" alt="IP 质量数据源配置" src="screenshots/ip-quality-claude.png" />
 
 </div>
 
