@@ -756,6 +756,18 @@ struct TenantsService {
         }
     }
 
+    func quotaCache(body: [String: Any]? = nil, clear: Bool = false) async throws -> QuotaCacheStats {
+        let path = "/api/system/quota-cache" + (clear ? "/clear" : "")
+        let url = try client.makeURL(baseURL, path: path)
+        let raw: Data
+        if let body = body {
+            raw = try await client.postJSON(url, body: body)
+        } else {
+            raw = try await client.getJSON(url)
+        }
+        return try JSONDecoder().decode(QuotaCacheStats.self, from: raw)
+    }
+
     func quota(tenantId: Int64, service: String, page: Int, pageSize: Int, refresh: Bool = false) async throws -> [String: Any] {
         var query: [String: String] = [
             "tenantId": "\(tenantId)",

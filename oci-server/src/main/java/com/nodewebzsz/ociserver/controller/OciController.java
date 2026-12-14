@@ -770,7 +770,6 @@ public class OciController  extends BaseController{
                     : null;
             if (detail != null) {
                 ociCacheInvalidator.evictForInstanceVnic(detail.getInstanceId(), detail.getTenantId());
-                ociCacheInvalidator.evictForInstanceMutation(detail.getTenantId());
             }
         } catch (Exception e) {
             log.debug("按 instanceDetailId={} 驱逐缓存跳过: {}", instanceDetailId, e.getMessage());

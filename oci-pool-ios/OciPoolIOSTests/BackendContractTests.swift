@@ -1046,6 +1046,96 @@ final class BackendContractTests: XCTestCase {
     }
 
     @MainActor
+    func testQuotaCacheSettingsAndClearScopes() async throws {
+        let service = TenantsBackendService(baseURL: "https://quota.test", client: makeMockClient())
+        var paths: [String] = []
+        var bodies: [[String: Any]] = []
+        ContractURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            paths.append("\(request.httpMethod!) \(url.path)")
+            XCTAssertNil(url.query)
+            bodies.append(self.requestBodyJSON(request))
+            return self.jsonResponse(url, json: """
+                {"settings":{"mode":"smart","catalogDays":14,"usageMinutes":120},
+                 "snapshots":2,"bytes":1234,"lastSync":1700000000000,"ociCalls":30}
+                """)
+        }
+        defer { ContractURLProtocol.handler = nil }
+
+        let stats = try await service.fetchQuotaCache()
+        XCTAssertEqual(stats.settings, QuotaCacheSettings(mode: .smart, catalogDays: 14, usageMinutes: 120))
+        XCTAssertEqual(stats.snapshots, 2)
+        XCTAssertEqual(stats.bytes, 1234)
+        XCTAssertEqual(stats.lastSync, 1_700_000_000_000)
+        XCTAssertEqual(stats.ociCalls, 30)
+        _ = try await service.saveQuotaCache(stats.settings)
+        _ = try await service.clearQuotaCache(.tenant(9007199254740993))
+        _ = try await service.clearQuotaCache(.all)
+        XCTAssertEqual(paths, [
+            "GET /api/system/quota-cache", "POST /api/system/quota-cache",
+            "POST /api/system/quota-cache/clear", "POST /api/system/quota-cache/clear"
+        ])
+        guard bodies.count == 4 else { return }
+        XCTAssertTrue(bodies[0].isEmpty)
+        XCTAssertEqual(bodies[1]["mode"] as? String, "smart")
+        XCTAssertEqual(bodies[1]["catalogDays"] as? Int, 14)
+        XCTAssertEqual(bodies[1]["usageMinutes"] as? Int, 120)
+        XCTAssertEqual(bodies[2] as? [String: String], ["tenantId": "9007199254740993"])
+        XCTAssertEqual(bodies[3] as? [String: Bool], ["all": true])
+    }
+
+    @MainActor
+    func testQuotaCacheDurationBounds() {
+        for (days, minutes, valid) in [(1, 1, true), (365, 525600, true), (0, 1, false),
+                                       (366, 1, false), (7, 0, false), (7, 525601, false)] {
+            let settings = QuotaCacheSettings(mode: .realtime, catalogDays: days, usageMinutes: minutes)
+            XCTAssertEqual(settings.isValid, valid)
+        }
+    }
+
+    @MainActor
+    func testQuotaSnapshotDistinguishesUnavailableFromZeroUsage() async throws {
+        let service = TenantsBackendService(baseURL: "https://quota.test", client: makeMockClient())
+        defer { ContractURLProtocol.handler = nil }
+        ContractURLProtocol.handler = { request in
+            self.jsonResponse(request.url!, json: """
+                {"source":"DATABASE","cacheMode":"smart","cached":true,"cachedAt":1700000000000,
+                 "refreshing":true,"partial":true,"stale":true,"ociCalls":0,"items":[
+                  {"name":"cores","used":0,"total":4,"available":4,"found":true,"stale":true},
+                  {"name":"memory","found":false,"error":"配额数据暂不可用"}]}
+                """)
+        }
+        let page = try await service.fetchQuotaPage(tenantId: 7)
+        XCTAssertEqual(page.source, "DATABASE")
+        XCTAssertEqual(page.cacheMode, .smart)
+        XCTAssertEqual(page.cachedAt, 1_700_000_000_000)
+        XCTAssertEqual(page.ociCalls, 0)
+        XCTAssertTrue(page.refreshing && page.stale && page.partial)
+        XCTAssertEqual(page.items.map(\.found), [true, false])
+        XCTAssertEqual(page.items.first?.used, 0)
+        XCTAssertEqual(page.items.first?.stale, true)
+
+        ContractURLProtocol.handler = { request in
+            self.jsonResponse(request.url!, json: #"[{"name":"cores","used":1,"limit":4}]"#)
+        }
+        let legacy = try await service.fetchQuotaPage(tenantId: 7)
+        XCTAssertEqual(legacy.items.first?.found, true)
+        XCTAssertEqual(legacy.items.first?.available, 3)
+        XCTAssertNil(legacy.source)
+        XCTAssertNil(legacy.ociCalls)
+
+        ContractURLProtocol.handler = { request in
+            self.jsonResponse(request.url!, json: #"{"items":[],"error":"配额目录暂不可用"}"#)
+        }
+        do {
+            _ = try await service.fetchQuotaPage(tenantId: 7)
+            XCTFail("Expected the server error to be surfaced")
+        } catch {
+            XCTAssertEqual(error as? APIError, .serverMessage("配额目录暂不可用"))
+        }
+    }
+
+    @MainActor
     func testOCIReadsUseQueryRefreshOnlyForExplicitReload() async throws {
         let baseURL = "https://refresh.oci-pool.test"
         let client = makeMockClient()

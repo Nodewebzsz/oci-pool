@@ -949,7 +949,41 @@ struct TenantQuotaMetricSummary: Equatable {
     }
 }
 
+struct QuotaCacheStats: Decodable {
+    struct Settings: Decodable {
+        var mode: String
+        var catalogDays: Int
+        var usageMinutes: Int
+    }
+    let settings: Settings
+    let snapshots: Int
+    let bytes: Int64
+    let lastSync: Int64
+    let ociCalls: Int64
+
+    static func timestamp(_ milliseconds: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+        return DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
+    }
+
+    static func label(_ data: [String: Any]) -> String {
+        guard let source = data["source"] as? String else { return "" }
+        let modes = ["economical": "节省", "smart": "智能", "realtime": "实时"]
+        var parts = [String]()
+        if let mode = data["cacheMode"] as? String, let title = modes[mode] { parts.append(title) }
+        if data["stale"] as? Bool == true { parts.append("历史数据") }
+        else if data["cached"] as? Bool == true { parts.append("数据库缓存") }
+        else { parts.append(source == "DATABASE" ? "暂无数据" : "OCI 查询") }
+        if let time = data["cachedAt"] as? NSNumber, time.int64Value > 0 { parts.append(timestamp(time.int64Value)) }
+        if data["partial"] as? Bool == true { parts.append("部分数据暂不可用") }
+        if data["refreshing"] as? Bool == true { parts.append("已安排后台更新") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct TenantAlwaysFreeSummary: Equatable {
+    var cacheLabel = ""
+    var stale = false
     var status: String = ""
     var region: String = ""
     var error: String = ""
@@ -959,6 +993,8 @@ struct TenantAlwaysFreeSummary: Equatable {
 
     static func parse(_ dict: [String: Any]) -> TenantAlwaysFreeSummary {
         var s = TenantAlwaysFreeSummary()
+        s.cacheLabel = QuotaCacheStats.label(dict)
+        s.stale = dict["stale"] as? Bool == true || dict["partial"] as? Bool == true
         s.status = (dict["status"] as? String) ?? ""
         s.region = (dict["region"] as? String) ?? ""
         s.error = (dict["error"] as? String) ?? ""
@@ -991,6 +1027,7 @@ struct TenantQuotaItem: Identifiable, Equatable {
     }
 
     var hasInstanceType: Bool { !instanceType.isEmpty }
+    var unavailable: Bool = false
 
     static func parseList(from root: [String: Any]) -> (items: [TenantQuotaItem], page: Int, hasNext: Bool, region: String) {
         let page = (root["page"] as? Int) ?? Int("\(root["page"] ?? "")") ?? 0
@@ -1007,16 +1044,19 @@ struct TenantQuotaItem: Identifiable, Equatable {
             let available = formatNum(it["available"] ?? it["availableQuota"] ?? it["remaining"], fallback: availV)
             let used = formatNum(it["used"] ?? it["usedQuota"], fallback: usedV)
             let limit = formatNum(it["total"] ?? it["limit"] ?? it["value"], fallback: totalV)
+            let unknown = it["found"] as? Bool == false
+            let historical = it["stale"] as? Bool == true
             items.append(TenantQuotaItem(
                 name: name,
-                scope: scope,
-                available: available,
-                used: used,
-                limit: limit,
+                scope: unknown ? "暂不可用" : historical ? "历史数据" : scope,
+                available: unknown ? "—" : available,
+                used: unknown ? "—" : used,
+                limit: unknown ? "—" : limit,
                 totalValue: totalV,
                 usedValue: usedV,
                 availableValue: availV,
-                instanceType: Self.inferType(name) ?? ""
+                instanceType: Self.inferType(name) ?? "",
+                unavailable: unknown
             ))
         }
         return (items, page, hasNext, region)

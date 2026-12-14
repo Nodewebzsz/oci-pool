@@ -6,6 +6,7 @@ struct TenantQuotaView: View {
     @ObservedObject var model: TenantsViewModel
     @EnvironmentObject private var appearance: AppearanceController
 
+    @State private var showCacheSettings = false
     @State private var hoveredRowId: String? = nil
 
     private var dark: Bool { appearance.isDarkEffective }
@@ -72,12 +73,22 @@ struct TenantQuotaView: View {
                         errorBanner(model.quotaError)
                             .padding(.bottom, 12)
                     }
+                    if !model.quotaCacheLabel.isEmpty {
+                        Text(L(model.quotaCacheLabel))
+                            .font(.system(size: 12))
+                            .foregroundColor(secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 8)
+                    }
                     tableCard
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         )
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .sheet(isPresented: $showCacheSettings) {
+            QuotaCacheSettingsView(model: model)
+        }
     }
 
     // MARK: - Toolbar
@@ -87,11 +98,15 @@ struct TenantQuotaView: View {
             AppButton(title: "返回列表", systemImage: "chevron.left", kind: .secondary) {
                 model.closeQuota()
             }
+            AppButton(title: "缓存设置", systemImage: "gearshape", kind: .secondary,
+                      enabled: !model.quotaLoading && !model.quotaSummaryLoading) {
+                showCacheSettings = true
+            }
             AppButton(
                 title: "刷新",
                 systemImage: "arrow.clockwise",
                 kind: .secondary,
-                enabled: !model.quotaLoading
+                enabled: !model.quotaLoading && !model.quotaSummaryLoading
             ) {
                 Task { await model.queryQuota(page: model.quotaPage, refresh: true) }
             }
@@ -130,8 +145,8 @@ struct TenantQuotaView: View {
             }
             armColor = s.armCore.used >= s.armCore.freeBaseline ? AppTheme.orange : AppTheme.cyan
         } else {
-            armValue = "未查询 · 基准 4 OCPU"
-            armSub = "Always Free 免费基准 4 核 · 24 GB（点击查询获取实时占用）"
+            armValue = summaryMatched == nil ? "未查询 · 基准 4 OCPU" : "暂不可用"
+            armSub = "Always Free 免费基准 4 核 · 24 GB"
             armColor = AppTheme.cyan
         }
 
@@ -161,7 +176,7 @@ struct TenantQuotaView: View {
             storageColor = secondaryText
         } else {
             storageValue = "未查询 · 基准 200 GB"
-            storageSub = "Always Free 引导卷与块存储池基准 200 GB（点击查询获取实时占用）"
+            storageSub = "Always Free 引导卷与块存储池基准 200 GB"
             storageColor = AppTheme.sidebarActive
         }
 
@@ -180,11 +195,12 @@ struct TenantQuotaView: View {
         let statusBadgeText: String = {
             if isLoading { return "汇总查询中…" }
             if !summaryErr.isEmpty { return "汇总失败" }
-            if summaryMatched != nil { return "实时汇总 · 不随分页变化" }
+            if let summary = summaryMatched { return summary.cacheLabel.isEmpty ? "配额汇总" : summary.cacheLabel }
             return "未查询"
         }()
         let statusTone: StatusTone = {
             if !summaryErr.isEmpty { return .danger }
+            if summaryMatched?.stale == true { return .warning }
             if summaryMatched != nil { return .success }
             return .neutral
         }()
@@ -493,7 +509,7 @@ struct TenantQuotaView: View {
                 .frame(width: wBar, alignment: .leading)
                 .padding(.trailing, 4)
 
-            Text(L("\(pct)%"))
+            Text(L(row.unavailable ? "—" : "\(pct)%"))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(pctColor(pct))
                 .frame(width: wPct, alignment: .center)
@@ -739,5 +755,109 @@ private enum QuotaTypeBadgeStyle {
             fg: Color(hex: light.1),
             bd: Color(hex: light.2)
         )
+    }
+}
+
+private struct QuotaCacheSettingsView: View {
+    @ObservedObject var model: TenantsViewModel
+    @Environment(\.presentationMode) private var presentation
+    @EnvironmentObject private var appearance: AppearanceController
+    @State private var stats: QuotaCacheStats?
+    @State private var mode = "economical"
+    @State private var days = "7"
+    @State private var minutes = "1440"
+    @State private var error = ""
+    @State private var busy = false
+    @State private var confirmClear = false
+    @State private var all = false
+
+    private var valid: Bool {
+        (1...365).contains(Int(days) ?? 0) && (1...525600).contains(Int(minutes) ?? 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(L("配额缓存设置")).font(.headline)
+            Text(L("适用于连接此后端的所有客户端")).foregroundColor(.secondary)
+            if let stats = stats {
+                Picker(L("刷新模式"), selection: Binding(get: { mode }, set: { newMode in
+                    mode = newMode
+                    minutes = newMode == "realtime" ? "30" : "1440"
+                })) {
+                    Text(L("节省")).tag("economical")
+                    Text(L("智能")).tag("smart")
+                    Text(L("实时")).tag("realtime")
+                }.pickerStyle(SegmentedPickerStyle())
+                Text(L(mode == "economical" ? "到期后显示历史数据。首次查询、手动刷新和资源变更时更新。"
+                       : mode == "smart" ? "到期后先显示历史数据，访问时在后台更新。" : "访问时等待到期数据更新完成。"))
+                    .font(.callout).foregroundColor(.secondary)
+                HStack {
+                    Text(L("目录有效期（天）"))
+                    Spacer()
+                    TextField("1–365", text: $days).frame(width: 110)
+                }
+                HStack {
+                    Text(L("用量有效期（分钟）"))
+                    Spacer()
+                    TextField("1–525600", text: $minutes).frame(width: 110)
+                }
+                Divider()
+                let bytes = ByteCountFormatter.string(fromByteCount: stats.bytes, countStyle: .file)
+                let last = stats.lastSync > 0 ? QuotaCacheStats.timestamp(stats.lastSync) : "暂无记录"
+                Text(L("\(stats.snapshots) 份服务快照 · \(bytes) · 累计调用 OCI \(stats.ociCalls) 次\n最近同步　\(last)"))
+                    .font(.callout).foregroundColor(.secondary).lineSpacing(5)
+                HStack {
+                    Button(L("清除当前账号")) { all = false; confirmClear = true }
+                    Button(L("清除全部")) { all = true; confirmClear = true }
+                }
+            } else if error.isEmpty {
+                ProgressView()
+            }
+            if !error.isEmpty { Text(L(error)).foregroundColor(AppTheme.danger) }
+            HStack {
+                Spacer()
+                Button(L("关闭")) { presentation.wrappedValue.dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L("保存")) {
+                    guard let catalogDays = Int(days), let usageMinutes = Int(minutes) else { return }
+                    submit(["mode": mode, "catalogDays": catalogDays, "usageMinutes": usageMinutes])
+                }.disabled(stats == nil || !valid).keyboardShortcut(.defaultAction)
+            }
+        }
+        .disabled(busy)
+        .padding(24)
+        .frame(width: 480)
+        .background(AppTheme.sidebarBg(appearance.isDarkEffective))
+        .onAppear { submit(nil) }
+        .alert(isPresented: $confirmClear) {
+            Alert(title: Text(L(all ? "清除所有账号的配额缓存？" : "清除当前账号所有区域的配额缓存？")),
+                  message: Text(L("下次查询将重新请求 OCI。")),
+                  primaryButton: .destructive(Text(L("清除"))) {
+                      submit(all ? ["all": true] : ["tenantId": model.quotaTenantId], clear: true)
+                  }, secondaryButton: .cancel())
+        }
+    }
+
+    private func submit(_ body: [String: Any]?, clear: Bool = false) {
+        busy = true
+        error = ""
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let result = try await model.quotaCache(body: body, clear: clear)
+                stats = result
+                if body == nil {
+                    mode = result.settings.mode
+                    days = String(result.settings.catalogDays)
+                    minutes = String(result.settings.usageMinutes)
+                } else if clear {
+                    ToastCenter.shared.success("配额缓存已清除")
+                } else {
+                    ToastCenter.shared.success("配额缓存设置已保存")
+                    presentation.wrappedValue.dismiss()
+                }
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 }

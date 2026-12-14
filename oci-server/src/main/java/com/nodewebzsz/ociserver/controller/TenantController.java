@@ -46,7 +46,7 @@ import com.nodewebzsz.ociserver.service.permissions.OciPermissionDeniedException
 import com.nodewebzsz.ociserver.service.security.ExportVerificationGuard;
 import com.nodewebzsz.ociserver.utils.PageUtils;
 import com.nodewebzsz.ociserver.utils.oracle.MFAUtils;
-import com.nodewebzsz.ociserver.utils.oracle.OciLimitsUtils;
+import com.nodewebzsz.ociserver.service.quota.QuotaService;
 import com.nodewebzsz.ociserver.utils.oracle.notify.NotificationUtils;
 import com.nodewebzsz.ociserver.utils.oracle.region.OciRegionSubscriptionUtils;
 import com.oracle.bmc.limits.model.ResourceAvailability;
@@ -92,6 +92,9 @@ public class TenantController extends BaseController{
 
     @Resource
     private TenantService tenantService;
+
+    @Resource
+    private QuotaService quotaService;
 
     @Resource
     private com.nodewebzsz.ociserver.mock.MockDataService mockDataService;
@@ -1901,13 +1904,15 @@ public class TenantController extends BaseController{
                 err.put("error", "租户不存在");
                 return ResponseEntity.badRequest().body(err);
             }
-            Map<String, Object> pagedResult = OciLimitsUtils.getSingleServiceQuotasPaged(tenant, serviceName, page, pageSize, refresh);
+            Map<String, Object> pagedResult = quotaService.page(tenant, serviceName, page, pageSize, refresh);
             Map<String, Object> result = new HashMap<>();
             result.put("region", tenant.getRegion() != null ? tenant.getRegion() : "");
             result.put("regionEn", tenant.getRegionEn() != null ? tenant.getRegionEn() : "");
             result.put("service", serviceName);
             result.putAll(pagedResult);
             return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "配额服务名或分页参数无效"));
         } catch (Exception e) {
             log.error("获取租户配额失败, tenantId: {}", tenantId, e);
             Map<String, Object> err = new HashMap<>();
@@ -1925,14 +1930,15 @@ public class TenantController extends BaseController{
             @RequestParam Long tenantId,
             @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         try {
-            Tenant tenant = tenantService.getById(tenantId);
+            Tenant tenant = QuotaRequestTenant.getAuthorizedTenant(tenantId);
+            if (tenant == null) tenant = tenantService.getById(tenantId);
             if (tenant == null) {
                 Map<String, Object> err = new HashMap<>();
                 err.put("status", "error");
                 err.put("error", "租户不存在");
                 return ResponseEntity.badRequest().body(err);
             }
-            return ResponseEntity.ok(OciLimitsUtils.getAlwaysFreeSummary(tenant, refresh));
+            return ResponseEntity.ok(quotaService.summary(tenant, refresh));
         } catch (Exception e) {
             log.error("获取 Always Free 配额汇总失败, tenantId: {}", tenantId, e);
             Map<String, Object> err = new HashMap<>();

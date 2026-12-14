@@ -42,11 +42,51 @@ struct TenantQuotaRecord: Identifiable, Equatable, Sendable {
     var used: Double
     var limit: Double
     var available: Double
+    var found = true
+    var stale = false
 
     var ratio: Double {
         guard limit > 0 else { return 0 }
         return min(1.0, max(0, used / limit))
     }
+}
+
+struct TenantQuotaPage: Sendable {
+    let items: [TenantQuotaRecord]
+    let source: String?
+    var cacheMode: QuotaCacheMode?
+    let cachedAt: Int64
+    let stale: Bool
+    let partial: Bool
+    let refreshing: Bool
+    let ociCalls: Int?
+}
+
+enum QuotaCacheMode: String, Decodable, CaseIterable, Sendable {
+    case economical, smart, realtime
+}
+
+struct QuotaCacheSettings: Decodable, Equatable, Sendable {
+    let mode: QuotaCacheMode
+    let catalogDays: Int
+    let usageMinutes: Int
+
+    var isValid: Bool {
+        (1...365).contains(catalogDays) && (1...525600).contains(usageMinutes)
+    }
+}
+
+struct QuotaCacheStats: Decodable, Sendable {
+    let settings: QuotaCacheSettings
+    let snapshots: Int
+    let bytes: Int64
+    let lastSync: Int64
+    let ociCalls: Int
+}
+
+enum QuotaCacheScope: Sendable {
+    case tenant(Int64)
+    case all
 }
 
 struct TenantCostRecord: Identifiable, Equatable, Sendable {
@@ -581,6 +621,10 @@ struct TenantsBackendService {
     }
 
     func fetchQuota(tenantId: Int64, service: String = "compute", refresh: Bool = false) async throws -> [TenantQuotaRecord] {
+        try await fetchQuotaPage(tenantId: tenantId, service: service, refresh: refresh).items
+    }
+
+    func fetchQuotaPage(tenantId: Int64, service: String = "compute", refresh: Bool = false) async throws -> TenantQuotaPage {
         var query: [String: String] = [
             "tenantId": "\(tenantId)",
             "serviceName": service,
@@ -590,16 +634,14 @@ struct TenantsBackendService {
         if refresh { query["refresh"] = "true" }
         let raw = try await client.getJSON(baseURL, path: "/tenants/quota", query: query, longTimeout: true)
         let inner = try JSONParse.unwrapData(raw, fallbackMessage: "查询配额失败")
-        let items: [[String: Any]]
-        if let obj = JSONParse.object(inner) {
-            items = (obj["items"] as? [[String: Any]])
-                ?? (obj["quotas"] as? [[String: Any]])
-                ?? (obj["data"] as? [[String: Any]])
-                ?? []
-        } else {
-            items = JSONParse.array(inner) ?? []
+        let obj = JSONParse.object(inner) ?? [:]
+        if let message = JSONParse.nonEmptyString(obj["error"]) {
+            throw APIError.serverMessage(message)
         }
-        return items.enumerated().map { idx, m in
+        guard let items = obj["items"] as? [[String: Any]]
+            ?? obj["quotas"] as? [[String: Any]]
+            ?? JSONParse.array(inner) else { throw APIError.invalidResponse }
+        let records = items.enumerated().map { idx, m in
             let limit = JSONParse.double(m["total"] ?? m["limitValue"] ?? m["value"] ?? m["limit"])
             let used = JSONParse.double(m["used"])
             let avail = JSONParse.double(m["available"])
@@ -609,9 +651,48 @@ struct TenantsBackendService {
                 serviceName: JSONParse.nonEmptyString(m["serviceName"]) ?? service,
                 used: used,
                 limit: limit,
-                available: avail > 0 ? avail : max(0, limit - used)
+                available: m["available"] == nil ? max(0, limit - used) : avail,
+                found: m["found"] == nil || JSONParse.bool(m["found"]),
+                stale: JSONParse.bool(m["stale"])
             )
         }
+        return TenantQuotaPage(
+            items: records,
+            source: JSONParse.nonEmptyString(obj["source"]) ?? (JSONParse.bool(obj["cached"]) ? "DATABASE" : nil),
+            cacheMode: QuotaCacheMode(rawValue: JSONParse.string(obj["cacheMode"])),
+            cachedAt: JSONParse.int64(obj["cachedAt"]),
+            stale: JSONParse.bool(obj["stale"]) || records.contains(where: \.stale),
+            partial: JSONParse.bool(obj["partial"]) || records.contains { !$0.found },
+            refreshing: JSONParse.bool(obj["refreshing"]),
+            ociCalls: obj["ociCalls"] as? Int
+        )
+    }
+
+    private static let quotaCachePath = "/api/system/quota-cache"
+
+    func fetchQuotaCache() async throws -> QuotaCacheStats {
+        let raw = try await client.getJSON(baseURL, path: Self.quotaCachePath)
+        return try JSONParse.decodeEnvelope(QuotaCacheStats.self, from: raw)
+    }
+
+    func saveQuotaCache(_ settings: QuotaCacheSettings) async throws -> QuotaCacheStats {
+        guard settings.isValid else { throw APIError.serverMessage("请检查缓存有效期") }
+        let raw = try await client.postJSON(baseURL, path: Self.quotaCachePath, body: [
+            "mode": settings.mode.rawValue,
+            "catalogDays": settings.catalogDays,
+            "usageMinutes": settings.usageMinutes
+        ])
+        return try JSONParse.decodeEnvelope(QuotaCacheStats.self, from: raw)
+    }
+
+    func clearQuotaCache(_ scope: QuotaCacheScope) async throws -> QuotaCacheStats {
+        let body: [String: Any]
+        switch scope {
+        case .tenant(let id): body = ["tenantId": String(id)]
+        case .all: body = ["all": true]
+        }
+        let raw = try await client.postJSON(baseURL, path: Self.quotaCachePath + "/clear", body: body)
+        return try JSONParse.decodeEnvelope(QuotaCacheStats.self, from: raw)
     }
 
     func fetchCost(tenantId: Int64, startDate: String, endDate: String, refresh: Bool = false) async throws -> [TenantCostRecord] {

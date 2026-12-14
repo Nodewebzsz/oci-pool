@@ -21,6 +21,7 @@ import com.nodewebzsz.ociserver.controller.TenantController;
 import com.nodewebzsz.ociserver.controller.VnicManagementController;
 import com.nodewebzsz.ociserver.service.OciUserCredentialsService;
 import com.nodewebzsz.ociserver.service.TenantService;
+import com.nodewebzsz.ociserver.service.quota.QuotaService;
 import com.nodewebzsz.ociserver.service.impl.TenantServiceImpl;
 import com.nodewebzsz.ociserver.service.impl.system.SystemConfigService;
 import com.nodewebzsz.ociserver.service.oracle.OracleInstanceService;
@@ -51,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OciCacheAuthorizationTest {
     private final TenantRepository tenants = mock(TenantRepository.class);
     private final TenantService tenantService = mock(TenantService.class);
+    private final QuotaService quotas = mock(QuotaService.class);
     private OciApiCacheManager oldCache;
 
     @BeforeEach
@@ -130,7 +132,7 @@ class OciCacheAuthorizationTest {
         }
         verify(tenants, times(3)).findById(11L);
         verify(tenants, never()).findById(12L);
-        assertEquals(1L, OciApiCacheManager.global().statsByDomain().get(OciCacheDomain.QUOTA_PAGE).get("hits"));
+        verify(quotas, times(1)).page(any(), anyString(), anyInt(), anyInt(), anyBoolean());
     }
 
     private MockMvc quotaMvc(CloudTenancyRepository displayNames) {
@@ -141,6 +143,7 @@ class OciCacheAuthorizationTest {
         ReflectionTestUtils.setField(interceptor, "tenantService", service);
         TenantController controller = new TenantController();
         ReflectionTestUtils.setField(controller, "tenantService", service);
+        ReflectionTestUtils.setField(controller, "quotaService", quotas);
         ReflectionTestUtils.setField(controller, "systemConfigService", mock(SystemConfigService.class));
         OciPermissionAspect aspect = new OciPermissionAspect();
         ReflectionTestUtils.setField(aspect, "tenantRepository", tenants);
@@ -153,12 +156,11 @@ class OciCacheAuthorizationTest {
                 .build();
     }
 
-    private void warmQuota(Tenant tenant) throws Exception {
-        OciCacheDomain domain = OciCacheDomain.QUOTA_PAGE;
-        OciCacheKey key = OciCredentialScope.key(OciCacheKey.ofRegion(
-                domain, tenant.getTenancy(), tenant.getRegionEn(), "compute:0:50"), tenant);
-        OciApiCacheManager.global().getOrLoad(domain, key, false, () -> Collections.singletonMap(
-                "items", Collections.nCopies(50, Collections.singletonMap("name", "fixture-limit"))), null);
+    private void warmQuota(Tenant tenant) {
+        java.util.Map<String, Object> hit = new java.util.HashMap<>();
+        hit.put("items", Collections.nCopies(50, Collections.singletonMap("name", "fixture-limit")));
+        hit.put("cached", true);
+        when(quotas.page(tenant, "compute", 0, 50, false)).thenReturn(hit);
     }
 
     @Test

@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-06T02:12:58.380Z",
-  "endpointCount": 519,
-  "modernRequestCount": 53,
-  "modernRequestCountAll": 404,
+  "generatedAt": "2026-12-14T07:21:56.163Z",
+  "endpointCount": 522,
+  "modernRequestCount": 56,
+  "modernRequestCountAll": 407,
   "statusSummary": {
-    "connected": 404
+    "connected": 407
   },
   "contracts": [
     {
@@ -2509,6 +2509,63 @@
       "requestKind": "business",
       "status": "connected",
       "note": "query-param request"
+    },
+    {
+      "file": "oci-server/src/main/resources/static/modern-ui/src/page-tenant-quota.jsx",
+      "method": "GET",
+      "path": "/api/system/quota-cache",
+      "controller": "../oci-pool-modern/oci-server/src/main/java/com/nodewebzsz/ociserver/controller/QuotaCacheController.java",
+      "methodName": "stats",
+      "requestFields": [],
+      "responseType": "Object",
+      "responseFields": [],
+      "responseFieldSource": {},
+      "preservation": "preserve valid 0 and false with explicit nullish checks; empty string renders blank",
+      "requestBinding": "query-params",
+      "encoding": "query-string",
+      "originalTemplate": [],
+      "responseDtoPath": "",
+      "requestKind": "business",
+      "status": "connected",
+      "note": "query-param request"
+    },
+    {
+      "file": "oci-server/src/main/resources/static/modern-ui/src/page-tenant-quota.jsx",
+      "method": "POST",
+      "path": "/api/system/quota-cache/clear",
+      "controller": "../oci-pool-modern/oci-server/src/main/java/com/nodewebzsz/ociserver/controller/QuotaCacheController.java",
+      "methodName": "clear",
+      "requestFields": [],
+      "responseType": "Object",
+      "responseFields": [],
+      "responseFieldSource": {},
+      "preservation": "preserve valid 0 and false with explicit nullish checks; empty string renders blank",
+      "requestBinding": "json-body",
+      "encoding": "application/json",
+      "originalTemplate": [],
+      "responseDtoPath": "",
+      "requestKind": "business",
+      "status": "connected",
+      "note": "typed json body (ClearRequest)"
+    },
+    {
+      "file": "oci-server/src/main/resources/static/modern-ui/src/page-tenant-quota.jsx",
+      "method": "POST",
+      "path": "/api/system/quota-cache",
+      "controller": "../oci-pool-modern/oci-server/src/main/java/com/nodewebzsz/ociserver/controller/QuotaCacheController.java",
+      "methodName": "configure",
+      "requestFields": [],
+      "responseType": "Object",
+      "responseFields": [],
+      "responseFieldSource": {},
+      "preservation": "preserve valid 0 and false with explicit nullish checks; empty string renders blank",
+      "requestBinding": "json-body",
+      "encoding": "application/json",
+      "originalTemplate": [],
+      "responseDtoPath": "",
+      "requestKind": "business",
+      "status": "connected",
+      "note": "typed json body (QuotaStore.Settings)"
     },
     {
       "file": "oci-server/src/main/resources/static/modern-ui/src/page-tenant-quota.jsx",

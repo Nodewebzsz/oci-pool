@@ -2,12 +2,106 @@
 // 由租户列表操作菜单跳入，替代原 useQuotaDrawer 弹窗方案。
 // 严格对齐客户端 TenantQuotaView.swift 与 UI_STANDARD.md 第一章标准：
 // - 顶部页头：图标对齐为柱状图图标 (bar-chart-3)、标准面包屑导航（租户管理 / 账号配额，统一 16px）、副标题「租户名 · 中文区域」
-// - 工具栏：仅保留「返回列表」与「刷新」双按钮
+// - 工具栏：返回列表、缓存设置与刷新
 // - 筛选栏：租户下拉、服务类型下拉（计算/块存储/对象存储/MySQL/DBCS/ADB/NoSQL）、查询按钮
 // - 数据列表大卡片：表头置顶固定、限额名称（带状态圆点与作用域）、实例类型徽章、总量、已用、可用、进度条、占比
 // - 底部分页：左侧状态信息、右侧上一页/下一页/每页条数选择
 
 const { useState: useStateQuota, useMemo: useMemoQuota, useEffect: useEffectQuota, useCallback: useCallbackQuota, useRef: useRefQuota } = React;
+
+function quotaCacheLabel(data) {
+  if (!data?.source) return '';
+  const modes = { economical: '节省', smart: '智能', realtime: '实时' };
+  const source = data.stale ? '历史数据' : data.cached ? '数据库缓存' : data.ociCalls ? 'OCI 查询' : '暂无数据';
+  return [modes[data.cacheMode], source, data.cachedAt > 0 && new Date(data.cachedAt).toLocaleString(),
+    data.partial && '部分数据暂不可用', data.refreshing && '已安排后台更新'].filter(Boolean).join(' · ');
+}
+
+function QuotaCacheSettings({ tenantId, onClear }) {
+  const shell = useShell();
+  const [stats, setStats] = useStateQuota(null);
+  const [settings, setSettings] = useStateQuota(null);
+  const [busy, setBusy] = useStateQuota(false);
+  const [error, setError] = useStateQuota('');
+  useEffectQuota(() => {
+    window.ociApi.request('/api/system/quota-cache').then(result => {
+      if (!result?.settings) throw new Error('当前后端不支持配额缓存设置');
+      setStats(result);
+      setSettings(result.settings);
+    }).catch(err => setError(err.message));
+  }, []);
+
+  async function save(clearScope) {
+    const clearing = Boolean(clearScope);
+    if (clearing && !await shell.confirm({
+      title: clearScope === 'all' ? '清除所有账号的配额缓存？' : '清除当前账号所有区域的配额缓存？',
+      message: '下次查询将重新请求 OCI。', confirmLabel: '清除', danger: true,
+    })) return;
+    setBusy(true);
+    setError('');
+    try {
+      const jsonBody = body => ({
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const result = clearing
+        ? await window.ociApi.request('/api/system/quota-cache/clear', jsonBody(clearScope === 'all' ? { all: true } : { tenantId }))
+        : await window.ociApi.request('/api/system/quota-cache', jsonBody(settings));
+      if (!result?.settings) throw new Error(result?.message || '缓存设置操作失败');
+      setStats(result);
+      if (clearing) onClear();
+      else shell.closeModal();
+      shell.showToast(clearing ? '配额缓存已清除' : '配额缓存设置已保存');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const inputStyle = { width: 100, padding: '6px 8px', borderRadius: 5, border: '1px solid var(--border)', background: 'var(--bg-2)', color: 'var(--fg-0)' };
+  const row = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 };
+  return (
+    <div style={{ display: 'grid', padding: 22, gap: 16, color: 'var(--fg-1)', fontSize: 13 }}>
+      {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
+      {!settings && !error && <span>正在读取设置…</span>}
+      {settings && <>
+        <div style={row}>
+          <span>刷新模式</span>
+          <CustomDropdown width={180} value={settings.mode} disabled={busy}
+            onChange={mode => setSettings({ ...settings, mode, usageMinutes: mode === 'realtime' ? 30 : 1440 })}>
+            <option value="economical">节省模式</option>
+            <option value="smart">智能模式</option>
+            <option value="realtime">实时模式</option>
+          </CustomDropdown>
+        </div>
+        <div style={{ color: 'var(--fg-2)', fontSize: 12 }}>
+          {settings.mode === 'economical' ? '到期后显示历史数据。首次查询、手动刷新和资源变更时更新。'
+            : settings.mode === 'smart' ? '到期后先显示历史数据，访问时在后台更新。' : '访问时等待到期数据更新完成。'}
+        </div>
+        <label style={row}>目录有效期（天）
+          <input type="number" required min="1" max="365" style={inputStyle} value={settings.catalogDays || ''}
+            onChange={event => setSettings({ ...settings, catalogDays: Number(event.target.value) })} />
+        </label>
+        <label style={row}>用量有效期（分钟）
+          <input type="number" required min="1" max="525600" style={inputStyle} value={settings.usageMinutes || ''}
+            onChange={event => setSettings({ ...settings, usageMinutes: Number(event.target.value) })} />
+        </label>
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, lineHeight: 1.8, color: 'var(--fg-2)' }}>
+          {stats.snapshots} 份服务快照 · {(stats.bytes / 1024).toFixed(1)} KB · 累计调用 OCI {stats.ociCalls} 次<br />
+          最近同步　{stats.lastSync ? new Date(stats.lastSync).toLocaleString() : '暂无记录'}
+        </div>
+        <div style={row}>
+          <Button size="sm" variant="secondary" disabled={busy || !tenantId} onClick={() => save('tenant')}>清除当前账号</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => save('all')}>清除全部</Button>
+          <div style={{ flex: 1 }} />
+          <Button size="sm" variant="primary" disabled={busy || !Number.isInteger(settings.catalogDays)
+            || settings.catalogDays < 1 || settings.catalogDays > 365 || !Number.isInteger(settings.usageMinutes)
+            || settings.usageMinutes < 1 || settings.usageMinutes > 525600} onClick={() => save()}>保存</Button>
+        </div>
+      </>}
+    </div>
+  );
+}
 
 function TenantQuotaPage({ density, ctx, navigate }) {
   const { t: tr, lang } = useT();
@@ -25,6 +119,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
   const [queryLoading, setLoading] = useStateQuota(false);
   const loading = isResolvingTenant || queryLoading;
   const [error, setError] = useStateQuota(null);
+  const [cacheLabel, setCacheLabel] = useStateQuota('');
   const [quotaItems, setItems] = useStateQuota([]);
   const items = isResolvingTenant ? [] : quotaItems;
   const [regionLabel, setRegionLabel] = useStateQuota('');
@@ -92,6 +187,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     setTenant(null);
     setTenantOptions([]);
     setItems([]);
+    setCacheLabel('');
     setPage(0);
     setHasNextPage(false);
     setRegionLabel('');
@@ -138,7 +234,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     const scope = requestScope.current;
     const tid = String(targetTid);
     if (!scope) return;
-    if (!force && summaryTenantId === tid && summaryData && !summaryError) return;
+    if (!force && summaryTenantId === tid && summaryData && !summaryData.refreshing && !summaryError) return;
     if (!force && scope.summaryRequest?.tenantId === tid) return;
     const request = { tenantId: tid };
     scope.summaryRequest = request;
@@ -175,11 +271,12 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     if (!tid || !scope || scope.queryInFlight) return;
     scope.initialQueryStarted = true;
     scope.queryInFlight = true;
-    if (forceRefresh || String(summaryTenantId) !== String(tid) || !summaryData) {
+    if (forceRefresh || String(summaryTenantId) !== String(tid) || !summaryData || summaryData.refreshing) {
       loadAlwaysFreeSummary(tid, forceRefresh);
     }
 
     setLoading(true);
+    setCacheLabel('');
     setItems([]); // 查询与翻页时立即清空旧数据，杜绝旧数据与 loading 共存！
     setError(null);
     try {
@@ -194,7 +291,8 @@ function TenantQuotaPage({ density, ctx, navigate }) {
       const rawItems = Array.isArray(res?.items) ? res.items : [];
       const parsedItems = rawItems.map((it, idx) => {
         const name = String(it.name || it.limitName || it.resourceName || '—');
-        const scope = String(it.scope || it.availabilityDomain || '');
+        const unknown = it.found === false;
+        const scope = unknown ? '暂不可用' : it.stale ? '历史数据' : String(it.scope || it.availabilityDomain || '');
         const totalV = Number(it.total || it.limit || it.value || 0);
         const usedV = Number(it.used || it.usedQuota || 0);
         const availV = Number(it.available || it.availableQuota || it.remaining || 0);
@@ -204,9 +302,10 @@ function TenantQuotaPage({ density, ctx, navigate }) {
           id: `${name}-${scope}-${idx}`,
           name,
           scope,
-          total: String(it.total || it.limit || it.value || totalV),
-          used: String(it.used || it.usedQuota || usedV),
-          available: String(it.available || it.availableQuota || it.remaining || availV),
+          unknown,
+          total: unknown ? '—' : String(it.total || it.limit || it.value || totalV),
+          used: unknown ? '—' : String(it.used || it.usedQuota || usedV),
+          available: unknown ? '—' : String(it.available || it.availableQuota || it.remaining || availV),
           totalValue: totalV,
           usedValue: usedV,
           availableValue: availV,
@@ -215,6 +314,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
         };
       });
 
+      setCacheLabel(quotaCacheLabel(res));
       setItems(parsedItems);
       setPage(Number(res?.page ?? targetPage));
       setHasNextPage(Boolean(res?.hasNextPage));
@@ -296,8 +396,8 @@ function TenantQuotaPage({ density, ctx, navigate }) {
         : `服务限额 ${c.total} 核 · 可用 ${c.available} 核`;
       armTint = Number(c.used) >= Number(c.freeBaseline || 4) ? 'var(--orange)' : 'var(--cyan)';
     } else {
-      armValue = '未查询 · 基准 4 OCPU';
-      armSub = 'Always Free 免费基准 4 核 · 24 GB（点击查询获取实时占用）';
+      armValue = matched ? '暂不可用' : '未查询 · 基准 4 OCPU';
+      armSub = 'Always Free 免费基准 4 核 · 24 GB';
       armTint = 'var(--cyan)';
     }
 
@@ -321,7 +421,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
       storageTint = 'var(--fg-2)';
     } else {
       storageValue = '未查询 · 基准 200 GB';
-      storageSub = 'Always Free 引导卷与块存储池基准 200 GB（点击查询获取实时占用）';
+      storageSub = 'Always Free 引导卷与块存储池基准 200 GB';
       storageTint = 'var(--accent)';
     }
 
@@ -330,7 +430,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
     const planLabel = tenant?.accountTypeName || tenant?.accountType || 'Always Free / 标准';
     const statusText = summaryLoading
       ? '汇总查询中…'
-      : (errText ? '汇总失败' : (matched ? '实时汇总 · 不随分页变化' : '未查询'));
+      : (errText ? '汇总失败' : (matched ? (quotaCacheLabel(matched) || '配额汇总') : '未查询'));
     const statusColor = errText ? 'var(--danger)' : (matched ? 'var(--accent)' : 'var(--fg-3)');
 
     return {
@@ -408,11 +508,24 @@ function TenantQuotaPage({ density, ctx, navigate }) {
           </div>
         </div>
 
-        {/* 顶部工具栏操作：仅保留「返回列表」与「刷新」双按钮 */}
+        {/* 顶部工具栏操作：返回列表、缓存设置与刷新 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <Button variant="secondary" size="sm" icon="arrow-left" onClick={() => navigate('tenants')}>
             返回列表
           </Button>
+          <Button variant="secondary" size="sm" icon="settings-2" disabled={loading || summaryLoading}
+            onClick={() => shell.openModal({
+              title: '配额缓存设置', subtitle: '适用于连接此后端的所有客户端', width: 470,
+              body: <QuotaCacheSettings tenantId={selectedTenantId} onClear={() => {
+                setItems([]);
+                setRegionLabel('');
+                setSummaryData(null);
+                setSummaryTenantId('');
+                setCacheLabel('');
+                setHasNextPage(false);
+                setPage(0);
+              }} />,
+            })}>缓存设置</Button>
           <Button variant="secondary" size="sm" icon="refresh-cw" loading={loading || summaryLoading} onClick={() => queryQuota(page, pageSize, true)}>
             刷新
           </Button>
@@ -564,6 +677,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
         display: 'flex', flexDirection: 'column',
         overflow: 'hidden', flexShrink: 0,
       }}>
+        {cacheLabel && <div style={{ padding: '9px 14px', color: 'var(--fg-2)', fontSize: 12, borderBottom: '1px solid var(--border)' }}>{cacheLabel}</div>}
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
             <thead>
@@ -755,7 +869,7 @@ function TenantQuotaPage({ density, ctx, navigate }) {
                         padding: '8px 14px', textAlign: 'center', borderBottom: '1px solid var(--border)',
                         fontWeight: 600, fontSize: 12, color: usageColor, fontFamily: 'var(--font-mono)',
                       }}>
-                        {row.percent}%
+                        {row.unknown ? '—' : `${row.percent}%`}
                       </td>
                     </tr>
                   );
