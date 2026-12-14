@@ -1568,7 +1568,7 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
         executor.submit(() -> {
             Map<String, Object> pagedResult;
             try {
-                pagedResult = OciLimitsUtils.getSingleServiceQuotasPaged(finalTenant, serviceName, page, QUOTA_TG_PAGE_SIZE);
+                pagedResult = OciLimitsUtils.getSingleServiceQuotasPaged(finalTenant, serviceName, page, QUOTA_TG_PAGE_SIZE, isRefresh);
             } catch (Exception e) {
                 log.error("查询配额失败 tenantId={} service={}: {}", tenantId, serviceName, e.getMessage(), e);
                 sendOrEdit(chatId, messageId,
@@ -1578,10 +1578,15 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
             }
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> items = (List<Map<String, Object>>) pagedResult.get("items");
+            if (pagedResult.containsKey("error")) {
+                sendOrEdit(chatId, messageId, "配额数据暂不可用", quotaResultMarkup(tenantId, serviceName, page, false));
+                return;
+            }
             int curPage = ((Number) pagedResult.get("page")).intValue();
             boolean hasNextPage = Boolean.TRUE.equals(pagedResult.get("hasNextPage"));
 
             String text = renderQuotaResult(items, regionName, svcLabel, curPage, hasNextPage);
+            if (Boolean.TRUE.equals(pagedResult.get("stale"))) text += "\n历史数据，可手动刷新";
             sendOrEdit(chatId, messageId, text, quotaResultMarkup(tenantId, serviceName, curPage, hasNextPage));
         });
     }
@@ -1602,6 +1607,10 @@ public class TelegramBotCus extends TelegramLongPollingBot implements Initializi
         } else {
             for (Map<String, Object> item : items) {
                 String name = String.valueOf(item.getOrDefault("name", ""));
+                if (Boolean.FALSE.equals(item.get("found"))) {
+                    sb.append("▫️ <code>").append(escape(name)).append("</code> 暂不可用\n");
+                    continue;
+                }
                 long total = toLong(item.get("total"));
                 long used = toLong(item.get("used"));
                 long available = toLong(item.get("available"));

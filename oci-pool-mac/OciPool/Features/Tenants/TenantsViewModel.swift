@@ -166,6 +166,7 @@ final class TenantsViewModel: ObservableObject {
     @Published var quotaItems: [TenantQuotaItem] = []
     @Published var quotaHasNext = false
     @Published var quotaRegionLabel = ""
+    @Published var quotaCacheLabel = ""
     @Published var quotaError = ""
     @Published var quotaLoading = false
     @Published var quotaHasLoadedOnce = false
@@ -2052,9 +2053,25 @@ final class TenantsViewModel: ObservableObject {
         }
     }
 
+    func quotaCache(body: [String: Any]? = nil, clear: Bool = false) async throws -> QuotaCacheStats {
+        let presentation = quotaPresentation
+        let stats = try await service.quotaCache(body: body, clear: clear)
+        if clear, presentation == quotaPresentation {
+            quotaItems = []
+            quotaSummary = nil
+            quotaSummaryTenantId = ""
+            quotaRegionLabel = ""
+            quotaCacheLabel = ""
+            quotaPage = 0
+            quotaHasNext = false
+        }
+        return stats
+    }
+
     func openQuota(_ item: TenantItem) {
         let presentation = UUID()
         quotaPresentation = presentation
+        quotaCacheLabel = ""
         quotaParent = item
         quotaPage = 0
         quotaPageSize = 20
@@ -2083,6 +2100,7 @@ final class TenantsViewModel: ObservableObject {
 
     func closeQuota() {
         quotaPresentation = nil
+        quotaCacheLabel = ""
         quotaParent = nil
         quotaRegions = []
         quotaItems = []
@@ -2147,6 +2165,7 @@ final class TenantsViewModel: ObservableObject {
             }
         }
         quotaLoading = true
+        quotaCacheLabel = ""
         quotaError = ""
         defer {
             if quotaPresentation == presentation {
@@ -2168,6 +2187,7 @@ final class TenantsViewModel: ObservableObject {
                 quotaItems = []
                 return
             }
+            quotaCacheLabel = QuotaCacheStats.label(r)
             let parsed = TenantQuotaItem.parseList(from: r)
             quotaItems = parsed.items
             quotaPage = parsed.page

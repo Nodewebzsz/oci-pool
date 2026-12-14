@@ -1121,7 +1121,8 @@ public class OciNetworkService {
                         }
                         throw error;
                     }
-                }), OciCacheDomain.NETWORK, OciCacheDomain.SECURITY_RULES);
+                }), OciCacheDomain.NETWORK, OciCacheDomain.SECURITY_RULES,
+                OciCacheDomain.QUOTA_PAGE, OciCacheDomain.QUOTA_SUMMARY);
     }
 
     private void monitorPublicIp(Tenant tenant, String publicIpId, String privateIp, boolean deleting) {

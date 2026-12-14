@@ -29,7 +29,11 @@ test('toolbar rows keep actions within width and grow height instead of overlapp
   const directory = mkdtempSync(join(tmpdir(), 'oci-toolbar-'));
   try {
     const script = join(directory, 'main.swift');
-    writeFileSync(script, `import Foundation\nimport CoreGraphics\n${packing}
+    writeFileSync(script, `import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+${packing}
 let sizes = [CGSize(width:100,height:30), CGSize(width:100,height:30), CGSize(width:200,height:30)]
 let compact = ToolbarPacking.arrange(sizes: sizes, width:220, spacing:8)
 precondition(compact.size.height == 68)

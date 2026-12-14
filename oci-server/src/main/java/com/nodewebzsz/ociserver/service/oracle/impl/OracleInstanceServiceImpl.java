@@ -3,6 +3,7 @@ package com.nodewebzsz.ociserver.service.oracle.impl;
 import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
 import com.nodewebzsz.ocicommon.cache.OciCacheKey;
 import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
+import com.nodewebzsz.ociserver.service.quota.QuotaStore;
 import com.nodewebzsz.ociserver.service.cache.OciMutationMonitor;
 import cn.hutool.json.JSONUtil;
 import com.nodewebzsz.dao.entity.CloudSshConn;
@@ -125,6 +126,9 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
     @Resource
     private OciMutationMonitor ociMutationMonitor;
+
+    @javax.annotation.Resource
+    private QuotaStore quotaStore;
 
     @Resource
     private OciClassLoader ociClassLoader;
@@ -582,7 +586,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
             computeClient.terminateInstance(terminateInstanceRequest);
             OciApiCacheManager.global().evictBySubKey(OciCacheDomain.VNIC, instanceId);
             ociMutationMonitor.watch(tenant, OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()),
-                    () -> instanceHasTerminated(tenant, instanceId),
+                    instanceDetails.getShape(), () -> instanceHasTerminated(tenant, instanceId),
                     OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE,
                     OciCacheDomain.BLOCK_STORAGE, OciCacheDomain.NETWORK, OciCacheDomain.VNIC);
 
@@ -658,7 +662,12 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
 
             // 发送更新请求
             computeClient.updateInstance(updateInstanceRequest);
-            waitForInstanceUpdate(computeClient,instanceId);
+            try {
+                waitForInstanceUpdate(computeClient,instanceId);
+            } finally {
+                quotaStore.markDirty(OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenantId),
+                        OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion()), shape, "compute");
+            }
             instanceDetails.setOcpus(cpu);
             instanceDetails.setMemoryInGBs(memory);
             oracleInstanceDetailRepository.saveAndFlush(instanceDetails);
@@ -1836,6 +1845,7 @@ public class OracleInstanceServiceImpl implements OracleInstanceService {
         String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
         String region = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
         OciApiCacheManager.global().evictBySubKey(OciCacheDomain.VNIC, instanceId);
+        quotaStore.markDirty(tenancy, region, null, "vcn");
         OciApiCacheManager.global().evictByTenancyAndRegion(tenancy, region, OciCacheDomain.NETWORK,
                 OciCacheDomain.QUOTA_SUMMARY, OciCacheDomain.QUOTA_PAGE);
     }

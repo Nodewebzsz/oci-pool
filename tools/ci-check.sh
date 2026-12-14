@@ -17,6 +17,6 @@ echo "==> [4/5] Python 发布与打包脚本单测"
 python3 -m unittest discover -s scripts/tests -v
 
 echo "==> [5/5] 后端核心安全与回归测试"
-mvn -o -q -pl oci-server test -Dtest=PasswordPolicyResourceTest,IpReputationServiceTest,PanelCorsTest,ClientIpResolverTest
+mvn -o -q -pl oci-server -am test
 
 echo "✅ 全部自动化门禁检查通过"

@@ -1,5 +1,7 @@
 package com.nodewebzsz.ociserver.service.cache;
 
+import com.nodewebzsz.ociserver.service.quota.QuotaStore;
+import com.nodewebzsz.ociserver.config.SpringAppContext;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import com.nodewebzsz.dao.entity.InstanceDetails;
@@ -14,6 +16,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * OCI API 写穿透缓存主动失效器
@@ -27,6 +31,9 @@ public class OciCacheInvalidator {
 
     @Autowired(required = false)
     private TenantRepository tenantRepository;
+
+    @Autowired
+    private QuotaStore quotaStore;
 
     @Autowired(required = false)
     private OracleInstanceDetailRepository instanceDetailRepository;
@@ -55,6 +62,10 @@ public class OciCacheInvalidator {
         String regionCode = event.getUser() != null
                 ? OciCacheKey.normalizeRegion(event.getUser().getRegion(), event.getUser().getRegion())
                 : "";
+        if (quotaStore != null) {
+            String shape = event.getDetail() == null ? null : event.getDetail().getShape();
+            quotaStore.markDirty(tenancy, regionCode, shape, "compute", "block-storage", "vcn");
+        }
         if (!regionCode.isEmpty()) {
             cacheManager().evictByTenancyAndRegion(
                     tenancy,
@@ -113,6 +124,10 @@ public class OciCacheInvalidator {
         }
         String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
         String regionCode = OciCacheKey.normalizeRegion(tenant.getRegionEn(), tenant.getRegion());
+        String[] services = quotaServices(domains);
+        if (quotaStore != null && services.length > 0) {
+            quotaStore.markDirty(tenancy, regionCode, null, services);
+        }
         for (OciCacheDomain domain : domains) {
             if (domain == null) {
                 continue;
@@ -123,6 +138,19 @@ public class OciCacheInvalidator {
                 cacheManager().evictByTenancy(tenancy, domain);
             }
         }
+    }
+
+    static String[] quotaServices(OciCacheDomain... domains) {
+        List<OciCacheDomain> affected = Arrays.asList(domains);
+        if (!affected.contains(OciCacheDomain.QUOTA_PAGE) && !affected.contains(OciCacheDomain.QUOTA_SUMMARY)) {
+            return new String[0];
+        }
+        boolean storage = affected.contains(OciCacheDomain.BLOCK_STORAGE);
+        boolean network = affected.contains(OciCacheDomain.NETWORK);
+        if (storage && network) return new String[]{"compute", "block-storage", "vcn"};
+        if (storage) return new String[]{"block-storage"};
+        if (network) return new String[]{"vcn"};
+        return new String[]{"compute"};
     }
 
     /**
@@ -146,6 +174,17 @@ public class OciCacheInvalidator {
         }
         String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
         cacheManager().evictByTenancy(tenancy);
+        if (quotaStore != null) quotaStore.clear(tenancy);
+    }
+
+    public static void evictCredentialsAfterCommit(Tenant tenant) {
+        String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
+        afterCommit(() -> clearCredentials(tenancy));
+    }
+
+    public static void clearCredentials(String tenancy) {
+        OciApiCacheManager.global().evictByTenancy(tenancy);
+        if (SpringAppContext.isReady()) SpringAppContext.getBean(QuotaStore.class).clear(tenancy);
     }
 
     public static void evictTenantAfterCommit(Tenant tenant) {

@@ -43,7 +43,7 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -v
 
       - name: Run backend security & regression tests
-        run: mvn -B -pl oci-server -am test -Dtest=PasswordPolicyResourceTest,IpReputationServiceTest,PanelCorsTest,ClientIpResolverTest
+        run: mvn -B -pl oci-server -am test
 
   verify-mac-appearance:
     name: macOS 外观与版本策略验证

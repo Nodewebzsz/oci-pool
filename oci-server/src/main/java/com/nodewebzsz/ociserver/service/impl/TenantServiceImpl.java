@@ -657,7 +657,7 @@ public class TenantServiceImpl implements TenantService {
         log.debug("保存租户的信息是:{}", JSONUtil.toJsonStr(tenants));
         tenantRepository.saveAll(tenants);
         if (cloudType == CloudTypeEnum.ORACLE_CLOUD.getType() && !tenants.isEmpty()) {
-            OciCacheInvalidator.evictTenantAfterCommit(tenants.get(0));
+            OciCacheInvalidator.evictCredentialsAfterCommit(tenants.get(0));
         }
     }
 
@@ -1524,7 +1524,7 @@ public class TenantServiceImpl implements TenantService {
             //删除分片上传记录
             ociMultipartUploadRecordRepository.deleteByTenantId(tenant.getId());
 
-            OciCacheInvalidator.evictTenantAfterCommit(tenant);
+            OciCacheInvalidator.evictCredentialsAfterCommit(tenant);
 
             //删除正在抢机中的任务
             //ociClassLoader.removeKey(tenant.getUserName());
@@ -2963,7 +2963,7 @@ public class TenantServiceImpl implements TenantService {
                     }
                 }
                 tenantRepository.saveAll(credentialRows);
-                OciCacheInvalidator.evictTenantAfterCommit(parentTenant);
+                OciCacheInvalidator.evictCredentialsAfterCommit(parentTenant);
                 if (aiClientManager != null) {
                     credentialRows.forEach(aiClientManager::removeClient);
                 }

@@ -1,5 +1,7 @@
 package com.nodewebzsz.ociserver.service.cache;
 
+import com.nodewebzsz.ociserver.service.quota.QuotaStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.nodewebzsz.dao.entity.Tenant;
 import com.nodewebzsz.ocicommon.cache.OciApiCacheManager;
 import com.nodewebzsz.ocicommon.cache.OciCacheDomain;
@@ -21,6 +23,9 @@ import java.util.function.BooleanSupplier;
 @Slf4j
 @Component
 public class OciMutationMonitor {
+    @Autowired
+    private QuotaStore quotaStore;
+
     private static final long MAX_WAIT_SECONDS = TimeUnit.HOURS.toSeconds(24);
     private final ScheduledExecutorService executor;
     private final BiConsumer<Runnable, Long> schedule;
@@ -41,8 +46,25 @@ public class OciMutationMonitor {
     }
 
     public void watch(Tenant tenant, String region, BooleanSupplier settled, OciCacheDomain... domains) {
+        watch(tenant, region, null, settled, domains);
+    }
+
+    public void watch(Tenant tenant, String region, String shape, BooleanSupplier settled, OciCacheDomain... domains) {
         String tenancy = OciCacheKey.normalizeTenancy(tenant.getTenancy(), tenant.getId());
-        OciApiCacheManager.Suspension suspension = OciApiCacheManager.global().suspendWrites(tenancy, region, domains);
+        OciApiCacheManager.Suspension memory = OciApiCacheManager.global().suspendWrites(tenancy, region, domains);
+        String[] services = OciCacheInvalidator.quotaServices(domains);
+        OciApiCacheManager.Suspension suspension = memory;
+        if (quotaStore != null && services.length > 0) {
+            try {
+                Runnable resume = quotaStore.suspend(tenancy, region, shape, services);
+                suspension = () -> {
+                    resume.run();
+                    memory.close();
+                };
+            } catch (RuntimeException failure) {
+                log.warn("[Quota] 标记变更失败 tenant={}", tenant.getId(), failure);
+            }
+        }
         active.add(suspension);
         scheduleCheck(tenant, settled, suspension, 2, MAX_WAIT_SECONDS, System.nanoTime());
     }

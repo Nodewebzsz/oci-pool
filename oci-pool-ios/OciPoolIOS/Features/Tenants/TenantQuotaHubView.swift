@@ -17,12 +17,16 @@ struct TenantQuotaHubView: View {
     let palette: AppPalette
 
     @State private var subPage: SubPage
-    @State private var realQuotas: [TenantQuotaRecord] = []
+    @State private var quotaPage: TenantQuotaPage?
+    @State private var quotaError: String?
+    @State private var quotaCleared = false
+    @State private var showQuotaSettings = false
+    @State private var activeLoad: UUID?
     @State private var realCosts: [TenantCostRecord] = []
     @State private var realAudits: [TenantAuditLogRecord] = []
     @State private var realTraffics: [TenantsBackendService.TenantTrafficItem] = []
     @State private var realTrafficTrend: TenantsBackendService.TenantTrafficTrend? = nil
-    @State private var isLoading: Bool = false
+    private var isLoading: Bool { activeLoad != nil }
     @State private var loadedSubPages: Set<SubPage> = []
     @State private var showImportSheet: Bool = false
     @State private var showMoreActionsSheet: Bool = false
@@ -248,6 +252,24 @@ struct TenantQuotaHubView: View {
             ],
             palette: palette
         )
+        .sheet(isPresented: $showQuotaSettings) {
+            QuotaCacheSettingsView(
+                service: TenantsBackendService(baseURL: session.serverURL, client: session.apiClient),
+                tenantID: tenant.id,
+                palette: palette,
+                onSave: { mode in
+                    quotaPage?.cacheMode = mode
+                    session.toast.show(L("配额缓存设置已保存", en: "Quota cache settings saved"))
+                },
+                onClear: {
+                    activeLoad = nil
+                    quotaPage = nil
+                    quotaError = nil
+                    quotaCleared = true
+                    loadedSubPages.insert(.quota)
+                }
+            )
+        }
         .sheet(isPresented: $showImportSheet) {
             TenantApiImportSheet(session: session, palette: palette)
         }
@@ -284,46 +306,59 @@ struct TenantQuotaHubView: View {
 
     @ViewBuilder
     private var quotaSection: some View {
+        let realQuotas = quotaPage?.items ?? []
         let initialLoading = isSubPageInitialLoading(.quota, isEmpty: realQuotas.isEmpty)
         OciSectionHeader(
             title: "服务配额明细 (Service Limits)",
-            trailingText: (isLoading || initialLoading) ? "同步中…" : (realQuotas.isEmpty ? "实时查询" : "\(realQuotas.count) 项"),
+            trailingText: session.isDemoMode ? nil : L("缓存设置", en: "Cache settings"),
+            trailingAction: { showQuotaSettings = true },
             palette: palette
         )
+        if let quotaPage {
+            quotaStatus(quotaPage)
+        }
+        if let quotaError, !realQuotas.isEmpty {
+            Text(L("更新失败，保留上次结果。", en: "Update failed. Showing previous results.") + " " + quotaError)
+                .font(.footnote)
+                .foregroundStyle(palette.warning)
+        }
         if !session.isDemoMode && initialLoading {
-            OciSkeletonQuotaRows(count: 5, headerHint: "正在从 OCI 拉取实时服务配额…", palette: palette)
+            OciSkeletonQuotaRows(count: 5, headerHint: L("正在读取服务配额…", en: "Loading service limits…"), palette: palette)
         } else if !session.isDemoMode && realQuotas.isEmpty {
             OciEmptyStateCard(
                 systemImage: "gauge.with.dots.needle.bottom.50percent",
-                title: "暂无服务配额数据",
-                subtitle: "该租户可能尚未返回 Limits 指标，或 API 密钥缺少读取配额权限。",
-                actionTitle: "重新同步",
+                title: quotaCleared ? L("配额缓存已清除", en: "Quota cache cleared") : "暂无服务配额数据",
+                subtitle: quotaError ?? (quotaCleared ? L("下次查询将重新请求 OCI。", en: "The next query will contact OCI again.")
+                                        : "该租户可能尚未返回 Limits 指标，或 API 密钥缺少读取配额权限。"),
+                actionTitle: L("重新查询", en: "Retry"),
                 actionSystemImage: "arrow.clockwise",
                 palette: palette
             ) {
-                Task { await loadCurrentTab(forceRefresh: true) }
+                Task { await loadCurrentTab() }
             }
         } else {
             OciCard(palette: palette) {
                 VStack(spacing: 12) {
                     if !session.isDemoMode {
-                        ForEach(realQuotas.prefix(20)) { q in
+                        ForEach(realQuotas) { q in
                             VStack(spacing: 5) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(L(q.name))
                                             .font(.system(size: 13.5, weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
-                                        Text(L(q.serviceName))
+                                        Text(q.serviceName + quotaItemStatus(q))
                                             .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(palette.textSecondary)
+                                            .foregroundStyle(q.found && !q.stale ? palette.textSecondary : palette.warning)
                                     }
                                     Spacer()
-                                    Text(L("\(Int(q.used)) / \(Int(q.limit))"))
+                                    Text(q.found ? "\(q.used.formatted()) / \(q.limit.formatted())" : "—")
                                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                                         .foregroundStyle(palette.textPrimary)
                                 }
-                                OciProgressBar(ratio: q.ratio, tint: q.ratio >= 0.9 ? palette.warning : palette.teal, track: palette.tile)
+                                if q.found {
+                                    OciProgressBar(ratio: q.ratio, tint: q.ratio >= 0.9 ? palette.warning : palette.teal, track: palette.tile)
+                                }
                             }
                         }
                     } else {
@@ -604,16 +639,56 @@ struct TenantQuotaHubView: View {
         }
     }
 
+    private func quotaItemStatus(_ item: TenantQuotaRecord) -> String {
+        if !item.found { return " · " + L("暂不可用", en: "Unavailable") }
+        if item.stale { return " · " + L("历史数据", en: "Historical") }
+        return ""
+    }
+
+    private func quotaStatus(_ page: TenantQuotaPage) -> some View {
+        let source: String? = switch page.source {
+        case "DATABASE": L("数据库快照", en: "Database snapshot")
+        case "MANUAL_REFRESH": L("手动刷新", en: "Manual refresh")
+        case "OCI": "OCI"
+        default: nil
+        }
+        let calls = page.ociCalls.map { L("本次调用 OCI \($0) 次", en: "\($0) OCI calls") }
+        let count = L("\(page.items.count) 项", en: "\(page.items.count) items")
+        let summary = [source, page.cacheMode?.title, calls, count].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(summary)
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            if page.cachedAt > 0 {
+                let time = Date(timeIntervalSince1970: Double(page.cachedAt) / 1000).formatted()
+                Text(L("本页最早采集时间 \(time)", en: "Oldest sample on this page \(time)"))
+            }
+            if page.refreshing {
+                Text(L("已在后台请求更新", en: "Background update requested")).foregroundStyle(palette.accent)
+            }
+            if page.stale || page.partial {
+                let stale = page.stale ? L("含历史数据", en: "Includes historical data") : nil
+                let partial = page.partial ? L("部分数据更新失败", en: "Some data could not be updated") : nil
+                Text([stale, partial].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(palette.warning)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(palette.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: - 数据拉取
 
     private func loadCurrentTab(forceRefresh: Bool = false) async {
         guard !session.isDemoMode else { return }
         let targetPage = subPage
-        isLoading = true
+        let requestID = UUID()
+        activeLoad = requestID
         defer {
-            isLoading = false
-            if !Task.isCancelled {
-                loadedSubPages.insert(targetPage)
+            if activeLoad == requestID {
+                activeLoad = nil
+                if !Task.isCancelled { loadedSubPages.insert(targetPage) }
             }
         }
         let svc = TenantsBackendService(baseURL: session.serverURL, client: session.apiClient)
@@ -622,7 +697,16 @@ struct TenantQuotaHubView: View {
         let end = f.string(from: today)
         switch subPage {
         case .quota:
-            if let q = try? await svc.fetchQuota(tenantId: tenant.id, refresh: forceRefresh) { realQuotas = q }
+            quotaError = nil
+            quotaCleared = false
+            do {
+                let result = try await svc.fetchQuotaPage(tenantId: tenant.id, refresh: forceRefresh)
+                guard activeLoad == requestID, !Task.isCancelled else { return }
+                quotaPage = result
+            } catch {
+                guard activeLoad == requestID, !Task.isCancelled else { return }
+                quotaError = error.localizedDescription
+            }
         case .cost:
             let start = f.string(from: Calendar.current.date(byAdding: .day, value: -30, to: today) ?? today)
             if let c = try? await svc.fetchCost(tenantId: tenant.id, startDate: start, endDate: end, refresh: forceRefresh) { realCosts = c }

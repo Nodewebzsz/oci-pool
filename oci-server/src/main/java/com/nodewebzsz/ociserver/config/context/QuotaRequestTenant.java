@@ -24,7 +24,8 @@ public final class QuotaRequestTenant {
     }
 
     public static boolean isQuotaMethod(Class<?> type, String methodName) {
-        return TenantController.class.isAssignableFrom(type) && "getTenantQuota".equals(methodName);
+        return TenantController.class.isAssignableFrom(type) && ("getTenantQuota".equals(methodName)
+                || "getTenantAlwaysFreeSummary".equals(methodName));
     }
 
     public static void setAuthorizedTenant(Tenant tenant) {

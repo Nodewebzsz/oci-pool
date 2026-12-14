@@ -337,8 +337,7 @@ public class ManagedTenantImportService {
         }
         List<Tenant> saved = tenantRepository.saveAll(rows);
         previousTenancies.add(tenancyId);
-        OciCacheInvalidator.afterCommit(() -> previousTenancies.forEach(tenancy ->
-                com.nodewebzsz.ocicommon.cache.OciApiCacheManager.global().evictByTenancy(tenancy)));
+        OciCacheInvalidator.afterCommit(() -> previousTenancies.forEach(OciCacheInvalidator::clearCredentials));
         return saved;
     }
 
@@ -559,7 +558,7 @@ public class ManagedTenantImportService {
             rows.add(child);
         }
         List<Tenant> saved = tenantRepository.saveAll(rows);
-        OciCacheInvalidator.evictTenantAfterCommit(parent);
+        OciCacheInvalidator.evictCredentialsAfterCommit(parent);
         return saved;
     }
 
